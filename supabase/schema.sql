@@ -1,0 +1,332 @@
+-- =============================================================================
+-- Vanguard Emergency Disaster Management System
+-- Supabase PostgreSQL Schema — DDL
+-- Run this FIRST in the Supabase SQL Editor before seed.sql
+-- =============================================================================
+
+-- ============================================================
+-- Table 1: users
+-- Standalone — no foreign key dependencies
+-- ============================================================
+CREATE TABLE IF NOT EXISTS users (
+    id              VARCHAR(20)     PRIMARY KEY,
+    name            TEXT            NOT NULL,
+    email           VARCHAR(255)    NOT NULL UNIQUE,
+    agency          TEXT            NOT NULL,
+    role            VARCHAR(50)     NOT NULL CHECK (role IN (
+                        'Disaster Management Officer',
+                        'Rescue Coordinator',
+                        'Resource Manager',
+                        'Government Administrator'
+                    )),
+    status          VARCHAR(10)     NOT NULL DEFAULT 'Active'
+                    CHECK (status IN ('Active', 'Inactive')),
+    last_active     TEXT            NOT NULL DEFAULT 'Just now',
+    password_hash   TEXT,
+    created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================
+-- Table 2: incidents
+-- Standalone — core entity referenced by teams and missions
+-- ============================================================
+CREATE TABLE IF NOT EXISTS incidents (
+    id                      VARCHAR(20)     PRIMARY KEY,
+    title                   TEXT            NOT NULL,
+    type                    VARCHAR(20)     NOT NULL CHECK (type IN (
+                                'Flood', 'Landslide', 'Flash Flood', 'Forest Fire', 'Severe Storm'
+                            )),
+    location                TEXT            NOT NULL,
+    state                   VARCHAR(50)     NOT NULL,
+    district                VARCHAR(50)     NOT NULL,
+    lat                     NUMERIC(10, 6)  NOT NULL,
+    lng                     NUMERIC(10, 6)  NOT NULL,
+    severity                VARCHAR(10)     NOT NULL CHECK (severity IN ('Critical', 'High', 'Medium', 'Low')),
+    disaster_level          VARCHAR(30)     NOT NULL CHECK (disaster_level IN (
+                                'Level 1: District', 'Level 2: State', 'Level 3: Federal'
+                            )),
+    timestamp               TIMESTAMPTZ     NOT NULL,
+    source                  VARCHAR(50)     NOT NULL CHECK (source IN (
+                                'Citizen Report', 'JPS Water Sensor', 'MetMalaysia Radar', 'APM Patrol'
+                            )),
+    status                  VARCHAR(15)     NOT NULL DEFAULT 'Unverified' CHECK (status IN (
+                                'Unverified', 'Verified', 'Responding', 'Resolved'
+                            )),
+    affected_population     INT             NOT NULL DEFAULT 0 CHECK (affected_population >= 0),
+    casualties_count        INT             NOT NULL DEFAULT 0 CHECK (casualties_count >= 0),
+    infrastructure_damage   VARCHAR(10)     NOT NULL DEFAULT 'None' CHECK (infrastructure_damage IN (
+                                'Severe', 'Moderate', 'Minor', 'None'
+                            )),
+    accessibility_score     INT             NOT NULL DEFAULT 50 CHECK (accessibility_score BETWEEN 0 AND 100),
+    weather_condition       TEXT            NOT NULL,
+    description             TEXT            NOT NULL,
+    reporter_contact        TEXT,
+    verified_by             TEXT,
+    ai_priority_score       NUMERIC(5, 2)   NOT NULL DEFAULT 50.0 CHECK (ai_priority_score BETWEEN 0 AND 100),
+    created_at              TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================
+-- Table 3: map_pois
+-- Standalone — geographic points of interest
+-- ============================================================
+CREATE TABLE IF NOT EXISTS map_pois (
+    id              VARCHAR(20)     PRIMARY KEY,
+    name            TEXT            NOT NULL,
+    category        VARCHAR(20)     NOT NULL CHECK (category IN (
+                        'Shelter', 'Hospital', 'School', 'Utility', 'Rescue Team', 'Road Closure'
+                    )),
+    lat             NUMERIC(10, 6)  NOT NULL,
+    lng             NUMERIC(10, 6)  NOT NULL,
+    status          VARCHAR(20)     NOT NULL CHECK (status IN (
+                        'Operational', 'Near Capacity', 'Full', 'Damaged', 'Active'
+                    )),
+    capacity_current INT,
+    capacity_max    INT,
+    details         TEXT            NOT NULL,
+    contact         TEXT,
+    created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+
+    CONSTRAINT chk_capacity CHECK (
+        (capacity_current IS NULL AND capacity_max IS NULL) OR
+        (capacity_current IS NOT NULL AND capacity_max IS NOT NULL AND capacity_current >= 0 AND capacity_max > 0)
+    )
+);
+
+-- ============================================================
+-- Table 4: resource_items
+-- Standalone — inventory catalog
+-- ============================================================
+CREATE TABLE IF NOT EXISTS resource_items (
+    id                  VARCHAR(10)     PRIMARY KEY,
+    name                TEXT            NOT NULL,
+    category            VARCHAR(30)     NOT NULL CHECK (category IN (
+                            'Food', 'Medical supplies', 'Rescue equipment', 'Vehicles', 'Emergency supplies'
+                        )),
+    unit                TEXT            NOT NULL,
+    stock_level         INT             NOT NULL DEFAULT 0 CHECK (stock_level >= 0),
+    min_threshold       INT             NOT NULL DEFAULT 0 CHECK (min_threshold >= 0),
+    warehouse_location  TEXT            NOT NULL,
+    status              VARCHAR(15)     NOT NULL CHECK (status IN ('Sufficient', 'Low Stock', 'Critical')),
+    created_at          TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================
+-- Table 5: rescue_teams
+-- FK → incidents (optional: currently assigned incident)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS rescue_teams (
+    id                      VARCHAR(20)     PRIMARY KEY,
+    name                    TEXT            NOT NULL,
+    agency                  VARCHAR(10)     NOT NULL CHECK (agency IN ('SMART', 'BOMBA', 'APM', 'PDRM', 'ATM')),
+    personnel_count         INT             NOT NULL CHECK (personnel_count > 0),
+    vehicles                TEXT[]          NOT NULL DEFAULT '{}',
+    current_location        TEXT            NOT NULL,
+    lat                     NUMERIC(10, 6)  NOT NULL,
+    lng                     NUMERIC(10, 6)  NOT NULL,
+    status                  VARCHAR(15)     NOT NULL CHECK (status IN ('Available', 'Deployed', 'En Route', 'Off Duty')),
+    assigned_incident_id    VARCHAR(20)     REFERENCES incidents(id) ON DELETE SET NULL,
+    contact_number          VARCHAR(25)     NOT NULL,
+    commander               TEXT            NOT NULL,
+    created_at              TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================
+-- Table 6: missions
+-- FK → incidents (required) + rescue_teams (required)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS missions (
+    id                      VARCHAR(20)     PRIMARY KEY,
+    title                   TEXT            NOT NULL,
+    incident_id             VARCHAR(20)     NOT NULL REFERENCES incidents(id) ON DELETE RESTRICT,
+    incident_location       TEXT            NOT NULL,
+    assigned_team_id        VARCHAR(20)     NOT NULL REFERENCES rescue_teams(id) ON DELETE RESTRICT,
+    team_name               TEXT            NOT NULL,
+    agency                  TEXT            NOT NULL,
+    priority                VARCHAR(10)     NOT NULL CHECK (priority IN ('Critical', 'High', 'Medium', 'Low')),
+    status                  VARCHAR(15)     NOT NULL DEFAULT 'Pending' CHECK (status IN (
+                                'Pending', 'In Progress', 'Completed', 'Aborted'
+                            )),
+    assigned_time           TIMESTAMPTZ     NOT NULL,
+    estimated_completion    TIMESTAMPTZ     NOT NULL,
+    objective               TEXT            NOT NULL,
+    created_at              TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================
+-- Table 7: resource_requests
+-- FK → resource_items (optional soft link for traceability)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS resource_requests (
+    id                  VARCHAR(20)     PRIMARY KEY,
+    request_id          VARCHAR(10)     NOT NULL UNIQUE,
+    requestor_name      TEXT            NOT NULL,
+    agency              TEXT            NOT NULL,
+    district            VARCHAR(50)     NOT NULL,
+    resource_category   VARCHAR(30)     NOT NULL,
+    resource_item_id    VARCHAR(10)     REFERENCES resource_items(id) ON DELETE SET NULL,
+    item_requested      TEXT            NOT NULL,
+    quantity_requested  INT             NOT NULL CHECK (quantity_requested > 0),
+    unit                TEXT            NOT NULL,
+    urgency             VARCHAR(10)     NOT NULL CHECK (urgency IN ('Critical', 'High', 'Medium', 'Low')),
+    status              VARCHAR(20)     NOT NULL DEFAULT 'Pending Approval' CHECK (status IN (
+                            'Pending Approval', 'Approved', 'Rejected', 'Dispatched'
+                        )),
+    timestamp           TIMESTAMPTZ     NOT NULL,
+    justification       TEXT            NOT NULL,
+    approved_by         TEXT,
+    created_at          TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================
+-- Table 8: announcements
+-- Standalone — public broadcasts
+-- ============================================================
+CREATE TABLE IF NOT EXISTS announcements (
+    id              VARCHAR(20)     PRIMARY KEY,
+    title           TEXT            NOT NULL,
+    category        VARCHAR(30)     NOT NULL CHECK (category IN (
+                        'Emergency Alert', 'Evacuation Order', 'Safety Announcement'
+                    )),
+    target_state    TEXT            NOT NULL,
+    target_districts TEXT[]         NOT NULL DEFAULT '{}',
+    severity        VARCHAR(10)     NOT NULL CHECK (severity IN ('Critical', 'High', 'Medium', 'Low')),
+    content         TEXT            NOT NULL,
+    channels        TEXT[]          NOT NULL DEFAULT '{}',
+    issued_by       TEXT            NOT NULL,
+    timestamp       TIMESTAMPTZ     NOT NULL,
+    active          BOOLEAN         NOT NULL DEFAULT TRUE,
+    created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================
+-- Indexes — common query patterns
+-- ============================================================
+CREATE INDEX IF NOT EXISTS idx_incidents_severity       ON incidents(severity);
+CREATE INDEX IF NOT EXISTS idx_incidents_status         ON incidents(status);
+CREATE INDEX IF NOT EXISTS idx_incidents_district       ON incidents(district);
+CREATE INDEX IF NOT EXISTS idx_incidents_state          ON incidents(state);
+CREATE INDEX IF NOT EXISTS idx_incidents_type           ON incidents(type);
+
+CREATE INDEX IF NOT EXISTS idx_rescue_teams_status      ON rescue_teams(status);
+CREATE INDEX IF NOT EXISTS idx_rescue_teams_agency      ON rescue_teams(agency);
+CREATE INDEX IF NOT EXISTS idx_rescue_teams_incident    ON rescue_teams(assigned_incident_id);
+
+CREATE INDEX IF NOT EXISTS idx_missions_status          ON missions(status);
+CREATE INDEX IF NOT EXISTS idx_missions_incident        ON missions(incident_id);
+CREATE INDEX IF NOT EXISTS idx_missions_team            ON missions(assigned_team_id);
+CREATE INDEX IF NOT EXISTS idx_missions_priority        ON missions(priority);
+
+CREATE INDEX IF NOT EXISTS idx_resource_items_status    ON resource_items(status);
+CREATE INDEX IF NOT EXISTS idx_resource_items_category  ON resource_items(category);
+
+CREATE INDEX IF NOT EXISTS idx_resource_req_status      ON resource_requests(status);
+CREATE INDEX IF NOT EXISTS idx_resource_req_urgency     ON resource_requests(urgency);
+CREATE INDEX IF NOT EXISTS idx_resource_req_district    ON resource_requests(district);
+
+CREATE INDEX IF NOT EXISTS idx_announcements_active     ON announcements(active);
+CREATE INDEX IF NOT EXISTS idx_announcements_severity   ON announcements(severity);
+
+CREATE INDEX IF NOT EXISTS idx_map_pois_category        ON map_pois(category);
+CREATE INDEX IF NOT EXISTS idx_map_pois_status          ON map_pois(status);
+
+-- ============================================================
+-- Table Permissions & Role Grants
+-- ============================================================
+
+-- 1. Grant schema usage
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+
+-- 2. Grant privileges on all existing tables and sequences
+GRANT ALL ON ALL TABLES IN SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO anon, authenticated, service_role;
+
+-- 3. Set default privileges for future objects
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON SEQUENCES TO anon, authenticated, service_role;
+
+
+-- ============================================================
+-- Row Level Security (RLS) & Granular Policies
+-- ============================================================
+
+-- Enable RLS on all tables
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE incidents ENABLE ROW LEVEL SECURITY;
+ALTER TABLE map_pois ENABLE ROW LEVEL SECURITY;
+ALTER TABLE resource_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rescue_teams ENABLE ROW LEVEL SECURITY;
+ALTER TABLE missions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE resource_requests ENABLE ROW LEVEL SECURITY;
+ALTER TABLE announcements ENABLE ROW LEVEL SECURITY;
+
+-- ------------------------------------------------------------
+-- 1. SERVICE ROLE POLICIES (Full CRUD access for backend service)
+-- ------------------------------------------------------------
+DROP POLICY IF EXISTS "service_role_all_users" ON users;
+CREATE POLICY "service_role_all_users" ON users FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "service_role_all_incidents" ON incidents;
+CREATE POLICY "service_role_all_incidents" ON incidents FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "service_role_all_map_pois" ON map_pois;
+CREATE POLICY "service_role_all_map_pois" ON map_pois FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "service_role_all_resource_items" ON resource_items;
+CREATE POLICY "service_role_all_resource_items" ON resource_items FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "service_role_all_rescue_teams" ON rescue_teams;
+CREATE POLICY "service_role_all_rescue_teams" ON rescue_teams FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "service_role_all_missions" ON missions;
+CREATE POLICY "service_role_all_missions" ON missions FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "service_role_all_resource_requests" ON resource_requests;
+CREATE POLICY "service_role_all_resource_requests" ON resource_requests FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "service_role_all_announcements" ON announcements;
+CREATE POLICY "service_role_all_announcements" ON announcements FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+-- ------------------------------------------------------------
+-- 2. AUTHENTICATED OFFICERS POLICIES (Staff operations)
+-- ------------------------------------------------------------
+DROP POLICY IF EXISTS "auth_read_users" ON users;
+CREATE POLICY "auth_read_users" ON users FOR SELECT TO authenticated USING (true);
+
+DROP POLICY IF EXISTS "auth_all_incidents" ON incidents;
+CREATE POLICY "auth_all_incidents" ON incidents FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "auth_all_map_pois" ON map_pois;
+CREATE POLICY "auth_all_map_pois" ON map_pois FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "auth_all_resource_items" ON resource_items;
+CREATE POLICY "auth_all_resource_items" ON resource_items FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "auth_all_rescue_teams" ON rescue_teams;
+CREATE POLICY "auth_all_rescue_teams" ON rescue_teams FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "auth_all_missions" ON missions;
+CREATE POLICY "auth_all_missions" ON missions FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "auth_all_resource_requests" ON resource_requests;
+CREATE POLICY "auth_all_resource_requests" ON resource_requests FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "auth_all_announcements" ON announcements;
+CREATE POLICY "auth_all_announcements" ON announcements FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+-- ------------------------------------------------------------
+-- 3. ANON POLICIES (Public read for emergencies & citizen incident submission)
+-- ------------------------------------------------------------
+DROP POLICY IF EXISTS "anon_read_incidents" ON incidents;
+CREATE POLICY "anon_read_incidents" ON incidents FOR SELECT TO anon USING (true);
+
+DROP POLICY IF EXISTS "anon_insert_incident_reports" ON incidents;
+CREATE POLICY "anon_insert_incident_reports" ON incidents FOR INSERT TO anon WITH CHECK (true);
+
+DROP POLICY IF EXISTS "anon_read_map_pois" ON map_pois;
+CREATE POLICY "anon_read_map_pois" ON map_pois FOR SELECT TO anon USING (true);
+
+DROP POLICY IF EXISTS "anon_read_announcements" ON announcements;
+CREATE POLICY "anon_read_announcements" ON announcements FOR SELECT TO anon USING (active = true);
+
+

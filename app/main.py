@@ -1,0 +1,127 @@
+import time
+import uuid
+from typing import Callable
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.api.router import api_router
+from app.core.config import settings
+from app.core.logger import logger
+from app.core.database import get_supabase_client
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """
+    Application startup and shutdown event handler.
+    """
+    logger.info(f"Starting {settings.PROJECT_NAME} v{settings.VERSION} [{settings.ENV}]")
+    supabase = get_supabase_client()
+    if supabase:
+        logger.info("Supabase client initialized successfully.")
+    else:
+        logger.info("Operating in standalone mock data mode.")
+    yield
+    logger.info(f"Shutting down {settings.PROJECT_NAME}...")
+
+
+def create_application() -> FastAPI:
+    """
+    FastAPI Application Factory.
+    """
+    app = FastAPI(
+        title=settings.PROJECT_NAME,
+        version=settings.VERSION,
+        description="Backend API for Vanguard Emergency Disaster Management System",
+        lifespan=lifespan,
+        docs_url="/docs",
+        redoc_url="/redoc",
+    )
+
+    # -------------------------------------------------------------
+    # CORS Middleware
+    # -------------------------------------------------------------
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # -------------------------------------------------------------
+    # Request Tracing & Observability Middleware
+    # -------------------------------------------------------------
+    @app.middleware("http")
+    async def observability_middleware(request: Request, call_next: Callable) -> Response:
+        request_id = str(uuid.uuid4())[:8]
+        start_time = time.perf_counter()
+
+        client_ip = request.client.host if request.client else "unknown"
+        method = request.method
+        path = request.url.path
+
+        try:
+            response: Response = await call_next(request)
+            duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
+
+            response.headers["X-Request-ID"] = request_id
+            response.headers["X-Response-Time-Ms"] = str(duration_ms)
+
+            logger.info(
+                f"[{request_id}] {method} {path} completed with {response.status_code} in {duration_ms}ms (client: {client_ip})"
+            )
+            return response
+        except Exception as exc:
+            duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
+            logger.error(
+                f"[{request_id}] {method} {path} failed after {duration_ms}ms with error: {exc}",
+                exc_info=True,
+            )
+            return JSONResponse(
+                status_code=500,
+                content={
+                    "error": "Internal Server Error",
+                    "request_id": request_id,
+                    "message": "An unexpected error occurred during request processing.",
+                },
+                headers={
+                    "X-Request-ID": request_id,
+                    "X-Response-Time-Ms": str(duration_ms),
+                },
+            )
+
+    # -------------------------------------------------------------
+    # Base Root and Health Endpoints
+    # -------------------------------------------------------------
+    @app.get("/", tags=["Health & Status"])
+    async def root():
+        return {
+            "name": settings.PROJECT_NAME,
+            "version": settings.VERSION,
+            "status": "operational",
+            "environment": settings.ENV,
+            "docs": "/docs",
+        }
+
+    @app.get("/health", tags=["Health & Status"])
+    async def health_check():
+        supabase_ready = settings.is_supabase_configured
+        return {
+            "status": "healthy",
+            "database_mode": "supabase" if supabase_ready else "mock_data",
+            "timestamp": time.time(),
+        }
+
+    # -------------------------------------------------------------
+    # Register API Routes (/api and /api/v1)
+    # -------------------------------------------------------------
+    app.include_router(api_router, prefix="/api")
+
+    return app
+
+
+app = create_application()

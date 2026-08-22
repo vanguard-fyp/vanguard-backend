@@ -1,0 +1,50 @@
+import os
+from typing import List
+from dotenv import load_dotenv
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Explicitly load .env.development or .env using python-dotenv
+if os.path.exists(".env.development"):
+    load_dotenv(".env.development")
+load_dotenv(".env")
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=(".env.development", ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    PROJECT_NAME: str = "Vanguard Disaster Management API"
+    VERSION: str = "0.1.0"
+    ENV: str = "development"
+    PORT: int = 8000
+    HOST: str = "0.0.0.0"
+    LOG_LEVEL: str = "INFO"
+
+    # Security & JWT Token Config
+    SECRET_KEY: str = Field(default="vanguard-eoc-super-secret-key-change-in-production-2026")
+    ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 24 hours
+
+    # CORS origins as comma-separated or list
+    CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
+
+    # Supabase credentials
+    SUPABASE_URL: str = Field(default="")
+    SUPABASE_KEY: str = Field(default="")
+    SUPABASE_SERVICE_ROLE_KEY: str = Field(default="")
+
+    @property
+    def cors_origins_list(self) -> List[str]:
+        return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]
+
+    @property
+    def is_supabase_configured(self) -> bool:
+        has_key = bool(self.SUPABASE_SERVICE_ROLE_KEY or self.SUPABASE_KEY)
+        return bool(self.SUPABASE_URL and has_key and "your-project" not in self.SUPABASE_URL)
+
+
+settings = Settings()
