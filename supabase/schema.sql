@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS incidents (
                                 'Citizen Report', 'JPS Water Sensor', 'MetMalaysia Radar', 'APM Patrol'
                             )),
     status                  VARCHAR(15)     NOT NULL DEFAULT 'Unverified' CHECK (status IN (
-                                'Unverified', 'Verified', 'Responding', 'Resolved'
+                                'Unverified', 'Verified', 'Responding', 'Resolved', 'Rejected'
                             )),
     affected_population     INT             NOT NULL DEFAULT 0 CHECK (affected_population >= 0),
     casualties_count        INT             NOT NULL DEFAULT 0 CHECK (casualties_count >= 0),
@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS incidents (
     description             TEXT            NOT NULL,
     reporter_contact        TEXT,
     verified_by             TEXT,
+    rejection_reason        TEXT,
     ai_priority_score       NUMERIC(5, 2)   NOT NULL DEFAULT 50.0 CHECK (ai_priority_score BETWEEN 0 AND 100),
     created_at              TIMESTAMPTZ     NOT NULL DEFAULT NOW()
 );
@@ -326,7 +327,92 @@ CREATE POLICY "anon_insert_incident_reports" ON incidents FOR INSERT TO anon WIT
 DROP POLICY IF EXISTS "anon_read_map_pois" ON map_pois;
 CREATE POLICY "anon_read_map_pois" ON map_pois FOR SELECT TO anon USING (true);
 
+
 DROP POLICY IF EXISTS "anon_read_announcements" ON announcements;
 CREATE POLICY "anon_read_announcements" ON announcements FOR SELECT TO anon USING (active = true);
 
 
+-- ============================================================
+-- NEW Table 9: incident_logs
+-- FK → incidents (cascade delete)
+-- Tracks full operational audit trail per incident
+-- ============================================================
+CREATE TABLE IF NOT EXISTS incident_logs (
+    id           SERIAL          PRIMARY KEY,
+    incident_id  VARCHAR(20)     NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+    actor        TEXT            NOT NULL,
+    action       TEXT            NOT NULL,
+    detail       TEXT,
+    logged_at    TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_incident_logs_incident ON incident_logs(incident_id);
+CREATE INDEX IF NOT EXISTS idx_incident_logs_logged_at ON incident_logs(logged_at DESC);
+
+
+-- ============================================================
+-- NEW Table 10: ai_recommendations
+-- Polymorphic (entity_type + entity_id)
+-- Streaming-capable architecture: rule-based now, LLM later
+-- ============================================================
+CREATE TABLE IF NOT EXISTS ai_recommendations (
+    id             VARCHAR(20)     PRIMARY KEY,
+    entity_type    VARCHAR(20)     NOT NULL CHECK (entity_type IN ('team', 'resource', 'incident')),
+    entity_id      VARCHAR(20)     NOT NULL,
+    action_text    TEXT            NOT NULL DEFAULT '',
+    rationale      TEXT            NOT NULL DEFAULT '',
+    confidence     INT             NOT NULL DEFAULT 0 CHECK (confidence BETWEEN 0 AND 100),
+    risk_level     VARCHAR(10)     NOT NULL DEFAULT 'Medium'
+                   CHECK (risk_level IN ('Low', 'Medium', 'High', 'Critical')),
+    stream_status  VARCHAR(20)     NOT NULL DEFAULT 'complete'
+                   CHECK (stream_status IN ('pending', 'streaming', 'complete', 'error')),
+    model_used     TEXT            NOT NULL DEFAULT 'rule-based-v1',
+    stream_token   TEXT,
+    is_streaming   BOOLEAN         NOT NULL DEFAULT FALSE,
+    generated_at   TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    completed_at   TIMESTAMPTZ,
+    is_active      BOOLEAN         NOT NULL DEFAULT TRUE,
+    created_at     TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_rec_entity ON ai_recommendations(entity_type, entity_id);
+CREATE INDEX IF NOT EXISTS idx_ai_rec_active  ON ai_recommendations(is_active);
+CREATE INDEX IF NOT EXISTS idx_ai_rec_status  ON ai_recommendations(stream_status);
+
+
+-- ============================================================
+-- Permissions for new tables
+-- ============================================================
+GRANT ALL ON TABLE incident_logs TO anon, authenticated, service_role;
+GRANT ALL ON SEQUENCE incident_logs_id_seq TO anon, authenticated, service_role;
+GRANT ALL ON TABLE ai_recommendations TO anon, authenticated, service_role;
+
+-- ============================================================
+-- RLS Policies for new tables
+-- ============================================================
+
+-- incident_logs
+ALTER TABLE incident_logs ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "service_role_all_incident_logs" ON incident_logs;
+CREATE POLICY "service_role_all_incident_logs" ON incident_logs
+    FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "auth_all_incident_logs" ON incident_logs;
+CREATE POLICY "auth_all_incident_logs" ON incident_logs
+    FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "anon_read_incident_logs" ON incident_logs;
+CREATE POLICY "anon_read_incident_logs" ON incident_logs
+    FOR SELECT TO anon USING (true);
+
+-- ai_recommendations
+ALTER TABLE ai_recommendations ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "service_role_all_ai_rec" ON ai_recommendations;
+CREATE POLICY "service_role_all_ai_rec" ON ai_recommendations
+    FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "auth_all_ai_rec" ON ai_recommendations;
+CREATE POLICY "auth_all_ai_rec" ON ai_recommendations
+    FOR ALL TO authenticated USING (true) WITH CHECK (true);

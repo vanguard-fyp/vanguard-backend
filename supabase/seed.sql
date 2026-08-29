@@ -8,7 +8,11 @@
 -- =============================================================================
 
 -- Clean truncate of all tables before re-seeding (resets state cleanly)
-TRUNCATE TABLE announcements, resource_requests, missions, rescue_teams, resource_items, map_pois, incidents, users CASCADE;
+TRUNCATE TABLE ai_recommendations, incident_logs, announcements, resource_requests, missions, rescue_teams, resource_items, map_pois, incidents, users CASCADE;
+
+-- Historical row retained so the analytics year filter has a 2025 dataset.
+INSERT INTO incidents (id, title, type, location, state, district, lat, lng, severity, disaster_level, timestamp, source, status, affected_population, casualties_count, infrastructure_damage, accessibility_score, weather_condition, description, reporter_contact, verified_by, ai_priority_score) VALUES
+('INC-HIST-2025-A7F29C', 'Northeast Monsoon Flood Response Archive', 'Flood', 'Kuala Krai', 'Kelantan', 'Kuala Krai', 5.533300, 102.199900, 'High', 'Level 2: State', '2025-12-18 09:30:00+08', 'JPS Water Sensor', 'Resolved', 8200, 0, 'Moderate', 70, 'Monsoon rain', 'Historical response record retained for annual comparison.', 'NADMA Operations Room', 'NADMA Archive Officer', 78.0);
 
 
 -- ============================================================
@@ -448,4 +452,159 @@ INSERT INTO announcements (
     'JKR & PDRM Disaster Management Committee',
     '2026-08-01 22:20:00+08',
     TRUE
+);
+
+
+-- ============================================================
+-- 9. incident_logs (Operational Audit Logs)
+-- ============================================================
+INSERT INTO incident_logs (incident_id, actor, action, detail, logged_at) VALUES
+-- Logs for INC-2026-001 (Sungai Kelantan Overflow)
+(
+    'INC-2026-001',
+    'JPS Telemetry Alert System',
+    'Incident Created',
+    'Automated danger threshold trigger: Water level at Tangga Krai exceeded 11.20m.',
+    '2026-08-01 21:15:00+08'
+),
+(
+    'INC-2026-001',
+    'Dato'' Ir. Ahmad Rosli (NADMA)',
+    'Incident Verified',
+    'Ground verification confirmed with APM Kota Bharu. Severity designated as Critical Level 3.',
+    '2026-08-01 21:22:00+08'
+),
+(
+    'INC-2026-001',
+    'Commander Azmi Yusof (SMART)',
+    'Team Deployed',
+    'SMART Alpha Storm Team deployed with 4 amphibious rescue craft to Pasir Mas sector.',
+    '2026-08-01 21:35:00+08'
+),
+(
+    'INC-2026-001',
+    'Encik Ismail Ibrahim (Logistics)',
+    'Resource Request Created',
+    'Emergency requisition REQ-901 for 1,500 food packs dispatched from Kota Bharu depot.',
+    '2026-08-01 22:10:00+08'
+),
+
+-- Logs for INC-2026-002 (Temerloh Flash Flood)
+(
+    'INC-2026-002',
+    'APM Patrol Officer',
+    'Incident Created',
+    'Patrol unit reported rapid water rise in Temerloh Market square cutting off 1,200 households.',
+    '2026-08-01 19:40:00+08'
+),
+(
+    'INC-2026-002',
+    'State Disaster Committee Pahang',
+    'Incident Verified',
+    'Field report cross-validated. Evacuation shelters SK Temerloh and Dewan Jubli activated.',
+    '2026-08-01 19:55:00+08'
+),
+(
+    'INC-2026-002',
+    'BOMBA Dispatch Center',
+    'Mission Assigned',
+    'BOMBA Water Rescue Unit 1 mobilized for deep-water residential evacuation.',
+    '2026-08-01 20:30:00+08'
+),
+
+-- Logs for INC-2026-003 (Hulu Langat Landslide)
+(
+    'INC-2026-003',
+    'PDRM Hulu Langat',
+    'Incident Created',
+    'Emergency 999 call received regarding slope failure at Batu 14 trapping 4 civilian vehicles.',
+    '2026-08-01 20:10:00+08'
+),
+(
+    'INC-2026-003',
+    'JKR Disaster Engineering Unit',
+    'Incident Verified',
+    'Slope geotechnical assessment confirmed active soil movement. Road closed immediately.',
+    '2026-08-01 20:25:00+08'
+),
+(
+    'INC-2026-003',
+    'KKM Emergency Medical Lead',
+    'Medical Requisition Dispatched',
+    'Disaster Trauma kits (REQ-903) en route to onsite medical command tent.',
+    '2026-08-01 21:00:00+08'
+);
+
+
+-- ============================================================
+-- 10. ai_recommendations (AI Decision & HIL Advisories)
+-- ============================================================
+INSERT INTO ai_recommendations (
+    id, entity_type, entity_id, action_text, rationale,
+    confidence, risk_level, stream_status, model_used, is_active, generated_at
+) VALUES
+(
+    'REC-2026-001',
+    'team',
+    'TEAM-01',
+    'Deploy specialized shallow-draft swiftwater craft to Section 4B. Prioritize rooftop extractions before nightfall.',
+    'Water levels at Pasir Mas are cresting at +0.15m/hr. Current team composition (12 swiftwater specialists) matches hydrological risk profile.',
+    94,
+    'Critical',
+    'complete',
+    'rule-based-v1',
+    TRUE,
+    '2026-08-01 21:30:00+08'
+),
+(
+    'REC-2026-002',
+    'team',
+    'TEAM-02',
+    'Establish boat staging point at Jalan Tengku Ismail. Coordinate with APM for civilian shuttle to SK Temerloh.',
+    'Access via main bridge is cut off; downstream current velocity is moderate (1.8m/s). Team 2 has 2 high-capacity inflatable rescue vessels.',
+    88,
+    'High',
+    'complete',
+    'rule-based-v1',
+    TRUE,
+    '2026-08-01 20:15:00+08'
+),
+(
+    'REC-2026-003',
+    'team',
+    'TEAM-03',
+    'Maintain rapid response posture at Hulu Langat sector base. Pre-stage 4WD convoy along secondary bypass route.',
+    'Primary access blocked by landslide at KM14. Alternative forestry trail viable for lightweight high-clearance vehicles only.',
+    82,
+    'Medium',
+    'complete',
+    'rule-based-v1',
+    TRUE,
+    '2026-08-01 20:40:00+08'
+),
+(
+    'REC-2026-004',
+    'team',
+    'TEAM-04',
+    'Deploy perimeter control and drone thermal mapping at Butterworth industrial boundary.',
+    'Wind vector NW at 14 knots carrying toxic smoke toward residential zone 3. Evacuation zone buffer must expand by 500m.',
+    91,
+    'High',
+    'complete',
+    'rule-based-v1',
+    TRUE,
+    '2026-08-01 22:05:00+08'
+),
+(
+    'REC-2026-005',
+    'team',
+    'TEAM-05',
+    'Set up field triage unit at Dewan Jubli Perak. Mobilize oxygen concentrators and pediatric trauma packs.',
+    'Shelter population reached 850 evacuees with 42 vulnerable infants and elderly requiring health screening.',
+    86,
+    'Medium',
+    'complete',
+    'rule-based-v1',
+    TRUE,
+    '2026-08-01 21:45:00+08'
 );
