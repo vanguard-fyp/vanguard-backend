@@ -17,12 +17,25 @@ class DisasterTypeDistributionItem(BaseModel):
 
 class AgencyResponseTimeItem(BaseModel):
     agency: str
-    avgMins: int = Field(validation_alias="avg_mins")
+    avgMins: int = Field(alias="avg_mins")
 
-    model_config = ConfigDict(populate_by_name=True)
+    model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 
 
 class StateHeatmapItem(BaseModel):
     state: str
     count: int
     severity: SeverityLevel
+
+
+class AnalyticsSummaryResponse(BaseModel):
+    totalIncidents: int = Field(validation_alias="total_incidents", serialization_alias="totalIncidents")
+    totalResolved: int = Field(validation_alias="total_resolved", serialization_alias="totalResolved")
+    resolutionRate: int = Field(validation_alias="resolution_rate", serialization_alias="resolutionRate")
+    totalEvacuated: int = Field(validation_alias="total_evacuated", serialization_alias="totalEvacuated")
+    avgResponseTimeMin: int = Field(validation_alias="avg_response_time_min", serialization_alias="avgResponseTimeMin")
+    incidentTrendPct: float = Field(validation_alias="incident_trend_pct", serialization_alias="incidentTrendPct")
+    resolutionRateImprovementPct: float = Field(validation_alias="resolution_rate_improvement_pct", serialization_alias="resolutionRateImprovementPct")
+    responseTimeDeltaMin: int = Field(validation_alias="response_time_delta_min", serialization_alias="responseTimeDeltaMin")
+
+    model_config = ConfigDict(populate_by_name=True, from_attributes=True)

@@ -79,3 +79,24 @@ def delete_mission(mission_id: str) -> None:
     """Abort or delete a mission."""
     mission_service.delete_mission(mission_id)
     return None
+
+
+# ─── AI Recommendations ───────────────────────────────────────────────────────
+
+@router.get("/team/{team_id}/recommendation")
+def get_team_recommendation(team_id: str) -> dict:
+    """
+    Return the latest active AI recommendation for a rescue team.
+    Auto-generates a new one if none exists.
+    Architecture supports future streaming (stream_status + is_streaming fields).
+    """
+    return mission_service.get_team_recommendation(team_id)
+
+
+@router.post("/team/{team_id}/recommendation/generate", status_code=status.HTTP_201_CREATED)
+def generate_team_recommendation(team_id: str) -> dict:
+    """
+    Force-regenerate an AI recommendation for a rescue team.
+    Deactivates all previous recommendations and creates a fresh one.
+    """
+    return mission_service.generate_team_recommendation(team_id)

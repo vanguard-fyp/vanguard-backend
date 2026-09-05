@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Query, status
 
 from app.models.incident import (
@@ -12,6 +12,14 @@ from app.models.incident import (
 from app.services import incident_service
 
 router = APIRouter(prefix="/incidents", tags=["Incidents & Situational Intelligence"])
+
+
+# ─── Cities Search Index ──────────────────────────────────────────────────────
+
+@router.get("/cities", response_model=List[Dict[str, Any]])
+def list_cities() -> List[Dict[str, Any]]:
+    """Return deduplicated geographic search index from incidents + POIs for the map search bar."""
+    return incident_service.list_cities()
 
 
 # ─── Incidents ────────────────────────────────────────────────────────────────
@@ -32,6 +40,44 @@ def get_incident(incident_id: str) -> IncidentResponse:
     """Retrieve single incident details by ID."""
     incident = incident_service.get_incident_by_id(incident_id)
     return IncidentResponse.model_validate(incident)
+
+
+@router.get("/{incident_id}/sitrep-pdf")
+def export_incident_sitrep_pdf(incident_id: str):
+    """Generate and download official Malaysian NADMA Situational Report (SITREP) PDF."""
+    from fastapi.responses import StreamingResponse
+    from app.services.export_service import generate_sitrep_pdf
+    buf = generate_sitrep_pdf(incident_id)
+    return StreamingResponse(
+        buf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="NADMA-SITREP-{incident_id}.pdf"'},
+    )
+
+
+@router.get("/{incident_id}/sitrep-poster")
+def export_incident_sitrep_poster(incident_id: str):
+    """Generate and download creative AI Emergency Disaster Advisory & Warning Poster PDF."""
+    from fastapi.responses import StreamingResponse
+    from app.services.export_service import generate_sitrep_poster
+    buf = generate_sitrep_poster(incident_id)
+    return StreamingResponse(
+        buf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="DISASTER-POSTER-{incident_id}.pdf"'},
+    )
+
+
+@router.post("/{incident_id}/resolve", response_model=IncidentResponse)
+def resolve_incident_endpoint(
+    incident_id: str,
+    payload: Optional[Dict[str, Any]] = None,
+) -> IncidentResponse:
+    """Mark an incident as Resolved, synthesize operational outcomes, and release deployed squads."""
+    outcome_notes = (payload or {}).get("outcome_notes") or (payload or {}).get("outcomeNotes")
+    resolver_name = (payload or {}).get("resolver_name") or (payload or {}).get("resolverName")
+    resolved = incident_service.resolve_incident(incident_id, outcome_notes=outcome_notes, resolver_name=resolver_name)
+    return IncidentResponse.model_validate(resolved)
 
 
 @router.post("", response_model=IncidentResponse, status_code=status.HTTP_201_CREATED)

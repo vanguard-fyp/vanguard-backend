@@ -79,6 +79,16 @@ def reject_resource_request(
     return ResourceRequestResponse.model_validate(rejected)
 
 
+@router.patch("/requests/{request_id}/status", response_model=ResourceRequestResponse)
+def update_resource_request_status(
+    request_id: str,
+    status: str,
+) -> ResourceRequestResponse:
+    """Update status of a resource request (e.g. Dispatched, Delivered)."""
+    updated = resource_service.update_resource_request_status(request_id, status)
+    return ResourceRequestResponse.model_validate(updated)
+
+
 @router.delete("/requests/{request_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_resource_request(request_id: str) -> None:
     """Delete a resource request."""

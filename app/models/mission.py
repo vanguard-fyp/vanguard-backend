@@ -1,5 +1,5 @@
 from typing import Any, List, Literal, Optional, Tuple
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
 
 from app.models.common import MissionStatus, SeverityLevel, TeamStatus
 
@@ -10,14 +10,19 @@ from app.models.common import MissionStatus, SeverityLevel, TeamStatus
 class RescueTeamBase(BaseModel):
     name: str
     agency: Literal["SMART", "BOMBA", "APM", "PDRM", "ATM"]
-    personnelCount: int = Field(validation_alias="personnel_count")
+    personnelCount: int = Field(validation_alias=AliasChoices("personnel_count", "personnelCount"))
     vehicles: List[str]
-    currentLocation: str = Field(validation_alias="current_location")
+    currentLocation: str = Field(validation_alias=AliasChoices("current_location", "currentLocation"))
     coordinates: Tuple[float, float]
     status: TeamStatus
-    assignedIncidentId: Optional[str] = Field(default=None, validation_alias="assigned_incident_id")
-    contactNumber: str = Field(validation_alias="contact_number")
+    assignedIncidentId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("assigned_incident_id", "assignedIncidentId")
+    )
+    contactNumber: str = Field(validation_alias=AliasChoices("contact_number", "contactNumber"))
     commander: str
+    displayId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("display_id", "displayId")
+    )
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -38,14 +43,25 @@ class RescueTeamCreate(RescueTeamBase):
 class RescueTeamUpdate(BaseModel):
     name: Optional[str] = None
     agency: Optional[Literal["SMART", "BOMBA", "APM", "PDRM", "ATM"]] = None
-    personnelCount: Optional[int] = Field(default=None, validation_alias="personnel_count")
+    personnelCount: Optional[int] = Field(
+        default=None, validation_alias=AliasChoices("personnel_count", "personnelCount")
+    )
     vehicles: Optional[List[str]] = None
-    currentLocation: Optional[str] = Field(default=None, validation_alias="current_location")
+    currentLocation: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("current_location", "currentLocation")
+    )
     coordinates: Optional[Tuple[float, float]] = None
     status: Optional[TeamStatus] = None
-    assignedIncidentId: Optional[str] = Field(default=None, validation_alias="assigned_incident_id")
-    contactNumber: Optional[str] = Field(default=None, validation_alias="contact_number")
+    assignedIncidentId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("assigned_incident_id", "assignedIncidentId")
+    )
+    contactNumber: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("contact_number", "contactNumber")
+    )
     commander: Optional[str] = None
+    displayId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("display_id", "displayId")
+    )
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -61,32 +77,42 @@ class RescueTeamResponse(RescueTeamBase):
 # -------------------------------------------------------------
 class MissionBase(BaseModel):
     title: str
-    incidentId: str = Field(validation_alias="incident_id")
-    incidentLocation: str = Field(validation_alias="incident_location")
-    assignedTeamId: str = Field(validation_alias="assigned_team_id")
-    teamName: str = Field(validation_alias="team_name")
+    incidentId: str = Field(validation_alias=AliasChoices("incident_id", "incidentId"))
+    incidentLocation: str = Field(validation_alias=AliasChoices("incident_location", "incidentLocation"))
+    assignedTeamId: str = Field(validation_alias=AliasChoices("assigned_team_id", "assignedTeamId"))
+    teamName: str = Field(validation_alias=AliasChoices("team_name", "teamName"))
     agency: str
     priority: SeverityLevel
     status: MissionStatus = "Pending"
-    assignedTime: str = Field(validation_alias="assigned_time")
-    estimatedCompletion: str = Field(validation_alias="estimated_completion")
+    assignedTime: str = Field(validation_alias=AliasChoices("assigned_time", "assignedTime"))
+    estimatedCompletion: str = Field(validation_alias=AliasChoices("estimated_completion", "estimatedCompletion"))
     objective: str
+    displayId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("display_id", "displayId")
+    )
 
     model_config = ConfigDict(populate_by_name=True)
 
 
 class MissionCreate(BaseModel):
     title: str
-    incidentId: str = Field(validation_alias="incident_id")
-    incidentLocation: str = Field(validation_alias="incident_location")
-    assignedTeamId: str = Field(validation_alias="assigned_team_id")
-    teamName: str = Field(validation_alias="team_name")
+    incidentId: str = Field(validation_alias=AliasChoices("incident_id", "incidentId"))
+    incidentLocation: str = Field(validation_alias=AliasChoices("incident_location", "incidentLocation"))
+    assignedTeamId: str = Field(validation_alias=AliasChoices("assigned_team_id", "assignedTeamId"))
+    teamName: str = Field(validation_alias=AliasChoices("team_name", "teamName"))
     agency: str
     priority: SeverityLevel
     status: MissionStatus = "Pending"
-    assignedTime: Optional[str] = Field(default=None, validation_alias="assigned_time")
-    estimatedCompletion: Optional[str] = Field(default=None, validation_alias="estimated_completion")
+    assignedTime: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("assigned_time", "assignedTime")
+    )
+    estimatedCompletion: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("estimated_completion", "estimatedCompletion")
+    )
     objective: str
+    displayId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("display_id", "displayId")
+    )
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -96,7 +122,12 @@ class MissionUpdate(BaseModel):
     status: Optional[MissionStatus] = None
     priority: Optional[SeverityLevel] = None
     objective: Optional[str] = None
-    estimatedCompletion: Optional[str] = Field(default=None, validation_alias="estimated_completion")
+    estimatedCompletion: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("estimated_completion", "estimatedCompletion")
+    )
+    displayId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("display_id", "displayId")
+    )
 
     model_config = ConfigDict(populate_by_name=True)
 

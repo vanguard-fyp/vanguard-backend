@@ -3,6 +3,7 @@ from fastapi import APIRouter
 
 from app.models.analytics import (
     AgencyResponseTimeItem,
+    AnalyticsSummaryResponse,
     DisasterTypeDistributionItem,
     MonthlyTrendItem,
     StateHeatmapItem,
@@ -10,6 +11,15 @@ from app.models.analytics import (
 from app.services import analytics_service
 
 router = APIRouter(prefix="/analytics", tags=["Analytics & EOC Performance"])
+
+
+@router.get("/summary")
+def get_analytics_summary(year: str = "2026") -> Dict[str, Any]:
+    """Retrieve aggregate summary KPIs, response time metrics, and trend percentages for executive reporting."""
+    raw = analytics_service.get_analytics_summary(year=year)
+    # Serialize with camelCase aliases so the frontend hooks can destructure directly.
+    return AnalyticsSummaryResponse.model_validate(raw).model_dump(by_alias=True)
+
 
 
 @router.get("/kpi-trends")
@@ -55,9 +65,9 @@ def get_network_graph() -> Dict[str, Any]:
 
 
 @router.get("/monthly-trends", response_model=List[MonthlyTrendItem])
-def get_monthly_trends() -> List[Dict[str, Any]]:
+def get_monthly_trends(year: str = "2026") -> List[Dict[str, Any]]:
     """Retrieve historical monthly incident trend and resolution counts."""
-    return analytics_service.get_monthly_trends()
+    return analytics_service.get_monthly_trends(year=year)
 
 
 @router.get("/disaster-types", response_model=List[DisasterTypeDistributionItem])
@@ -73,6 +83,55 @@ def get_agency_response_times() -> List[Dict[str, Any]]:
 
 
 @router.get("/state-heatmap", response_model=List[StateHeatmapItem])
-def get_state_heatmap() -> List[Dict[str, Any]]:
+def get_state_heatmap(year: str = "2026") -> List[Dict[str, Any]]:
     """Retrieve state-by-state incident count and severity breakdown from Supabase."""
-    return analytics_service.get_state_heatmap()
+    return analytics_service.get_state_heatmap(year=year)
+
+
+# ─── Export Endpoints ─────────────────────────────────────────────────────────
+
+@router.get("/export/csv")
+def export_analytics_csv(year: str = "2026"):
+    """
+    Export all analytics data for the given year as a structured CSV download.
+    Returns: StreamingResponse with Content-Disposition: attachment; filename=vanguard_analytics_{year}.csv
+    """
+    from app.services import export_service
+    from fastapi.responses import StreamingResponse
+    content = export_service.generate_csv(year)
+    return StreamingResponse(
+        content,
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename=vanguard_analytics_{year}.csv"},
+    )
+
+
+@router.get("/export/state-summary-csv")
+def export_state_summary_csv(year: str = "2026"):
+    """
+    Export State Disaster Impact & Performance Summary data as a formatted CSV download.
+    """
+    from app.services import export_service
+    from fastapi.responses import StreamingResponse
+    content = export_service.generate_state_summary_csv(year)
+    return StreamingResponse(
+        content,
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename=state_disaster_summary_{year}.csv"},
+    )
+
+
+@router.get("/export/pdf")
+def export_analytics_pdf(year: str = "2026"):
+    """
+    Generate and return a structured executive PDF report for the given year.
+    Returns: StreamingResponse with Content-Disposition: attachment; filename=vanguard_report_{year}.pdf
+    """
+    from app.services import export_service
+    from fastapi.responses import StreamingResponse
+    content = export_service.generate_pdf(year)
+    return StreamingResponse(
+        content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f"attachment; filename=vanguard_report_{year}.pdf"},
+    )

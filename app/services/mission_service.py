@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, cast
 from fastapi import HTTPException
 
@@ -8,7 +8,7 @@ from app.models.mission import (
     RescueTeamCreate,
     RescueTeamUpdate,
 )
-from app.services.base import require_supabase
+from app.services.base import require_supabase, to_snake_case_dict, prepare_for_insert, strip_virtual_fields
 from app.core.cache import clear_cache
 from app.core.logger import logger
 
@@ -31,16 +31,10 @@ def list_rescue_teams() -> List[Dict[str, Any]]:
 def create_rescue_team(payload: RescueTeamCreate) -> Dict[str, Any]:
     """Register a new Search and Rescue (SAR) or emergency team."""
     supabase = require_supabase()
-    data = payload.model_dump(by_alias=True)
+    data = prepare_for_insert(payload.model_dump(), id_prefix="TEAM")
     coords = data.pop("coordinates", None)
     if coords:
         data["lat"], data["lng"] = coords[0], coords[1]
-
-    if "id" not in data or not data["id"]:
-        agency = payload.agency or "TEAM"
-        count_res = supabase.table("rescue_teams").select("id", count="exact").execute()
-        count = (count_res.count or 0) + 1
-        data["id"] = f"TEAM-{agency}-{count:02d}"
 
     try:
         res = supabase.table("rescue_teams").insert(data).execute()
@@ -55,15 +49,54 @@ def create_rescue_team(payload: RescueTeamCreate) -> Dict[str, Any]:
         raise HTTPException(status_code=500, detail=str(e))
 
 
+def _find_team_row(supabase: Any, team_id: str) -> Optional[Dict[str, Any]]:
+    """Helper to locate a rescue team row by UUID, display_id (TEAM-001), or ILIKE match."""
+    # 1. Exact ID
+    res = supabase.table("rescue_teams").select("*").eq("id", team_id).execute()
+    if res.data:
+        return res.data[0]
+    # 2. Exact display_id
+    res = supabase.table("rescue_teams").select("*").eq("display_id", team_id).execute()
+    if res.data:
+        return res.data[0]
+    # 3. Uppercase display_id
+    res = supabase.table("rescue_teams").select("*").eq("display_id", team_id.upper()).execute()
+    if res.data:
+        return res.data[0]
+    return None
+
+
+def _find_mission_row(supabase: Any, mission_id: str) -> Optional[Dict[str, Any]]:
+    """Helper to locate a mission row by UUID, display_id (MIS-001), or ILIKE match."""
+    # 1. Exact ID
+    res = supabase.table("missions").select("*").eq("id", mission_id).execute()
+    if res.data:
+        return res.data[0]
+    # 2. Exact display_id
+    res = supabase.table("missions").select("*").eq("display_id", mission_id).execute()
+    if res.data:
+        return res.data[0]
+    # 3. Uppercase display_id
+    res = supabase.table("missions").select("*").eq("display_id", mission_id.upper()).execute()
+    if res.data:
+        return res.data[0]
+    return None
+
+
 def update_rescue_team(team_id: str, payload: RescueTeamUpdate) -> Dict[str, Any]:
     """Update rescue team status, location, or assigned incident."""
     supabase = require_supabase()
-    data = {k: v for k, v in payload.model_dump(by_alias=True).items() if v is not None}
+    existing = _find_team_row(supabase, team_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail=f"Rescue team {team_id} not found")
+    real_id = existing["id"]
+
+    data = to_snake_case_dict({k: v for k, v in payload.model_dump().items() if v is not None})
     coords = data.pop("coordinates", None)
     if coords:
         data["lat"], data["lng"] = coords[0], coords[1]
     try:
-        res = supabase.table("rescue_teams").update(data).eq("id", team_id).execute()
+        res = supabase.table("rescue_teams").update(data).eq("id", real_id).execute()
         if not res.data:
             raise HTTPException(status_code=404, detail=f"Rescue team {team_id} not found")
         clear_cache()
@@ -78,10 +111,15 @@ def update_rescue_team(team_id: str, payload: RescueTeamUpdate) -> Dict[str, Any
 def delete_rescue_team(team_id: str) -> None:
     """De-register a rescue team."""
     supabase = require_supabase()
+    existing = _find_team_row(supabase, team_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail=f"Rescue team {team_id} not found")
+    real_id = existing["id"]
+
     try:
-        supabase.table("rescue_teams").delete().eq("id", team_id).execute()
+        supabase.table("rescue_teams").delete().eq("id", real_id).execute()
         clear_cache()
-        logger.info(f"Deleted rescue team {team_id}")
+        logger.info(f"Deleted rescue team {team_id} ({real_id})")
     except HTTPException:
         raise
     except Exception as e:
@@ -107,16 +145,35 @@ def list_missions() -> List[Dict[str, Any]]:
 def create_mission(payload: MissionCreate) -> Dict[str, Any]:
     """Dispatch a new rescue mission and mark the assigned team as Deployed."""
     supabase = require_supabase()
-    data = payload.model_dump(by_alias=True)
-    data["assigned_time"] = data.get("assigned_time") or datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S+08")
-    data["estimated_completion"] = data.get("estimated_completion") or "Within 6 hours"
+    # prepare_for_insert: converts camelCase→snake_case, strips None values,
+    # removes virtual fields (e.g. display_id), and auto-generates clean ID.
+    data = prepare_for_insert(payload.model_dump(), id_prefix="MIS")
+    now_dt = datetime.now(timezone.utc)
+    data["assigned_time"] = data.get("assigned_time") or now_dt.isoformat()
 
-    if "id" not in data or not data["id"]:
-        count_res = supabase.table("missions").select("id", count="exact").execute()
-        count = (count_res.count or 0) + 1
-        data["id"] = f"MIS-2026-{count + 800:03d}"
+    # Ensure estimated_completion is always a valid ISO 8601 timestamp.
+    # The frontend may send a human-readable string like 'Within 6 hours'.
+    est = data.get("estimated_completion", "")
+    try:
+        datetime.fromisoformat(str(est).replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        # Not a valid timestamp — derive from assigned_time + 6 hours default
+        hours = 6
+        data["estimated_completion"] = (now_dt + timedelta(hours=hours)).isoformat()
 
     try:
+        incident_res = supabase.table("incidents").select("id,status").eq("id", data["incident_id"]).execute()
+        if not incident_res.data:
+            raise HTTPException(status_code=404, detail=f"Incident {data['incident_id']} not found")
+        if incident_res.data[0].get("status") not in ("Verified", "Responding"):
+            raise HTTPException(status_code=409, detail="Only verified or responding incidents can receive a mission")
+
+        team_res = supabase.table("rescue_teams").select("id,status").eq("id", data["assigned_team_id"]).execute()
+        if not team_res.data:
+            raise HTTPException(status_code=404, detail=f"Rescue team {data['assigned_team_id']} not found")
+        if team_res.data[0].get("status") != "Available":
+            raise HTTPException(status_code=409, detail="Selected rescue team is no longer available")
+
         res = supabase.table("missions").insert(data).execute()
         if not res.data:
             raise HTTPException(status_code=500, detail="Failed to dispatch mission in database")
@@ -127,10 +184,20 @@ def create_mission(payload: MissionCreate) -> Dict[str, Any]:
                 "status": "Deployed",
                 "assigned_incident_id": data.get("incident_id"),
             }).eq("id", data.get("assigned_team_id")).execute()
+        supabase.table("incidents").update({"status": "Responding"}).eq("id", data["incident_id"]).execute()
+        try:
+            supabase.table("incident_logs").insert({
+                "incident_id": data["incident_id"], "actor": "EOC Rescue Coordinator",
+                "action": "Rescue Mission Dispatched", "detail": f"{data.get('team_name', '')} assigned to {data.get('title', '')}",
+                "logged_at": now_dt.isoformat(),
+            }).execute()
+        except Exception as log_error:
+            logger.warning(f"Mission dispatch log failed: {log_error}")
             
         clear_cache()
-        logger.info(f"Dispatched mission {data['id']} to team {data.get('assigned_team_id')}")
+        logger.info(f"Dispatched mission {res.data[0]['id']} to team {data.get('assigned_team_id')}")
         return cast(Dict[str, Any], res.data[0])
+
     except HTTPException:
         raise
     except Exception as e:
@@ -141,8 +208,13 @@ def create_mission(payload: MissionCreate) -> Dict[str, Any]:
 def update_mission_status(mission_id: str, new_status: str) -> Dict[str, Any]:
     """Update mission progress status (Pending, In Progress, Completed, Aborted)."""
     supabase = require_supabase()
+    existing = _find_mission_row(supabase, mission_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
+    real_id = existing["id"]
+
     try:
-        res = supabase.table("missions").update({"status": new_status}).eq("id", mission_id).execute()
+        res = supabase.table("missions").update({"status": new_status}).eq("id", real_id).execute()
         if not res.data:
             raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
         clear_cache()
@@ -157,9 +229,14 @@ def update_mission_status(mission_id: str, new_status: str) -> Dict[str, Any]:
 def update_mission(mission_id: str, payload: MissionUpdate) -> Dict[str, Any]:
     """Update details or status of a tactical mission."""
     supabase = require_supabase()
+    existing = _find_mission_row(supabase, mission_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
+    real_id = existing["id"]
+
     data = {k: v for k, v in payload.model_dump(by_alias=True).items() if v is not None}
     try:
-        res = supabase.table("missions").update(data).eq("id", mission_id).execute()
+        res = supabase.table("missions").update(data).eq("id", real_id).execute()
         if not res.data:
             raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
         clear_cache()
@@ -174,12 +251,145 @@ def update_mission(mission_id: str, payload: MissionUpdate) -> Dict[str, Any]:
 def delete_mission(mission_id: str) -> None:
     """Abort or delete a mission."""
     supabase = require_supabase()
+    existing = _find_mission_row(supabase, mission_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
+    real_id = existing["id"]
+
     try:
-        supabase.table("missions").delete().eq("id", mission_id).execute()
+        supabase.table("missions").delete().eq("id", real_id).execute()
         clear_cache()
-        logger.info(f"Deleted mission {mission_id}")
+        logger.info(f"Deleted mission {mission_id} ({real_id})")
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Supabase mission delete error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ─── AI Recommendations ───────────────────────────────────────────────────────
+
+def get_team_recommendation(team_id: str) -> Dict[str, Any]:
+    """
+    Retrieve the latest active AI recommendation for a team.
+    Returns the stored record from ai_recommendations table.
+    If none exists, triggers generation and returns the new record.
+    """
+    supabase = require_supabase()
+    try:
+        res = (
+            supabase.table("ai_recommendations")
+            .select("*")
+            .eq("entity_type", "team")
+            .eq("entity_id", team_id)
+            .eq("is_active", True)
+            .order("generated_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        if res.data:
+            return cast(Dict[str, Any], res.data[0])
+        # None exists — generate and return
+        return generate_team_recommendation(team_id)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"AI recommendation fetch error for team {team_id}: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+def generate_team_recommendation(team_id: str) -> Dict[str, Any]:
+    """
+    Compute and persist an AI recommendation for a team.
+    Phase 1: Rule-based computation stored with model_used='rule-based-v1'.
+    Phase 2 (future): Replace inner logic with LLM call + SSE streaming tokens.
+    Architecture is streaming-ready via stream_status + is_streaming fields.
+    """
+    supabase = require_supabase()
+    try:
+        # Fetch team data
+        team_res = supabase.table("rescue_teams").select("*").eq("id", team_id).single().execute()
+        if not team_res.data:
+            raise HTTPException(status_code=404, detail=f"Team {team_id} not found")
+        team = cast(Dict[str, Any], team_res.data)
+
+        # Fetch assigned incident (if any)
+        incident: Dict[str, Any] = {}
+        if team.get("assigned_incident_id"):
+            inc_res = (
+                supabase.table("incidents")
+                .select("*")
+                .eq("id", team["assigned_incident_id"])
+                .single()
+                .execute()
+            )
+            incident = cast(Dict[str, Any], inc_res.data or {})
+
+        # ── Rule-based computation ─────────────────────────────────────────────
+        status = team.get("status", "Standby")
+        severity = incident.get("severity", "Low")
+        personnel = team.get("personnel_count", 0)
+        ai_score = incident.get("ai_priority_score", 0)
+
+        if status == "Deployed" and severity in ("Extreme", "High"):
+            action_text = f"Maintain current deployment at {incident.get('location', 'assigned area')}. Request additional personnel if needed."
+            confidence = min(90, 60 + int(ai_score * 0.3))
+            risk_level = "High" if severity == "Extreme" else "Medium"
+        elif status == "Standby" and ai_score > 70:
+            action_text = f"Deploy immediately to {incident.get('location', 'high-priority incident')}. Situation is deteriorating."
+            confidence = min(85, 50 + int(ai_score * 0.35))
+            risk_level = "High"
+        elif status == "Returning" or status == "Demobilised":
+            action_text = "Team returning from deployment. Conduct equipment inspection and prepare for next dispatch."
+            confidence = 75
+            risk_level = "Low"
+        else:
+            action_text = f"Maintain readiness. Monitor situation at {incident.get('location', 'assigned district')}."
+            confidence = 65
+            risk_level = "Low" if personnel >= 10 else "Medium"
+
+        rationale = (
+            f"Team {team.get('name', team_id)} ({team.get('agency', '')}) "
+            f"currently {status.lower()} with {personnel} personnel. "
+        )
+        if incident:
+            rationale += (
+                f"Assigned to {incident.get('type', 'incident')} at {incident.get('location', '')} "
+                f"(Severity: {severity}, AI Priority: {ai_score:.0f}/100)."
+            )
+        # ─────────────────────────────────────────────────────────────────────
+
+        # Deactivate any previous recommendations for this team
+        supabase.table("ai_recommendations").update({"is_active": False}).eq(
+            "entity_type", "team"
+        ).eq("entity_id", team_id).execute()
+
+        now_iso = datetime.now(timezone.utc).isoformat()
+
+        rec_data = {
+            "entity_type": "team",
+            "entity_id": team_id,
+            "action_text": action_text,
+            "rationale": rationale,
+            "confidence": confidence,
+            "risk_level": risk_level,
+            "stream_status": "complete",
+            "model_used": "rule-based-v1",
+            "is_streaming": False,
+            "generated_at": now_iso,
+            "completed_at": now_iso,
+            "is_active": True,
+        }
+
+        rec_res = supabase.table("ai_recommendations").insert(rec_data).execute()
+        if not rec_res.data:
+            raise HTTPException(status_code=500, detail="Failed to persist AI recommendation")
+
+        logger.info(f"Generated recommendation for team {team_id}")
+        return cast(Dict[str, Any], rec_res.data[0])
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"AI recommendation generation error for team {team_id}: {e}")
         raise HTTPException(status_code=500, detail=str(e))
