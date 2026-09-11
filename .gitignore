@@ -12,6 +12,3 @@ wheels/
 # Environment
 .env.development
 .env
-
-# Mock
-mock/

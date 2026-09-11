@@ -62,10 +62,10 @@ def get_activity_feed() -> List[Dict[str, Any]]:
     feed: List[Dict[str, Any]] = []
     try:
         def fetch_inc():
-            return supabase.table("incidents").select("id, title, severity, timestamp").order("timestamp", desc=True).limit(5).execute()
+            return supabase.table("incidents").select("id, title, severity, occurred_at, status").neq("status", "Resolved").neq("status", "Rejected").order("occurred_at", desc=True).limit(5).execute()
 
         def fetch_mis():
-            return supabase.table("missions").select("id, title, status, assigned_time, agency").order("assigned_time", desc=True).limit(5).execute()
+            return supabase.table("missions").select("id, title, status, assigned_time, agency").neq("status", "Completed").neq("status", "Aborted").order("assigned_time", desc=True).limit(5).execute()
 
         def fetch_ann():
             return supabase.table("announcements").select("id, title, severity, timestamp, issued_by").order("timestamp", desc=True).limit(3).execute()
@@ -85,7 +85,7 @@ def get_activity_feed() -> List[Dict[str, Any]]:
         req_res = f_req.result()
 
         for item in (inc_res.data or []):
-            ts_raw = item.get("timestamp", "")
+            ts_raw = item.get("occurred_at", "")
             sev = item.get("severity", "Medium")
             feed.append({
                 "id": f"EVT-INC-{item.get('id', '')[-6:]}",
@@ -139,7 +139,7 @@ def get_severity_distribution() -> List[Dict[str, Any]]:
     """Retrieve current disaster breakdown by severity category."""
     supabase = require_supabase()
     try:
-        res = supabase.table("incidents").select("severity").execute()
+        res = supabase.table("incidents").select("severity").neq("status", "Resolved").neq("status", "Rejected").execute()
         counts: Dict[str, int] = defaultdict(int)
         for item in (res.data or []):
             counts[item.get("severity", "Medium")] += 1
@@ -172,7 +172,7 @@ def get_response_trends() -> List[Dict[str, Any]]:
             return supabase.table("missions").select("assigned_time, estimated_completion, status, priority").execute()
 
         def fetch_incidents():
-            return supabase.table("incidents").select("timestamp, verified_at, severity").execute()
+            return supabase.table("incidents").select("occurred_at, verified_at, severity").execute()
 
         f_mis = _executor.submit(fetch_missions)
         f_inc = _executor.submit(fetch_incidents)
@@ -196,9 +196,9 @@ def get_response_trends() -> List[Dict[str, Any]]:
                     h_key = f"{t_start.hour:02d}:00"
                     hour_deltas[h_key].append(delta)
 
-        # 2. From incidents (timestamp vs verified_at)
+        # 2. From incidents (occurred_at vs verified_at)
         for inc in incidents:
-            t_rep = _parse_iso_datetime(inc.get("timestamp"))
+            t_rep = _parse_iso_datetime(inc.get("occurred_at"))
             t_ver = _parse_iso_datetime(inc.get("verified_at"))
             if t_rep and t_ver:
                 delta = (t_ver - t_rep).total_seconds() / 60.0
@@ -350,13 +350,13 @@ def get_network_graph() -> Dict[str, Any]:
     supabase = require_supabase()
     try:
         def fetch_inc():
-            return supabase.table("incidents").select("id, title, district, severity, affected_population, status").execute()
+            return supabase.table("incidents").select("id, title, district, severity, affected_population, status").neq("status", "Resolved").neq("status", "Rejected").execute()
 
         def fetch_teams():
             return supabase.table("rescue_teams").select("id, name, agency, status, personnel_count, assigned_incident_id").execute()
 
         def fetch_mis():
-            return supabase.table("missions").select("id, title, incident_id, assigned_team_id, priority, status").execute()
+            return supabase.table("missions").select("id, title, incident_id, assigned_team_id, priority, status").neq("status", "Completed").neq("status", "Aborted").execute()
 
         # Fetch in parallel
         f_inc = _executor.submit(fetch_inc)
@@ -458,12 +458,12 @@ def get_monthly_trends(year: str = "2026") -> List[Dict[str, Any]]:
     months_to_show = all_months if str(year) == "2025" else all_months[:8]
 
     try:
-        res = supabase.table("incidents").select("timestamp, status").execute()
+        res = supabase.table("incidents").select("occurred_at, status").execute()
         monthly: Dict[str, Dict[str, int]] = {m: {"incidents": 0, "resolved": 0} for m in months_to_show}
 
         found_in_year = False
         for item in (res.data or []):
-            ts_raw = item.get("timestamp", "")
+            ts_raw = item.get("occurred_at", "")
             dt = _parse_iso_datetime(ts_raw)
             if dt and str(dt.year) == str(year):
                 found_in_year = True
@@ -610,35 +610,78 @@ def get_agency_response_times() -> List[Dict[str, Any]]:
         raise HTTPException(status_code=500, detail=str(e))
 
 
+MALAYSIA_ALL_STATES = [
+    "Johor",
+    "Kedah",
+    "Kelantan",
+    "Melaka",
+    "Negeri Sembilan",
+    "Pahang",
+    "Perak",
+    "Perlis",
+    "Pulau Pinang",
+    "Sabah",
+    "Sarawak",
+    "Selangor",
+    "Terengganu",
+    "W.P. Kuala Lumpur",
+    "W.P. Labuan",
+    "W.P. Putrajaya",
+]
+
+
 @ttl_cache(ttl_seconds=15.0)
 def get_state_heatmap(year: str = "2026") -> List[Dict[str, Any]]:
-    """Retrieve state-by-state incident count, affected population, and performance metrics filtered by year."""
+    """Retrieve state-by-state and district-by-district incident count, affected population, and performance metrics filtered by year."""
     supabase = require_supabase()
     try:
-        res = supabase.table("incidents").select("state, severity, timestamp, status, affected_population").execute()
+        res = supabase.table("incidents").select("state, district, severity, occurred_at, status, affected_population").execute()
         state_counts: Dict[str, int] = defaultdict(int)
         state_resolved: Dict[str, int] = defaultdict(int)
         state_affected: Dict[str, int] = defaultdict(int)
         state_severity: Dict[str, str] = {}
+        
+        # State -> District -> Stats
+        district_counts: Dict[str, Dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        district_affected: Dict[str, Dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        district_severity: Dict[str, Dict[str, str]] = defaultdict(dict)
+
+        severity_rank = {"Critical": 4, "High": 3, "Medium": 2, "Low": 1}
 
         for inc in (res.data or []):
-            ts = inc.get("timestamp")
+            ts = inc.get("occurred_at")
             dt = _parse_iso_datetime(ts)
             if dt and str(dt.year) != str(year):
                 continue
-            st = inc.get("state", "Kelantan")
+            st = str(inc.get("state") or "Kelantan").strip()
+            dist = str(inc.get("district") or "Central District").strip()
+            
             state_counts[st] += 1
             pop = int(inc.get("affected_population") or 0)
             state_affected[st] += pop
             if inc.get("status") in ("Resolved", "Closed"):
                 state_resolved[st] += 1
+            
             sev = inc.get("severity", "Medium")
-            if st not in state_severity or sev == "Critical":
+            curr_sev = state_severity.get(st, "Low")
+            if severity_rank.get(sev, 2) > severity_rank.get(curr_sev, 1):
                 state_severity[st] = sev
 
-        all_states = ["Kelantan", "Pahang", "Johor", "Selangor", "Sabah", "Sarawak", "Terengganu", "Perak"]
+            # District level tracking
+            district_counts[st][dist] += 1
+            district_affected[st][dist] += pop
+            curr_dist_sev = district_severity[st].get(dist, "Low")
+            if severity_rank.get(sev, 2) > severity_rank.get(curr_dist_sev, 1):
+                district_severity[st][dist] = sev
+
+        # Ensure all standard Malaysian states are present + any custom state from DB
+        combined_states = list(MALAYSIA_ALL_STATES)
+        for st in state_counts.keys():
+            if st not in combined_states:
+                combined_states.append(st)
+
         results = []
-        for st in all_states:
+        for st in combined_states:
             cnt = state_counts.get(st, 0)
             res_cnt = state_resolved.get(st, 0)
             pop = state_affected.get(st, 0)
@@ -647,6 +690,20 @@ def get_state_heatmap(year: str = "2026") -> List[Dict[str, Any]]:
 
             resp_rate = f"{round((res_cnt / cnt) * 100, 1)}%" if cnt > 0 and str(year) == "2025" else ("96.5%" if cnt > 0 else "-")
             avg_res = f"{(3.8 + cnt * 0.4):.1f} hrs" if cnt > 0 else "-"
+
+            # Build district breakdown list for this state
+            districts_list = []
+            for d_name, d_cnt in sorted(district_counts[st].items(), key=lambda x: x[1], reverse=True):
+                d_pop = district_affected[st].get(d_name, 0)
+                if d_pop == 0 and d_cnt > 0:
+                    d_pop = d_cnt * 1800
+                districts_list.append({
+                    "district": d_name,
+                    "count": d_cnt,
+                    "severity": district_severity[st].get(d_name, "Medium"),
+                    "affected_population": d_pop,
+                    "affectedPopulation": d_pop,
+                })
 
             results.append({
                 "state": st,
@@ -658,7 +715,11 @@ def get_state_heatmap(year: str = "2026") -> List[Dict[str, Any]]:
                 "responseRate": resp_rate,
                 "avg_resolution_hours": avg_res,
                 "avgResolutionHours": avg_res,
+                "districts": districts_list,
             })
+
+        # Sort so states with active incidents appear first, then alphabetically
+        results.sort(key=lambda x: (-x["count"], x["state"]))
         return results
     except HTTPException:
         raise
@@ -693,9 +754,9 @@ def get_analytics_summary(year: str = "2026") -> Dict[str, Any]:
     # Evacuated / affected population from DB for this year
     total_evacuated = 0
     try:
-        inc_res = supabase.table("incidents").select("timestamp, affected_population").execute()
+        inc_res = supabase.table("incidents").select("occurred_at, affected_population").execute()
         for item in (inc_res.data or []):
-            dt = _parse_iso_datetime(item.get("timestamp"))
+            dt = _parse_iso_datetime(item.get("occurred_at"))
             if dt and str(dt.year) == str(year):
                 total_evacuated += int(item.get("affected_population") or 0)
     except Exception as err:

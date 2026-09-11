@@ -6,6 +6,7 @@ from app.api.v1 import (
     auth,
     incidents,
     missions,
+    notifications,
     resources,
     users,
 )
@@ -18,3 +19,4 @@ api_router.include_router(resources.router)
 api_router.include_router(announcements.router)
 api_router.include_router(analytics.router)
 api_router.include_router(users.router)
+api_router.include_router(notifications.router)

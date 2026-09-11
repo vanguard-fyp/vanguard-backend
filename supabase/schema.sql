@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS incidents (
     disaster_level          VARCHAR(30)     NOT NULL CHECK (disaster_level IN (
                                 'Level 1: District', 'Level 2: State', 'Level 3: Federal'
                             )),
-    timestamp               TIMESTAMPTZ     NOT NULL,
+    occurred_at             TIMESTAMPTZ     NOT NULL,        -- Disaster occurrence / start time (formerly timestamp)
     source                  VARCHAR(50)     NOT NULL CHECK (source IN (
                                 'Citizen Report', 'JPS Water Sensor', 'MetMalaysia Radar', 'APM Patrol'
                             )),
@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS incidents (
     reporter_contact        TEXT,
     verified_by             TEXT,
     verified_at             TIMESTAMPTZ,                     -- Timestamp when incident was officially verified
+    resolved_at             TIMESTAMPTZ,                     -- Timestamp when incident was marked resolved / closed
     rejection_reason        TEXT,
     ai_priority_score       NUMERIC(5, 2)   NOT NULL DEFAULT 50.0 CHECK (ai_priority_score BETWEEN 0 AND 100),
     created_at              TIMESTAMPTZ     NOT NULL DEFAULT NOW()
@@ -243,6 +244,20 @@ CREATE TABLE IF NOT EXISTS ai_recommendations (
 );
 
 -- ============================================================
+-- Table 11: notifications
+-- ============================================================
+CREATE TABLE IF NOT EXISTS notifications (
+    id              VARCHAR(60)     PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    title           TEXT            NOT NULL,
+    message         TEXT            NOT NULL,
+    type            VARCHAR(20)     NOT NULL CHECK (type IN ('critical', 'high', 'warning', 'info', 'success')),
+    category        VARCHAR(50)     NOT NULL DEFAULT 'System' CHECK (category IN ('Incident', 'Mission', 'Resource', 'System', 'Advisory')),
+    link            TEXT,
+    is_read         BOOLEAN         NOT NULL DEFAULT false,
+    created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================
 -- Indexes
 -- ============================================================
 CREATE INDEX IF NOT EXISTS idx_incidents_severity       ON incidents(severity);
@@ -250,7 +265,7 @@ CREATE INDEX IF NOT EXISTS idx_incidents_status         ON incidents(status);
 CREATE INDEX IF NOT EXISTS idx_incidents_district       ON incidents(district);
 CREATE INDEX IF NOT EXISTS idx_incidents_state          ON incidents(state);
 CREATE INDEX IF NOT EXISTS idx_incidents_type           ON incidents(type);
-CREATE INDEX IF NOT EXISTS idx_incidents_timestamp      ON incidents(timestamp);
+CREATE INDEX IF NOT EXISTS idx_incidents_occurred_at    ON incidents(occurred_at);
 CREATE INDEX IF NOT EXISTS idx_incidents_display_id     ON incidents(display_id);
 
 CREATE INDEX IF NOT EXISTS idx_rescue_teams_status      ON rescue_teams(status);
@@ -398,3 +413,15 @@ CREATE POLICY "anon_all_incident_logs" ON incident_logs FOR ALL TO anon USING (t
 
 DROP POLICY IF EXISTS "anon_all_ai_rec" ON ai_recommendations;
 CREATE POLICY "anon_all_ai_rec" ON ai_recommendations FOR ALL TO anon USING (true) WITH CHECK (true);
+
+-- Notifications Policies
+ALTER TABLE notifications ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "service_role_all_notifications" ON notifications;
+CREATE POLICY "service_role_all_notifications" ON notifications FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "auth_all_notifications" ON notifications;
+CREATE POLICY "auth_all_notifications" ON notifications FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "anon_all_notifications" ON notifications;
+CREATE POLICY "anon_all_notifications" ON notifications FOR ALL TO anon USING (true) WITH CHECK (true);
+

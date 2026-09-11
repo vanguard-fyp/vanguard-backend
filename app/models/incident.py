@@ -43,6 +43,8 @@ class ImpactSnapshot(BaseModel):
     severity: SeverityLevel
     impactRadiusKm: float = Field(validation_alias=AliasChoices("impact_radius_km", "impactRadiusKm"))
     note: Optional[str] = None
+    isPredicted: bool = Field(default=False, validation_alias=AliasChoices("is_predicted", "isPredicted"))
+    stage: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True, extra="allow")
 
@@ -59,6 +61,8 @@ class IncidentBase(BaseModel):
     coordinates: Tuple[float, float]
     severity: SeverityLevel
     disasterLevel: DisasterLevel = Field(validation_alias=AliasChoices("disaster_level", "disasterLevel"))
+    # Occurrence / start time of the disaster (renamed from `timestamp` for clarity)
+    occurredAt: str = Field(validation_alias=AliasChoices("occurred_at", "occurredAt", "timestamp"))
     source: str
     affectedPopulation: int = Field(
         ge=0, default=0, validation_alias=AliasChoices("affected_population", "affectedPopulation")
@@ -82,6 +86,12 @@ class IncidentBase(BaseModel):
     )
     verifiedAt: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("verified_at", "verifiedAt")
+    )
+    resolvedAt: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("resolved_at", "resolvedAt", "end_date", "endDate")
+    )
+    endDate: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("end_date", "endDate", "resolved_at", "resolvedAt")
     )
     rejectionReason: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("rejection_reason", "rejectionReason")
@@ -137,6 +147,12 @@ class IncidentUpdate(BaseModel):
     verifiedAt: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("verified_at", "verifiedAt")
     )
+    resolvedAt: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("resolved_at", "resolvedAt", "end_date", "endDate")
+    )
+    endDate: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("end_date", "endDate", "resolved_at", "resolvedAt")
+    )
     rejectionReason: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("rejection_reason", "rejectionReason")
     )
@@ -164,7 +180,6 @@ class IncidentLog(BaseModel):
 
 class IncidentResponse(IncidentBase):
     id: str
-    timestamp: str
     status: IncidentStatus
     created_at: Optional[str] = None
     actionLog: List[IncidentLog] = Field(default_factory=list)

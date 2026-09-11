@@ -5,7 +5,7 @@
 -- Run this SECOND, AFTER schema.sql
 -- =============================================================================
 
-TRUNCATE TABLE ai_recommendations, incident_logs, announcements, resource_requests, missions, rescue_teams, resource_items, map_pois, incidents, users CASCADE;
+TRUNCATE TABLE notifications, ai_recommendations, incident_logs, announcements, resource_requests, missions, rescue_teams, resource_items, map_pois, incidents, users CASCADE;
 
 -- ============================================================
 -- 1. users
@@ -57,7 +57,7 @@ INSERT INTO users (id, name, email, agency, role, status, last_active) VALUES
 -- ============================================================
 INSERT INTO incidents (
     id, display_id, title, type, location, state, district,
-    lat, lng, severity, disaster_level, timestamp, source, status,
+    lat, lng, severity, disaster_level, occurred_at, source, status,
     affected_population, casualties_count, infrastructure_damage,
     accessibility_score, weather_condition, description,
     reporter_contact, verified_by, verified_at, ai_priority_score
@@ -96,7 +96,7 @@ INSERT INTO incidents (
     14200, 0, 'Moderate',
     58, 'Continuous Moderate Rain',
     'Water levels rising steadily near Temerloh Market square. 1,200 households cut off from main access road. Relief centers activated.',
-    '+609-2961234 (APM Temerloh Operation Room)',
+    '+609-2961234',
     'State Disaster Committee Pahang',
     '2026-08-01 19:55:00+08',
     82.0
@@ -115,7 +115,7 @@ INSERT INTO incidents (
     680, 1, 'Severe',
     20, 'Thunderstorm & Gusts',
     'Soil collapse triggered by prolonged rain blocked Jalan Hulu Langat. 4 vehicles trapped under debris. SMART unit deployed.',
-    '+6012-3456789 (Mohd Azlan)',
+    '+6012-3456789',
     'BOMBA Hulu Langat Station Commander',
     '2026-08-01 22:20:00+08',
     88.5
@@ -134,7 +134,7 @@ INSERT INTO incidents (
     4100, 0, 'Minor',
     75, 'Light Rain',
     'Low-lying agricultural areas inundated. 450 victims evacuated to SK Kampung Jawa shelter.',
-    '+607-9312222 (PDRM Segamat Operations)',
+    '+607-9312222',
     'District Officer Segamat',
     '2026-08-01 18:45:00+08',
     61.2
@@ -777,3 +777,49 @@ INSERT INTO ai_recommendations (
     TRUE,
     '2026-08-01 20:40:00+08'
 );
+
+-- ============================================================
+-- 11. notifications
+-- ============================================================
+INSERT INTO notifications (id, title, message, type, category, link, is_read, created_at) VALUES
+(
+    'notif-2026-0001-8b3d-4c71-9e12-a1b2c3d4e001',
+    'CRITICAL: River Danger Level Breached',
+    'Sungai Kelantan exceeded danger level (11.20m). Flood response teams deployed to Kota Bharu.',
+    'critical',
+    'Incident',
+    '/situational/incidents',
+    false,
+    NOW() - INTERVAL '3 minutes'
+),
+(
+    'notif-2026-0002-8b3d-4c71-9e12-a1b2c3d4e002',
+    'SAR Evacuation Underway',
+    'SMART Strike Force Bravo mobilized for extraction mission at Batu 14 Hulu Langat.',
+    'high',
+    'Mission',
+    '/response/rescue',
+    false,
+    NOW() - INTERVAL '12 minutes'
+),
+(
+    'notif-2026-0003-8b3d-4c71-9e12-a1b2c3d4e003',
+    'Emergency Resupply Requisition',
+    'REQ-901: 1,500 food packs awaiting allocation review for Kota Bharu evacuation center.',
+    'warning',
+    'Resource',
+    '/response/resources',
+    false,
+    NOW() - INTERVAL '25 minutes'
+),
+(
+    'notif-2026-0004-8b3d-4c71-9e12-a1b2c3d4e004',
+    'Level 2 State Response Activated',
+    'State Disaster Management Committee Pahang activated District Emergency Operations Center.',
+    'info',
+    'System',
+    '/situational/incidents',
+    true,
+    NOW() - INTERVAL '1 hour'
+);
+

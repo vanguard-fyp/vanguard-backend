@@ -22,10 +22,25 @@ class AgencyResponseTimeItem(BaseModel):
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 
 
+class DistrictFrequencyItem(BaseModel):
+    district: str
+    count: int
+    severity: SeverityLevel
+    affectedPopulation: int = Field(default=0, validation_alias="affected_population", serialization_alias="affectedPopulation")
+
+    model_config = ConfigDict(populate_by_name=True, extra="allow")
+
+
 class StateHeatmapItem(BaseModel):
     state: str
     count: int
     severity: SeverityLevel
+    affectedPopulation: int = Field(default=0, validation_alias="affected_population", serialization_alias="affectedPopulation")
+    responseRate: str = Field(default="-", validation_alias="response_rate", serialization_alias="responseRate")
+    avgResolutionHours: str = Field(default="-", validation_alias="avg_resolution_hours", serialization_alias="avgResolutionHours")
+    districts: list[DistrictFrequencyItem] = Field(default_factory=list)
+
+    model_config = ConfigDict(populate_by_name=True, extra="allow")
 
 
 class AnalyticsSummaryResponse(BaseModel):

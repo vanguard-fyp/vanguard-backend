@@ -1,5 +1,5 @@
 from datetime import datetime, timezone, timedelta
-from typing import Any, Dict, List, cast
+from typing import Any, Dict, List, Optional, cast
 from fastapi import HTTPException
 
 from app.models.mission import (
@@ -51,35 +51,49 @@ def create_rescue_team(payload: RescueTeamCreate) -> Dict[str, Any]:
 
 def _find_team_row(supabase: Any, team_id: str) -> Optional[Dict[str, Any]]:
     """Helper to locate a rescue team row by UUID, display_id (TEAM-001), or ILIKE match."""
+    if not team_id:
+        return None
+    clean = str(team_id).strip()
+
     # 1. Exact ID
-    res = supabase.table("rescue_teams").select("*").eq("id", team_id).execute()
-    if res.data:
-        return res.data[0]
-    # 2. Exact display_id
-    res = supabase.table("rescue_teams").select("*").eq("display_id", team_id).execute()
-    if res.data:
-        return res.data[0]
-    # 3. Uppercase display_id
-    res = supabase.table("rescue_teams").select("*").eq("display_id", team_id.upper()).execute()
-    if res.data:
-        return res.data[0]
+    res = supabase.table("rescue_teams").select("*").eq("id", clean).execute()
+    if res.data and len(res.data) > 0:
+        return cast(Dict[str, Any], res.data[0])
+
+    # 2. Case-insensitive display_id match (TEAM-001)
+    res_disp = supabase.table("rescue_teams").select("*").ilike("display_id", clean).execute()
+    if res_disp.data and len(res_disp.data) > 0:
+        return cast(Dict[str, Any], res_disp.data[0])
+
+    # 3. Case-insensitive partial / prefix match on id
+    res_part = supabase.table("rescue_teams").select("*").ilike("id", f"%{clean}%").execute()
+    if res_part.data and len(res_part.data) > 0:
+        return cast(Dict[str, Any], res_part.data[0])
+
     return None
 
 
 def _find_mission_row(supabase: Any, mission_id: str) -> Optional[Dict[str, Any]]:
     """Helper to locate a mission row by UUID, display_id (MIS-001), or ILIKE match."""
+    if not mission_id:
+        return None
+    clean = str(mission_id).strip()
+
     # 1. Exact ID
-    res = supabase.table("missions").select("*").eq("id", mission_id).execute()
-    if res.data:
-        return res.data[0]
-    # 2. Exact display_id
-    res = supabase.table("missions").select("*").eq("display_id", mission_id).execute()
-    if res.data:
-        return res.data[0]
-    # 3. Uppercase display_id
-    res = supabase.table("missions").select("*").eq("display_id", mission_id.upper()).execute()
-    if res.data:
-        return res.data[0]
+    res = supabase.table("missions").select("*").eq("id", clean).execute()
+    if res.data and len(res.data) > 0:
+        return cast(Dict[str, Any], res.data[0])
+
+    # 2. Case-insensitive display_id match (MIS-001)
+    res_disp = supabase.table("missions").select("*").ilike("display_id", clean).execute()
+    if res_disp.data and len(res_disp.data) > 0:
+        return cast(Dict[str, Any], res_disp.data[0])
+
+    # 3. Case-insensitive partial / prefix match on id
+    res_part = supabase.table("missions").select("*").ilike("id", f"%{clean}%").execute()
+    if res_part.data and len(res_part.data) > 0:
+        return cast(Dict[str, Any], res_part.data[0])
+
     return None
 
 
@@ -205,6 +219,29 @@ def create_mission(payload: MissionCreate) -> Dict[str, Any]:
         raise HTTPException(status_code=500, detail=str(e))
 
 
+def _release_team_if_idle(supabase: Any, team_id: Optional[str], mission_id_to_exclude: Optional[str] = None) -> None:
+    """Check if a rescue team has any remaining active missions; if not, reset status to Available."""
+    if not team_id:
+        return
+    try:
+        query = supabase.table("missions").select("id, status").eq("assigned_team_id", team_id)
+        if mission_id_to_exclude:
+            query = query.neq("id", mission_id_to_exclude)
+        res = query.execute()
+        active_missions = [
+            m for m in (res.data or [])
+            if str(m.get("status", "")).strip().lower() in ("in progress", "in_progress", "pending", "active", "dispatched", "en route")
+        ]
+        if not active_missions:
+            supabase.table("rescue_teams").update({
+                "status": "Available",
+                "assigned_incident_id": None,
+            }).eq("id", team_id).execute()
+            logger.info(f"Released rescue team {team_id} back to Available status")
+    except Exception as e:
+        logger.warning(f"Could not release rescue team {team_id}: {e}")
+
+
 def update_mission_status(mission_id: str, new_status: str) -> Dict[str, Any]:
     """Update mission progress status (Pending, In Progress, Completed, Aborted)."""
     supabase = require_supabase()
@@ -212,11 +249,28 @@ def update_mission_status(mission_id: str, new_status: str) -> Dict[str, Any]:
     if not existing:
         raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
     real_id = existing["id"]
+    assigned_team_id = existing.get("assigned_team_id")
 
     try:
         res = supabase.table("missions").update({"status": new_status}).eq("id", real_id).execute()
         if not res.data:
             raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
+
+        # If mission completed or aborted, return assigned team to Available
+        if str(new_status).strip().lower() in ("completed", "aborted", "cancelled", "finished", "resolved"):
+            _release_team_if_idle(supabase, assigned_team_id, mission_id_to_exclude=real_id)
+            if existing.get("incident_id"):
+                try:
+                    supabase.table("incident_logs").insert({
+                        "incident_id": existing["incident_id"],
+                        "actor": "EOC Rescue Coordinator",
+                        "action": f"Mission {new_status}",
+                        "detail": f"{existing.get('title', 'Mission')} marked as {new_status}",
+                        "logged_at": datetime.now(timezone.utc).isoformat(),
+                    }).execute()
+                except Exception as log_err:
+                    logger.warning(f"Mission status log error: {log_err}")
+
         clear_cache()
         return cast(Dict[str, Any], res.data[0])
     except HTTPException:
@@ -233,12 +287,17 @@ def update_mission(mission_id: str, payload: MissionUpdate) -> Dict[str, Any]:
     if not existing:
         raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
     real_id = existing["id"]
+    assigned_team_id = existing.get("assigned_team_id")
 
     data = {k: v for k, v in payload.model_dump(by_alias=True).items() if v is not None}
     try:
         res = supabase.table("missions").update(data).eq("id", real_id).execute()
         if not res.data:
             raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
+
+        if data.get("status") in ("Completed", "Aborted"):
+            _release_team_if_idle(supabase, assigned_team_id, mission_id_to_exclude=real_id)
+
         clear_cache()
         return cast(Dict[str, Any], res.data[0])
     except HTTPException:
@@ -255,11 +314,13 @@ def delete_mission(mission_id: str) -> None:
     if not existing:
         raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
     real_id = existing["id"]
+    assigned_team_id = existing.get("assigned_team_id")
 
     try:
         supabase.table("missions").delete().eq("id", real_id).execute()
+        _release_team_if_idle(supabase, assigned_team_id, mission_id_to_exclude=real_id)
         clear_cache()
-        logger.info(f"Deleted mission {mission_id} ({real_id})")
+        logger.info(f"Deleted mission {mission_id} ({real_id}) and released team {assigned_team_id}")
     except HTTPException:
         raise
     except Exception as e:

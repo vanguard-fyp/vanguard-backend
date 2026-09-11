@@ -121,6 +121,22 @@ def export_state_summary_csv(year: str = "2026"):
     )
 
 
+@router.get("/export/excel")
+def export_analytics_excel(year: str = "2026"):
+    """
+    Export all analytics data for the given year as a multi-sheet formatted Excel workbook (.xlsx).
+    Returns: StreamingResponse with Content-Disposition: attachment; filename=vanguard_analytics_{year}.xlsx
+    """
+    from app.services import export_service
+    from fastapi.responses import StreamingResponse
+    content = export_service.generate_excel(year)
+    return StreamingResponse(
+        content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename=vanguard_analytics_{year}.xlsx"},
+    )
+
+
 @router.get("/export/pdf")
 def export_analytics_pdf(year: str = "2026"):
     """
@@ -135,3 +151,4 @@ def export_analytics_pdf(year: str = "2026"):
         media_type="application/pdf",
         headers={"Content-Disposition": f"attachment; filename=vanguard_report_{year}.pdf"},
     )
+

@@ -60,7 +60,8 @@ def enrich_incident(incident: Dict[str, Any]) -> Dict[str, Any]:
     inc = dict(incident)
     inc_type = inc.get("type", "Flood")
     severity = inc.get("severity", "Medium")
-    timestamp = inc.get("timestamp", "")
+    # Support both new occurred_at column name and legacy timestamp column name
+    timestamp = inc.get("occurred_at") or inc.get("timestamp", "")
     district = inc.get("district", "District")
     inc_id = inc.get("id", "INC-001")
 
@@ -104,22 +105,75 @@ def enrich_incident(incident: Dict[str, Any]) -> Dict[str, Any]:
             "predictionWindow": "Next 6-12 hours",
         }
 
-    # 2. Impact Timeline (computed from status and population)
+    # 2. Impact Timeline (distinguishing Confirmed ground history vs AI Predicted projections)
     if "impactTimeline" not in inc and "impact_timeline" not in inc:
         inc_status = inc.get("status", "Unverified")
+        final_pop = int(inc.get("affected_population") or inc.get("affectedPopulation", 1000))
+        timeline = []
+
         if inc_status != "Unverified":
-            steps = 4 if inc_status == "Resolved" else (3 if inc_status == "Responding" else 2)
-            final_pop = inc.get("affected_population") or inc.get("affectedPopulation", 1000)
-            timeline = []
-            for i in range(steps):
-                fraction = (i + 1) / steps
+            # Confirmed Ground Steps
+            timeline.append({
+                "timestamp": "T+0h",
+                "affectedPopulation": max(10, round(final_pop * 0.35)),
+                "severity": "Medium",
+                "impactRadiusKm": 2.5,
+                "note": "Initial trigger / citizen telemetry report",
+                "isPredicted": False,
+                "stage": "Initial Report",
+            })
+            timeline.append({
+                "timestamp": "T+6h",
+                "affectedPopulation": max(20, round(final_pop * 0.70)),
+                "severity": "High" if severity in ("High", "Critical") else "Medium",
+                "impactRadiusKm": 4.2,
+                "note": "On-site EOC verification & ground sensor check",
+                "isPredicted": False,
+                "stage": "Verified Assessment",
+            })
+
+            if inc_status in ("Responding", "Resolved"):
                 timeline.append({
-                    "timestamp": f"T+{i * 6}h",
-                    "affectedPopulation": round(final_pop * fraction),
-                    "severity": severity if i == steps - 1 else ("Medium" if i == 0 else severity),
-                    "impactRadiusKm": round((3 + i * 2.5) * 10) / 10,
-                    "note": "Latest field update" if i == steps - 1 else ("Initial verified assessment" if i == 0 else None),
+                    "timestamp": "T+12h",
+                    "affectedPopulation": final_pop,
+                    "severity": severity,
+                    "impactRadiusKm": 6.0,
+                    "note": "Active tactical rescue & relief mobilization",
+                    "isPredicted": False,
+                    "stage": "Tactical Operations",
                 })
+
+            if inc_status == "Resolved":
+                timeline.append({
+                    "timestamp": "T+18h",
+                    "affectedPopulation": final_pop,
+                    "severity": "Low",
+                    "impactRadiusKm": 6.0,
+                    "note": "Disaster contained, search & rescue successfully completed",
+                    "isPredicted": False,
+                    "stage": "Resolved & Closed",
+                })
+            else:
+                # Active/Ongoing incident -> Add AI Forward Projections
+                timeline.append({
+                    "timestamp": "T+18h (AI Pred)",
+                    "affectedPopulation": round(final_pop * 1.20),
+                    "severity": "Critical" if severity == "Critical" else "High",
+                    "impactRadiusKm": 7.8,
+                    "note": "AI model forecast: Potential downstream spread if rainfall continues",
+                    "isPredicted": True,
+                    "stage": "AI +6h Forecast",
+                })
+                timeline.append({
+                    "timestamp": "T+24h (AI Pred)",
+                    "affectedPopulation": round(final_pop * 1.40),
+                    "severity": "Critical" if severity in ("High", "Critical") else "High",
+                    "impactRadiusKm": 9.5,
+                    "note": "AI model forecast: Peak catchment inundation window",
+                    "isPredicted": True,
+                    "stage": "AI +12h Forecast",
+                })
+
             inc["impactTimeline"] = timeline
         else:
             inc["impactTimeline"] = []
@@ -137,7 +191,7 @@ def list_incidents(
     """Retrieve all disaster incident reports with optional query filters."""
     supabase = require_supabase()
     try:
-        query = supabase.table("incidents").select("*").order("timestamp", desc=True)
+        query = supabase.table("incidents").select("*").order("occurred_at", desc=True)
         if severity:
             query = query.eq("severity", severity)
         if status_filter:
@@ -198,7 +252,8 @@ def create_incident(payload: IncidentCreate) -> Dict[str, Any]:
     data.pop("trigger_alert", None)
     data.pop("impact_timeline", None)
     data["status"] = data.get("status") or "Unverified"
-    data["timestamp"] = data.get("timestamp") or datetime.now(timezone.utc).isoformat()
+    data["occurred_at"] = data.get("occurred_at") or data.pop("timestamp", None) or datetime.now(timezone.utc).isoformat()
+    data.pop("timestamp", None)  # ensure old key is removed before insert
     
     try:
         res = supabase.table("incidents").insert(data).execute()
@@ -237,10 +292,12 @@ def resolve_incident(
     notes = outcome_notes or "Disaster containment achieved. Search and rescue operations completed."
     
     try:
-        # 1. Update incident status to Resolved
+        now_iso = datetime.now(timezone.utc).isoformat()
+        # 1. Update incident status to Resolved and record resolution end date
         res = supabase.table("incidents").update({
             "status": "Resolved",
             "verified_by": resolver,
+            "resolved_at": now_iso,
         }).eq("id", real_id).execute()
 
         if not res.data:
@@ -296,6 +353,10 @@ def update_incident(incident_id: str, payload: IncidentUpdate) -> Dict[str, Any]
     # Automatically record verified_at when verifying
     if data.get("status") == "Verified" and not data.get("verified_at"):
         data["verified_at"] = datetime.now(timezone.utc).isoformat()
+
+    # Automatically record resolved_at when resolving or closing
+    if data.get("status") in ("Resolved", "Closed") and not data.get("resolved_at"):
+        data["resolved_at"] = datetime.now(timezone.utc).isoformat()
 
     if not data:
         # Nothing to update
