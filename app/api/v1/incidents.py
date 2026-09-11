@@ -79,16 +79,30 @@ def get_incident(incident_id: str) -> IncidentResponse:
     return IncidentResponse.model_validate(incident)
 
 
+def _incident_public_id(incident_id: str) -> str:
+    """Resolve an incident's public-facing id (e.g. INC-2026-001) for use in filenames.
+
+    Falls back to whatever id was supplied if the incident or its display id
+    cannot be resolved.
+    """
+    try:
+        incident = incident_service.get_incident_by_id(incident_id)
+        return incident.get("displayId") or incident.get("display_id") or incident_id
+    except Exception:
+        return incident_id
+
+
 @router.get("/{incident_id}/sitrep-pdf")
 def export_incident_sitrep_pdf(incident_id: str):
     """Generate and download official Malaysian NADMA Situational Report (SITREP) PDF."""
     from fastapi.responses import StreamingResponse
     from app.services.export_service import generate_sitrep_pdf
     buf = generate_sitrep_pdf(incident_id)
+    public_id = _incident_public_id(incident_id)
     return StreamingResponse(
         buf,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="NADMA-SITREP-{incident_id}.pdf"'},
+        headers={"Content-Disposition": f'attachment; filename="NADMA-SITREP-{public_id}.pdf"'},
     )
 
 
@@ -98,10 +112,11 @@ def export_incident_sitrep_poster(incident_id: str):
     from fastapi.responses import StreamingResponse
     from app.services.export_service import generate_sitrep_poster
     buf = generate_sitrep_poster(incident_id)
+    public_id = _incident_public_id(incident_id)
     return StreamingResponse(
         buf,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="DISASTER-POSTER-{incident_id}.pdf"'},
+        headers={"Content-Disposition": f'attachment; filename="DISASTER-POSTER-{public_id}.pdf"'},
     )
 
 

@@ -831,6 +831,9 @@ def generate_sitrep_pdf(incident_id: str) -> IO[bytes]:
     all_teams = list_rescue_teams()
     all_missions = list_missions()
 
+    # Public-facing reference id (e.g. INC-2026-001), falling back to the internal id.
+    public_id = incident.get("displayId") or incident.get("display_id") or incident_id
+
     assigned_teams = [t for t in all_teams if t.get("assigned_incident_id") == incident_id]
     assigned_missions = [m for m in all_missions if m.get("incident_id") == incident_id]
 
@@ -839,7 +842,7 @@ def generate_sitrep_pdf(incident_id: str) -> IO[bytes]:
         buf, pagesize=A4,
         rightMargin=1.5 * cm, leftMargin=1.5 * cm,
         topMargin=1.8 * cm, bottomMargin=1.8 * cm,
-        title=f"SITREP-{incident_id}",
+        title=f"SITREP-{public_id}",
     )
     styles = getSampleStyleSheet()
 
@@ -862,7 +865,7 @@ def generate_sitrep_pdf(incident_id: str) -> IO[bytes]:
     header_data = [
         [
             Paragraph("AGENSI PENGURUSAN BENCANA NEGARA (NADMA)<br/><font size=8 color='#475569'>JABATAN PERDANA MENTERI · MALAYSIA</font>", header_title_style),
-            Paragraph(f"<b>TERHAD / RESTRICTED</b><br/><font color='#64748b'>REF: {incident_id}</font><br/><font color='#64748b'>TARIKH: {datetime.now(timezone.utc).strftime('%d/%m/%Y %H:%M')}</font>", doc_ref_style)
+            Paragraph(f"<b>TERHAD / RESTRICTED</b><br/><font color='#64748b'>REF: {public_id}</font><br/><font color='#64748b'>TARIKH: {datetime.now(timezone.utc).strftime('%d/%m/%Y %H:%M')}</font>", doc_ref_style)
         ]
     ]
     t_head = Table(header_data, colWidths=[12.5 * cm, 5.5 * cm])
@@ -1005,6 +1008,9 @@ def generate_sitrep_poster(incident_id: str) -> IO[bytes]:
     incident = get_incident_by_id(incident_id)
     severity = incident.get("severity", "High")
 
+    # Public-facing reference id (e.g. INC-2026-001), falling back to the internal id.
+    public_id = incident.get("displayId") or incident.get("display_id") or incident_id
+
     sev_bg = colors.HexColor("#dc2626") if severity == "Critical" else (
         colors.HexColor("#ea580c") if severity == "High" else colors.HexColor("#d97706")
     )
@@ -1014,7 +1020,7 @@ def generate_sitrep_poster(incident_id: str) -> IO[bytes]:
         buf, pagesize=A4,
         rightMargin=1.5 * cm, leftMargin=1.5 * cm,
         topMargin=1.5 * cm, bottomMargin=1.5 * cm,
-        title=f"POSTER-{incident_id}",
+        title=f"POSTER-{public_id}",
     )
     styles = getSampleStyleSheet()
 
