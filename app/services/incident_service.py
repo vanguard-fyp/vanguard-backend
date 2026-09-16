@@ -1,5 +1,6 @@
+import re
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, cast
+from typing import Any, Dict, List, Optional, Set, cast
 from fastapi import HTTPException
 
 from app.models.incident import IncidentCreate, IncidentUpdate, MapPOICreate, MapPOIUpdate
@@ -8,7 +9,65 @@ from app.core.cache import clear_cache
 from app.core.logger import logger
 
 
+def _insert_with_schema_fallback(supabase: Any, table_name: str, payload: Dict[str, Any]) -> Any:
+    """Insert row with automatic column fallback if remote Supabase schema is missing newly added columns."""
+    current_payload = dict(payload)
+    for _ in range(6):
+        try:
+            return supabase.table(table_name).insert(current_payload).execute()
+        except Exception as e:
+            err_str = str(e)
+            match = re.search(r"Could not find the '([^']+)' column", err_str)
+            if match:
+                missing_col = match.group(1)
+                if missing_col in current_payload:
+                    logger.warning(f"Remote Supabase table '{table_name}' lacks column '{missing_col}'. Retrying insert without it.")
+                    del current_payload[missing_col]
+                    continue
+            raise e
+    return supabase.table(table_name).insert(current_payload).execute()
+
+
+def _update_with_schema_fallback(supabase: Any, table_name: str, payload: Dict[str, Any], record_id: str) -> Any:
+    """Update row with automatic column fallback if remote Supabase schema is missing newly added columns."""
+    current_payload = dict(payload)
+    for _ in range(6):
+        try:
+            return supabase.table(table_name).update(current_payload).eq("id", record_id).execute()
+        except Exception as e:
+            err_str = str(e)
+            match = re.search(r"Could not find the '([^']+)' column", err_str)
+            if match:
+                missing_col = match.group(1)
+                if missing_col in current_payload:
+                    logger.warning(f"Remote Supabase table '{table_name}' lacks column '{missing_col}'. Retrying update without it.")
+                    del current_payload[missing_col]
+                    continue
+            raise e
+    return supabase.table(table_name).update(current_payload).eq("id", record_id).execute()
+
+
 # ─── Incident Audit Logging ───────────────────────────────────────────────────
+
+def _lookup_user_metadata(supabase: Any, user_id_or_name: Optional[str]) -> Dict[str, Optional[str]]:
+    """Lookup canonical user details from users table if available."""
+    if not user_id_or_name:
+        return {"user_id": None, "name": "System", "role": "System / Sensor Bot", "agency": "NADMA"}
+    try:
+        # Try ID match
+        res = supabase.table("users").select("id, name, role, agency").eq("id", user_id_or_name).limit(1).execute()
+        if res.data and len(res.data) > 0:
+            u = res.data[0]
+            return {"user_id": u.get("id"), "name": u.get("name"), "role": u.get("role"), "agency": u.get("agency")}
+        # Try name match
+        res_name = supabase.table("users").select("id, name, role, agency").ilike("name", f"%{user_id_or_name}%").limit(1).execute()
+        if res_name.data and len(res_name.data) > 0:
+            u = res_name.data[0]
+            return {"user_id": u.get("id"), "name": u.get("name"), "role": u.get("role"), "agency": u.get("agency")}
+    except Exception as e:
+        logger.debug(f"User lookup skipped/failed: {e}")
+    return {"user_id": None, "name": user_id_or_name, "role": "Officer", "agency": "NADMA"}
+
 
 def _write_incident_log(
     supabase: Any,
@@ -16,16 +75,24 @@ def _write_incident_log(
     actor: str,
     action: str,
     detail: Optional[str] = None,
+    actor_user_id: Optional[str] = None,
+    actor_role: Optional[str] = None,
+    actor_agency: Optional[str] = None,
 ) -> None:
-    """Insert a single audit log entry for an incident. Fire-and-forget; errors are non-fatal."""
+    """Insert a single audit log entry for an incident, linking actor to users table. Fire-and-forget."""
     try:
-        supabase.table("incident_logs").insert({
+        meta = _lookup_user_metadata(supabase, actor_user_id or actor)
+        log_payload = {
             "incident_id": incident_id,
-            "actor": actor,
+            "actor": meta.get("name") or actor,
             "action": action,
             "detail": detail,
+            "actor_user_id": meta.get("user_id") or actor_user_id,
+            "actor_role": actor_role or meta.get("role"),
+            "actor_agency": actor_agency or meta.get("agency"),
             "logged_at": datetime.now(timezone.utc).isoformat(),
-        }).execute()
+        }
+        _insert_with_schema_fallback(supabase, "incident_logs", log_payload)
     except Exception as log_err:
         logger.warning(f"Incident log write failed for {incident_id}: {log_err}")
 
@@ -109,7 +176,7 @@ def enrich_incident(incident: Dict[str, Any]) -> Dict[str, Any]:
     if "impactTimeline" not in inc and "impact_timeline" not in inc:
         inc_status = inc.get("status", "Unverified")
         final_pop = int(inc.get("affected_population") or inc.get("affectedPopulation", 1000))
-        timeline = []
+        timeline: List[Dict[str, Any]] = []
 
         if inc_status != "Unverified":
             # Confirmed Ground Steps
@@ -176,7 +243,8 @@ def enrich_incident(incident: Dict[str, Any]) -> Dict[str, Any]:
 
             inc["impactTimeline"] = timeline
         else:
-            inc["impactTimeline"] = []
+            empty_timeline: List[Dict[str, Any]] = []
+            inc["impactTimeline"] = empty_timeline
 
     return inc
 
@@ -230,10 +298,12 @@ def get_incident_by_id(incident_id: str) -> Dict[str, Any]:
                 .order("logged_at", desc=True)
                 .execute()
             )
-            enriched["actionLog"] = log_res.data or []
+            action_log: List[Dict[str, Any]] = log_res.data or []
+            enriched["actionLog"] = action_log
         except Exception as log_err:
             logger.warning(f"Could not fetch incident logs for {real_id}: {log_err}")
-            enriched["actionLog"] = []
+            empty_action_log: List[Dict[str, Any]] = []
+            enriched["actionLog"] = empty_action_log
         return enriched
     except HTTPException:
         raise
@@ -242,8 +312,11 @@ def get_incident_by_id(incident_id: str) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
 
 
-def create_incident(payload: IncidentCreate) -> Dict[str, Any]:
-    """Create a new disaster incident report."""
+def create_incident(
+    payload: IncidentCreate,
+    current_user: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Create a new disaster incident report, linking reporter user ID and source type."""
     supabase = require_supabase()
     data = prepare_for_insert(payload.model_dump(), id_prefix="INC")
     coords = data.pop("coordinates", None)
@@ -254,19 +327,38 @@ def create_incident(payload: IncidentCreate) -> Dict[str, Any]:
     data["status"] = data.get("status") or "Unverified"
     data["occurred_at"] = data.get("occurred_at") or data.pop("timestamp", None) or datetime.now(timezone.utc).isoformat()
     data.pop("timestamp", None)  # ensure old key is removed before insert
+
+    # Determine user identity
+    user_id = (current_user or {}).get("id") or data.get("reported_by_user_id")
+    user_name = (current_user or {}).get("name") or data.get("reporter_name") or data.get("source", "System")
+    user_role = (current_user or {}).get("role")
+    user_agency = (current_user or {}).get("agency")
+
+    if user_id and not data.get("reported_by_user_id"):
+        data["reported_by_user_id"] = user_id
+    if user_name and not data.get("reporter_name"):
+        data["reporter_name"] = user_name
+    if not data.get("source_type"):
+        data["source_type"] = "Citizen Reported" if (user_role == "Citizen Reporter") else (
+            "Metrological / Sensor" if "Sensor" in str(data.get("source", "")) else "Agency Patrol"
+        )
     
     try:
-        res = supabase.table("incidents").insert(data).execute()
+        res = _insert_with_schema_fallback(supabase, "incidents", data)
         if not res.data:
             raise HTTPException(status_code=500, detail="Failed to create incident in database")
         clear_cache()
-        created = enrich_incident(cast(Dict[str, Any], res.data[0]))
+        merged_created = {**data, **res.data[0]}
+        created = enrich_incident(cast(Dict[str, Any], merged_created))
         _write_incident_log(
             supabase,
             incident_id=res.data[0]["id"],
-            actor=data.get("source", "System"),
+            actor=user_name,
             action="Incident Created",
-            detail=f"New {data.get('type', 'incident')} incident reported at {data.get('location', '')}",
+            detail=f"New {data.get('type', 'incident')} incident reported at {data.get('location', '')} (Source: {data.get('source_type', 'System')})",
+            actor_user_id=user_id,
+            actor_role=user_role,
+            actor_agency=user_agency,
         )
         return created
     except HTTPException:
@@ -280,6 +372,7 @@ def resolve_incident(
     incident_id: str,
     outcome_notes: Optional[str] = None,
     resolver_name: Optional[str] = None,
+    current_user: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Mark an incident as Resolved, synthesize operational outcomes, and release squads."""
     supabase = require_supabase()
@@ -288,31 +381,44 @@ def resolve_incident(
         raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
     real_id = row["id"]
 
-    resolver = resolver_name or "EOC Incident Commander"
+    resolver = resolver_name or (current_user or {}).get("name") or "EOC Incident Commander"
+    resolver_id = (current_user or {}).get("id")
+    resolver_role = (current_user or {}).get("role") or "Disaster Management Officer"
+    resolver_agency = (current_user or {}).get("agency") or "NADMA"
     notes = outcome_notes or "Disaster containment achieved. Search and rescue operations completed."
     
     try:
         now_iso = datetime.now(timezone.utc).isoformat()
         # 1. Update incident status to Resolved and record resolution end date
-        res = supabase.table("incidents").update({
+        update_data: Dict[str, Any] = {
             "status": "Resolved",
             "verified_by": resolver,
             "resolved_at": now_iso,
-        }).eq("id", real_id).execute()
+        }
+        if resolver_id:
+            update_data["resolved_by_user_id"] = resolver_id
+
+        res = _update_with_schema_fallback(supabase, "incidents", update_data, real_id)
 
         if not res.data:
             raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
 
         # 2. Release assigned teams to Available
-        supabase.table("rescue_teams").update({
-            "status": "Available",
-            "assigned_incident_id": None,
-        }).eq("assigned_incident_id", real_id).execute()
+        try:
+            supabase.table("rescue_teams").update({
+                "status": "Available",
+                "assigned_incident_id": None,
+            }).eq("assigned_incident_id", real_id).execute()
+        except Exception as team_err:
+            logger.debug(f"Rescue teams release skipped: {team_err}")
 
         # 3. Mark in-progress missions as Completed
-        supabase.table("missions").update({
-            "status": "Completed",
-        }).eq("incident_id", real_id).eq("status", "In Progress").execute()
+        try:
+            supabase.table("missions").update({
+                "status": "Completed",
+            }).eq("incident_id", real_id).eq("status", "In Progress").execute()
+        except Exception as miss_err:
+            logger.debug(f"Missions completion update skipped: {miss_err}")
 
         # 4. Write audit log
         _write_incident_log(
@@ -321,10 +427,14 @@ def resolve_incident(
             actor=resolver,
             action="Incident Resolved & Operation Closed",
             detail=f"Outcome: {notes}",
+            actor_user_id=resolver_id,
+            actor_role=resolver_role,
+            actor_agency=resolver_agency,
         )
 
         clear_cache()
-        updated = enrich_incident(cast(Dict[str, Any], res.data[0]))
+        merged_res = {**row, **update_data, **res.data[0]}
+        updated = enrich_incident(cast(Dict[str, Any], merged_res))
         return updated
     except HTTPException:
         raise
@@ -333,13 +443,22 @@ def resolve_incident(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-def update_incident(incident_id: str, payload: IncidentUpdate) -> Dict[str, Any]:
+def update_incident(
+    incident_id: str,
+    payload: IncidentUpdate,
+    current_user: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """Update details, severity, or verification status of an incident."""
     supabase = require_supabase()
     row = _find_incident_row(supabase, incident_id)
     if not row:
         raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
     real_id = row["id"]
+
+    actor_id = (current_user or {}).get("id")
+    actor_name = (current_user or {}).get("name") or "EOC Officer"
+    actor_role = (current_user or {}).get("role")
+    actor_agency = (current_user or {}).get("agency")
 
     # Sanitize payload: strip display_id, convert camelCase to snake_case, strip virtual fields
     data = prepare_for_update(payload.model_dump())
@@ -350,35 +469,47 @@ def update_incident(incident_id: str, payload: IncidentUpdate) -> Dict[str, Any]
     data.pop("impact_timeline", None)
     data.pop("action_log", None)
 
-    # Automatically record verified_at when verifying
-    if data.get("status") == "Verified" and not data.get("verified_at"):
-        data["verified_at"] = datetime.now(timezone.utc).isoformat()
+    # Automatically record verified_at and verified_by_user_id when verifying
+    if data.get("status") == "Verified":
+        if not data.get("verified_at"):
+            data["verified_at"] = datetime.now(timezone.utc).isoformat()
+        if not data.get("verified_by"):
+            data["verified_by"] = actor_name
+        if not data.get("verified_by_user_id") and actor_id:
+            data["verified_by_user_id"] = actor_id
 
     # Automatically record resolved_at when resolving or closing
-    if data.get("status") in ("Resolved", "Closed") and not data.get("resolved_at"):
-        data["resolved_at"] = datetime.now(timezone.utc).isoformat()
+    if data.get("status") in ("Resolved", "Closed"):
+        if not data.get("resolved_at"):
+            data["resolved_at"] = datetime.now(timezone.utc).isoformat()
+        if not data.get("resolved_by_user_id") and actor_id:
+            data["resolved_by_user_id"] = actor_id
 
     if not data:
         # Nothing to update
         return enrich_incident(row)
 
     try:
-        res = supabase.table("incidents").update(data).eq("id", real_id).execute()
+        res = _update_with_schema_fallback(supabase, "incidents", data, real_id)
         if not res.data:
             raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
         clear_cache()
-        updated = enrich_incident(cast(Dict[str, Any], res.data[0]))
+        merged_up = {**row, **data, **res.data[0]}
+        updated = enrich_incident(cast(Dict[str, Any], merged_up))
         # Build a human-readable log detail
         changes = ", ".join(
             f"{k} → {v}" for k, v in data.items()
-            if k not in ("verified_by",)
+            if k not in ("verified_by", "verified_by_user_id", "resolved_by_user_id")
         )
         _write_incident_log(
             supabase,
             incident_id=real_id,
-            actor=data.get("verified_by") or "System",
+            actor=data.get("verified_by") or actor_name,
             action="Incident Updated",
             detail=changes or "Record updated",
+            actor_user_id=actor_id,
+            actor_role=actor_role,
+            actor_agency=actor_agency,
         )
         return updated
     except HTTPException:
@@ -490,7 +621,7 @@ def list_cities() -> List[Dict[str, Any]]:
     """
     supabase = require_supabase()
     results: List[Dict[str, Any]] = []
-    seen: set = set()
+    seen: Set[str] = set()
 
     try:
         # Distinct districts from incidents

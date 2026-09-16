@@ -78,17 +78,32 @@ class IncidentBase(BaseModel):
     )
     weatherCondition: str = Field(validation_alias=AliasChoices("weather_condition", "weatherCondition"))
     description: str
+    sourceType: Optional[Literal["Metrological / Sensor", "Citizen Reported", "Agency Patrol", "Emergency 999"]] = Field(
+        default="Agency Patrol", validation_alias=AliasChoices("source_type", "sourceType")
+    )
+    reportedByUserId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("reported_by_user_id", "reportedByUserId", "user_id", "userId")
+    )
+    reporterName: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("reporter_name", "reporterName")
+    )
     reporterContact: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("reporter_contact", "reporterContact")
     )
     verifiedBy: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("verified_by", "verifiedBy")
     )
+    verifiedByUserId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("verified_by_user_id", "verifiedByUserId")
+    )
     verifiedAt: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("verified_at", "verifiedAt")
     )
     resolvedAt: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("resolved_at", "resolvedAt", "end_date", "endDate")
+    )
+    resolvedByUserId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("resolved_by_user_id", "resolvedByUserId")
     )
     endDate: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("end_date", "endDate", "resolved_at", "resolvedAt")
@@ -118,13 +133,22 @@ class IncidentBase(BaseModel):
 
 
 class IncidentCreate(IncidentBase):
-    pass
+    status: Optional[IncidentStatus] = Field(default="Unverified")
 
 
 class IncidentUpdate(BaseModel):
     title: Optional[str] = None
     severity: Optional[SeverityLevel] = None
     status: Optional[IncidentStatus] = None
+    sourceType: Optional[Literal["Metrological / Sensor", "Citizen Reported", "Agency Patrol", "Emergency 999"]] = Field(
+        default=None, validation_alias=AliasChoices("source_type", "sourceType")
+    )
+    reportedByUserId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("reported_by_user_id", "reportedByUserId", "user_id", "userId")
+    )
+    reporterName: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("reporter_name", "reporterName")
+    )
     affectedPopulation: Optional[int] = Field(
         default=None, validation_alias=AliasChoices("affected_population", "affectedPopulation")
     )
@@ -144,11 +168,17 @@ class IncidentUpdate(BaseModel):
     verifiedBy: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("verified_by", "verifiedBy")
     )
+    verifiedByUserId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("verified_by_user_id", "verifiedByUserId")
+    )
     verifiedAt: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("verified_at", "verifiedAt")
     )
     resolvedAt: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("resolved_at", "resolvedAt", "end_date", "endDate")
+    )
+    resolvedByUserId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("resolved_by_user_id", "resolvedByUserId")
     )
     endDate: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("end_date", "endDate", "resolved_at", "resolvedAt")
@@ -167,10 +197,19 @@ class IncidentUpdate(BaseModel):
 
 
 class IncidentLog(BaseModel):
-    """Single operational audit log entry for an incident."""
+    """Single operational audit log entry for an incident, linked to users table."""
     id: Union[str, int]
     incidentId: str = Field(validation_alias=AliasChoices("incident_id", "incidentId"))
+    actorUserId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("actor_user_id", "actorUserId", "user_id")
+    )
     actor: str
+    actorRole: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("actor_role", "actorRole")
+    )
+    actorAgency: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("actor_agency", "actorAgency")
+    )
     action: str
     detail: Optional[str] = None
     loggedAt: str = Field(validation_alias=AliasChoices("logged_at", "loggedAt"))

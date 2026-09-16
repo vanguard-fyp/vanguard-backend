@@ -16,10 +16,13 @@ CREATE TABLE IF NOT EXISTS users (
     email           VARCHAR(255)    NOT NULL UNIQUE,
     agency          TEXT            NOT NULL,
     role            VARCHAR(50)     NOT NULL CHECK (role IN (
+                        'NADMA Lead Officer',
                         'Disaster Management Officer',
                         'Rescue Coordinator',
                         'Resource Manager',
-                        'Government Administrator'
+                        'Government Administrator',
+                        'Citizen Reporter',
+                        'System / Sensor Bot'
                     )),
     status          VARCHAR(10)     NOT NULL DEFAULT 'Active'
                     CHECK (status IN ('Active', 'Inactive')),
@@ -50,9 +53,10 @@ CREATE TABLE IF NOT EXISTS incidents (
                                 'Level 1: District', 'Level 2: State', 'Level 3: Federal'
                             )),
     occurred_at             TIMESTAMPTZ     NOT NULL,        -- Disaster occurrence / start time (formerly timestamp)
-    source                  VARCHAR(50)     NOT NULL CHECK (source IN (
-                                'Citizen Report', 'JPS Water Sensor', 'MetMalaysia Radar', 'APM Patrol'
-                            )),
+    source                  VARCHAR(50)     NOT NULL,
+    source_type             VARCHAR(30)     DEFAULT 'Agency Patrol',
+    reported_by_user_id     VARCHAR(50)     REFERENCES users(id) ON DELETE SET NULL,
+    reporter_name           TEXT,
     status                  VARCHAR(15)     NOT NULL DEFAULT 'Unverified' CHECK (status IN (
                                 'Unverified', 'Verified', 'Responding', 'Resolved', 'Rejected'
                             )),
@@ -66,8 +70,10 @@ CREATE TABLE IF NOT EXISTS incidents (
     description             TEXT            NOT NULL,
     reporter_contact        TEXT,
     verified_by             TEXT,
+    verified_by_user_id     VARCHAR(50)     REFERENCES users(id) ON DELETE SET NULL,
     verified_at             TIMESTAMPTZ,                     -- Timestamp when incident was officially verified
     resolved_at             TIMESTAMPTZ,                     -- Timestamp when incident was marked resolved / closed
+    resolved_by_user_id     VARCHAR(50)     REFERENCES users(id) ON DELETE SET NULL,
     rejection_reason        TEXT,
     ai_priority_score       NUMERIC(5, 2)   NOT NULL DEFAULT 50.0 CHECK (ai_priority_score BETWEEN 0 AND 100),
     created_at              TIMESTAMPTZ     NOT NULL DEFAULT NOW()
@@ -212,12 +218,15 @@ CREATE TABLE IF NOT EXISTS announcements (
 -- Table 9: incident_logs
 -- ============================================================
 CREATE TABLE IF NOT EXISTS incident_logs (
-    id           VARCHAR(60)     PRIMARY KEY DEFAULT gen_random_uuid()::text,
-    incident_id  VARCHAR(60)     NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
-    actor        TEXT            NOT NULL,
-    action       TEXT            NOT NULL,
-    detail       TEXT,
-    logged_at    TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+    id              VARCHAR(60)     PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    incident_id     VARCHAR(60)     NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+    actor_user_id   VARCHAR(50)     REFERENCES users(id) ON DELETE SET NULL,
+    actor           TEXT            NOT NULL,
+    actor_role      TEXT,
+    actor_agency    TEXT,
+    action          TEXT            NOT NULL,
+    detail          TEXT,
+    logged_at       TIMESTAMPTZ     NOT NULL DEFAULT NOW()
 );
 
 -- ============================================================

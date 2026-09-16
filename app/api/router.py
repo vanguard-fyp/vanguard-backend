@@ -4,6 +4,7 @@ from app.api.v1 import (
     analytics,
     announcements,
     auth,
+    copilot,
     incidents,
     missions,
     notifications,
@@ -13,6 +14,7 @@ from app.api.v1 import (
 
 api_router = APIRouter(prefix="/v1")
 api_router.include_router(auth.router)
+api_router.include_router(copilot.router)
 api_router.include_router(incidents.router)
 api_router.include_router(missions.router)
 api_router.include_router(resources.router)

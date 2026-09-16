@@ -16,12 +16,21 @@ INSERT INTO users (id, name, email, agency, role, status, last_active) VALUES
     'Dato'' Ir. Ahmad Rosli',
     'rosli@nadma.gov.my',
     'NADMA Malaysia',
-    'Disaster Management Officer',
+    'NADMA Lead Officer',
     'Active',
     'Just now'
 ),
 (
     'usr-8f3e1b2a-0002-4c91-9a72-f1d2e3a4b502',
+    'Col. Ahmad Razif',
+    'ahmad.razif@nadma.gov.my',
+    'NADMA EOC Command',
+    'Disaster Management Officer',
+    'Active',
+    'Just now'
+),
+(
+    'usr-8f3e1b2a-0003-4c91-9a72-f1d2e3a4b503',
     'Commander Azmi Yusof',
     'azmi@smart.gov.my',
     'SMART Strike Force',
@@ -30,7 +39,7 @@ INSERT INTO users (id, name, email, agency, role, status, last_active) VALUES
     '5 mins ago'
 ),
 (
-    'usr-8f3e1b2a-0003-4c91-9a72-f1d2e3a4b503',
+    'usr-8f3e1b2a-0004-4c91-9a72-f1d2e3a4b504',
     'Encik Ismail Ibrahim',
     'ismail@nadma.gov.my',
     'NADMA Logistics Division',
@@ -39,13 +48,31 @@ INSERT INTO users (id, name, email, agency, role, status, last_active) VALUES
     '12 mins ago'
 ),
 (
-    'usr-8f3e1b2a-0004-4c91-9a72-f1d2e3a4b504',
+    'usr-8f3e1b2a-0005-4c91-9a72-f1d2e3a4b505',
     'Dr. Noraini Tan Abdullah',
     'noraini@jpm.gov.my',
     'Prime Minister''s Department',
     'Government Administrator',
     'Active',
     '1 hour ago'
+),
+(
+    'usr-8f3e1b2a-0006-4c91-9a72-f1d2e3a4b506',
+    'Siti Aminah (Citizen)',
+    'siti.aminah@rakyat.my',
+    'Public Citizen',
+    'Citizen Reporter',
+    'Active',
+    '10 mins ago'
+),
+(
+    'usr-8f3e1b2a-0007-4c91-9a72-f1d2e3a4b507',
+    'Vanguard Metrology Engine',
+    'bot@vanguard.gov.my',
+    'JPS & MetMalaysia IoT',
+    'System / Sensor Bot',
+    'Active',
+    'Continuous'
 );
 
 

@@ -1,5 +1,6 @@
+from fastapi.responses import StreamingResponse
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, Depends, Query, status
 
 from app.models.incident import (
     IncidentCreate,
@@ -10,8 +11,20 @@ from app.models.incident import (
     MapPOIUpdate,
 )
 from app.services import incident_service
+from app.core.security import get_current_user, require_roles, require_permission
 
 router = APIRouter(prefix="/incidents", tags=["Incidents & Situational Intelligence"])
+
+
+# ─── Live Global GDACS Disasters Feed ─────────────────────────────────────────
+
+@router.get("/global", response_model=List[Dict[str, Any]])
+def list_global_disasters(
+    refresh: bool = Query(False, description="Force refresh from external GDACS RSS feed")
+) -> List[Dict[str, Any]]:
+    """Retrieve live global disaster telemetry from GDACS (Earthquakes, Cyclones, Floods, Volcanoes)."""
+    from app.services import gdacs_service
+    return gdacs_service.get_live_global_disasters(force_refresh=refresh)
 
 
 # ─── Cities Search Index ──────────────────────────────────────────────────────
@@ -66,9 +79,12 @@ def list_incidents(
 
 
 @router.post("", response_model=IncidentResponse, status_code=status.HTTP_201_CREATED)
-def create_incident(payload: IncidentCreate) -> IncidentResponse:
-    """Create a new disaster incident report (from citizen report or sensor telemetry)."""
-    created = incident_service.create_incident(payload)
+def create_incident(
+    payload: IncidentCreate,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> IncidentResponse:
+    """Create a new disaster incident report (from citizen report, agency patrol, or sensor telemetry)."""
+    created = incident_service.create_incident(payload, current_user=current_user)
     return IncidentResponse.model_validate(created)
 
 
@@ -80,11 +96,7 @@ def get_incident(incident_id: str) -> IncidentResponse:
 
 
 def _incident_public_id(incident_id: str) -> str:
-    """Resolve an incident's public-facing id (e.g. INC-2026-001) for use in filenames.
-
-    Falls back to whatever id was supplied if the incident or its display id
-    cannot be resolved.
-    """
+    """Resolve an incident's public-facing id (e.g. INC-2026-001) for use in filenames."""
     try:
         incident = incident_service.get_incident_by_id(incident_id)
         return incident.get("displayId") or incident.get("display_id") or incident_id
@@ -93,7 +105,7 @@ def _incident_public_id(incident_id: str) -> str:
 
 
 @router.get("/{incident_id}/sitrep-pdf")
-def export_incident_sitrep_pdf(incident_id: str):
+def export_incident_sitrep_pdf(incident_id: str) -> StreamingResponse:
     """Generate and download official Malaysian NADMA Situational Report (SITREP) PDF."""
     from fastapi.responses import StreamingResponse
     from app.services.export_service import generate_sitrep_pdf
@@ -107,7 +119,7 @@ def export_incident_sitrep_pdf(incident_id: str):
 
 
 @router.get("/{incident_id}/sitrep-poster")
-def export_incident_sitrep_poster(incident_id: str):
+def export_incident_sitrep_poster(incident_id: str) -> StreamingResponse:
     """Generate and download creative AI Emergency Disaster Advisory & Warning Poster PDF."""
     from fastapi.responses import StreamingResponse
     from app.services.export_service import generate_sitrep_poster
@@ -124,23 +136,33 @@ def export_incident_sitrep_poster(incident_id: str):
 def resolve_incident_endpoint(
     incident_id: str,
     payload: Optional[Dict[str, Any]] = None,
+    current_user: Dict[str, Any] = Depends(require_permission("RESOLVE_INCIDENT")),
 ) -> IncidentResponse:
-    """Mark an incident as Resolved, synthesize operational outcomes, and release deployed squads."""
+    """Mark an incident as Resolved, synthesize operational outcomes, and release deployed squads. Requires Lead Officer or Commander."""
     outcome_notes = (payload or {}).get("outcome_notes") or (payload or {}).get("outcomeNotes")
-    resolver_name = (payload or {}).get("resolver_name") or (payload or {}).get("resolverName")
-    resolved = incident_service.resolve_incident(incident_id, outcome_notes=outcome_notes, resolver_name=resolver_name)
+    resolver_name = (payload or {}).get("resolver_name") or (payload or {}).get("resolverName") or current_user.get("name")
+    resolved = incident_service.resolve_incident(
+        incident_id, outcome_notes=outcome_notes, resolver_name=resolver_name, current_user=current_user
+    )
     return IncidentResponse.model_validate(resolved)
 
 
 @router.patch("/{incident_id}", response_model=IncidentResponse)
-def update_incident(incident_id: str, payload: IncidentUpdate) -> IncidentResponse:
+def update_incident(
+    incident_id: str,
+    payload: IncidentUpdate,
+    current_user: Dict[str, Any] = Depends(require_permission("MANAGE_INCIDENTS")),
+) -> IncidentResponse:
     """Update details, severity, or verification status of an incident."""
-    updated = incident_service.update_incident(incident_id, payload)
+    updated = incident_service.update_incident(incident_id, payload, current_user=current_user)
     return IncidentResponse.model_validate(updated)
 
 
 @router.delete("/{incident_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_incident(incident_id: str) -> None:
-    """Delete an incident report."""
+def delete_incident(
+    incident_id: str,
+    current_user: Dict[str, Any] = Depends(require_roles("NADMA Lead Officer")),
+) -> None:
+    """Delete an incident report. Superadmin (NADMA Lead Officer) restricted."""
     incident_service.delete_incident(incident_id)
     return None

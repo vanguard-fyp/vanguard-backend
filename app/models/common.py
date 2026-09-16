@@ -4,10 +4,13 @@ from typing import Literal
 # Common Enums / Literal Types
 # -------------------------------------------------------------
 UserRole = Literal[
+    "NADMA Lead Officer",
     "Disaster Management Officer",
     "Rescue Coordinator",
     "Resource Manager",
     "Government Administrator",
+    "Citizen Reporter",
+    "System / Sensor Bot",
 ]
 
 DisasterType = Literal[
