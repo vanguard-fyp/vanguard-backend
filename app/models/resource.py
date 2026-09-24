@@ -60,7 +60,10 @@ class ResourceRequestBase(BaseModel):
     requestorName: str = Field(validation_alias=AliasChoices("requestor_name", "requestorName"))
     agency: str
     district: str
-    resourceCategory: str = Field(validation_alias=AliasChoices("resource_category", "resourceCategory"))
+    resourceCategory: str = Field(
+        default="General",
+        validation_alias=AliasChoices("resource_category", "resourceCategory"),
+    )
     itemRequested: str = Field(validation_alias=AliasChoices("item_requested", "itemRequested"))
     quantityRequested: int = Field(validation_alias=AliasChoices("quantity_requested", "quantityRequested"))
     unit: str

@@ -11,14 +11,17 @@ class RescueTeamBase(BaseModel):
     name: str
     agency: Literal["SMART", "BOMBA", "APM", "PDRM", "ATM"]
     personnelCount: int = Field(validation_alias=AliasChoices("personnel_count", "personnelCount"))
-    vehicles: List[str]
+    vehicles: List[str] = Field(default_factory=list, validation_alias=AliasChoices("vehicles", "vehicles"))
     currentLocation: str = Field(validation_alias=AliasChoices("current_location", "currentLocation"))
     coordinates: Tuple[float, float]
     status: TeamStatus
     assignedIncidentId: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("assigned_incident_id", "assignedIncidentId")
     )
-    contactNumber: str = Field(validation_alias=AliasChoices("contact_number", "contactNumber"))
+    contactNumber: str = Field(
+        default="",
+        validation_alias=AliasChoices("contact_number", "contactNumber", "commanderContact"),
+    )
     commander: str
     displayId: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("display_id", "displayId")
