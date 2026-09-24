@@ -23,8 +23,8 @@ DisasterType = Literal[
 
 SeverityLevel = Literal["Critical", "High", "Medium", "Low"]
 DisasterLevel = Literal["Level 1: District", "Level 2: State", "Level 3: Federal"]
-IncidentStatus = Literal["Unverified", "Verified", "Responding", "Resolved", "Rejected"]
-TeamStatus = Literal["Available", "Deployed", "En Route", "Off Duty"]
+IncidentStatus = Literal["Unverified", "Verified", "Responding", "Resolved", "Rejected", "Archived"]
+TeamStatus = Literal["Available", "Deployed", "En Route", "Off Duty", "Deleted"]
 MissionStatus = Literal["Pending", "In Progress", "Completed", "Aborted"]
 RequestStatus = Literal["Pending Approval", "Approved", "Rejected", "Dispatched", "Delivered", "Fulfilled"]
 StockStatus = Literal["Sufficient", "Low Stock", "Critical"]

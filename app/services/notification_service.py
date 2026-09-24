@@ -19,39 +19,7 @@ def list_notifications(unread_only: bool = False, limit: int = 50) -> List[Dict[
         return cast(List[Dict[str, Any]], res.data or [])
     except Exception as e:
         logger.error(f"Supabase notifications list error: {e}")
-        # Return graceful mock fallback if table not yet run in remote Supabase
-        return [
-            {
-                "id": "notif-mock-1",
-                "title": "CRITICAL: River Danger Level Breached",
-                "message": "Sungai Kelantan exceeded danger level (11.20m). Flood response teams deployed.",
-                "type": "critical",
-                "category": "Incident",
-                "link": "/situational/incident-management",
-                "is_read": False,
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            },
-            {
-                "id": "notif-mock-2",
-                "title": "SAR Evacuation Underway",
-                "message": "SMART Strike Force Bravo mobilized for extraction mission at Batu 14 Hulu Langat.",
-                "type": "high",
-                "category": "Mission",
-                "link": "/coordination/rescue-operations",
-                "is_read": False,
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            },
-            {
-                "id": "notif-mock-3",
-                "title": "Emergency Resupply Requisition",
-                "message": "REQ-901: 1,500 food packs awaiting allocation review for Kota Bharu.",
-                "type": "warning",
-                "category": "Resource",
-                "link": "/coordination/resource-management",
-                "is_read": False,
-                "created_at": datetime.now(timezone.utc).isoformat(),
-            },
-        ]
+        return []
 
 
 def mark_notification_as_read(notification_id: str, is_read: bool = True) -> Dict[str, Any]:

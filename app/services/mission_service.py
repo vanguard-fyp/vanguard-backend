@@ -8,7 +8,13 @@ from app.models.mission import (
     RescueTeamCreate,
     RescueTeamUpdate,
 )
-from app.services.base import require_supabase, to_snake_case_dict, prepare_for_insert, strip_virtual_fields
+from app.services.base import (
+    require_supabase,
+    to_snake_case_dict,
+    prepare_for_insert,
+    strip_virtual_fields,
+    get_myr_now_iso,
+)
 from app.core.cache import clear_cache
 from app.core.logger import logger
 
@@ -19,7 +25,7 @@ def list_rescue_teams() -> List[Dict[str, Any]]:
     """Retrieve all SAR and disaster relief squads."""
     supabase = require_supabase()
     try:
-        res = supabase.table("rescue_teams").select("*").order("name").execute()
+        res = supabase.table("rescue_teams").select("*").neq("status", "Deleted").order("name").execute()
         return cast(List[Dict[str, Any]], res.data or [])
     except HTTPException:
         raise
@@ -35,6 +41,15 @@ def create_rescue_team(payload: RescueTeamCreate) -> Dict[str, Any]:
     coords = data.pop("coordinates", None)
     if coords:
         data["lat"], data["lng"] = coords[0], coords[1]
+
+    if not data.get("display_id"):
+        agency = (data.get("agency") or "SAR").upper()
+        try:
+            count_res = supabase.table("rescue_teams").select("id", count="exact").execute()
+            count = (count_res.count or 0) + 1
+        except Exception:
+            count = 1
+        data["display_id"] = f"TEAM-{agency}-{count:03d}"
 
     try:
         res = supabase.table("rescue_teams").insert(data).execute()
@@ -98,7 +113,7 @@ def _find_mission_row(supabase: Any, mission_id: str) -> Optional[Dict[str, Any]
 
 
 def update_rescue_team(team_id: str, payload: RescueTeamUpdate) -> Dict[str, Any]:
-    """Update rescue team status, location, or assigned incident."""
+    """Update rescue team status, location, or assigned incident only if changes are detected."""
     supabase = require_supabase()
     existing = _find_team_row(supabase, team_id)
     if not existing:
@@ -109,6 +124,27 @@ def update_rescue_team(team_id: str, payload: RescueTeamUpdate) -> Dict[str, Any
     coords = data.pop("coordinates", None)
     if coords:
         data["lat"], data["lng"] = coords[0], coords[1]
+
+    # Detect if any values actually changed compared to existing row
+    has_changes = False
+    for k, v in data.items():
+        if k not in existing:
+            has_changes = True
+            break
+        exist_val = existing[k]
+        if isinstance(v, list) and isinstance(exist_val, list):
+            if v != exist_val:
+                has_changes = True
+                break
+        elif str(v) != str(exist_val):
+            has_changes = True
+            break
+
+    if not has_changes:
+        logger.info(f"No changes detected for rescue team {team_id}, skipping DB update.")
+        return existing
+
+    data["updated_at"] = get_myr_now_iso()
     try:
         res = supabase.table("rescue_teams").update(data).eq("id", real_id).execute()
         if not res.data:
@@ -123,7 +159,7 @@ def update_rescue_team(team_id: str, payload: RescueTeamUpdate) -> Dict[str, Any
 
 
 def delete_rescue_team(team_id: str) -> None:
-    """De-register a rescue team."""
+    """Soft delete / De-register a rescue team."""
     supabase = require_supabase()
     existing = _find_team_row(supabase, team_id)
     if not existing:
@@ -131,9 +167,9 @@ def delete_rescue_team(team_id: str) -> None:
     real_id = existing["id"]
 
     try:
-        supabase.table("rescue_teams").delete().eq("id", real_id).execute()
+        supabase.table("rescue_teams").update({"status": "Deleted"}).eq("id", real_id).execute()
         clear_cache()
-        logger.info(f"Deleted rescue team {team_id} ({real_id})")
+        logger.info(f"Soft-deleted rescue team {team_id} ({real_id})")
     except HTTPException:
         raise
     except Exception as e:

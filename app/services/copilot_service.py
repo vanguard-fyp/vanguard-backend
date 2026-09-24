@@ -219,11 +219,6 @@ def process_copilot_chat(
 
     except Exception as e:
         logger.warning(f"Error querying live state for copilot chat: {e}")
-        active_inc = []
-        critical_inc = []
-        unverified_inc = []
-        avail_teams = []
-        low_res = []
 
     # Contextual pattern responses
     if any(k in msg_clean for k in ["task", "today", "focus", "priority", "what should i do"]):

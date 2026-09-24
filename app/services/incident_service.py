@@ -132,8 +132,15 @@ def enrich_incident(incident: Dict[str, Any]) -> Dict[str, Any]:
     district = inc.get("district", "District")
     inc_id = inc.get("id", "INC-001")
 
-    # 1. Metrology Trigger Alert (computed from incident fields)
-    if "triggerAlert" not in inc and "trigger_alert" not in inc:
+    # 1. Metrology Trigger Alert (computed only for sensor / hydrological / telemetry sources)
+    source_type = inc.get("source_type") or inc.get("sourceType", "")
+    source_name = str(inc.get("source", "")).lower()
+    is_sensor_source = (
+        source_type == "Metrological / Sensor"
+        or any(k in source_name for k in ("sensor", "hydrological", "telemetry", "radar", "iot", "jps"))
+    ) and not any(k in source_name for k in ("citizen", "sos", "999"))
+
+    if is_sensor_source and "triggerAlert" not in inc and "trigger_alert" not in inc:
         base_val = 92 if severity == "Critical" else (78 if severity == "High" else (60 if severity == "Medium" else 40))
         metric_map = {
             "Flood": ("Hydrological Monitor", "RiverLevel", "m"),
@@ -264,6 +271,8 @@ def list_incidents(
             query = query.eq("severity", severity)
         if status_filter:
             query = query.eq("status", status_filter)
+        else:
+            query = query.neq("status", "Archived")
         if district:
             query = query.ilike("district", f"%{district}%")
         res = query.execute()
@@ -327,6 +336,25 @@ def create_incident(
     data["status"] = data.get("status") or "Unverified"
     data["occurred_at"] = data.get("occurred_at") or data.pop("timestamp", None) or datetime.now(timezone.utc).isoformat()
     data.pop("timestamp", None)  # ensure old key is removed before insert
+
+    # Generate sequential display_id (e.g. INC-2026-001) if not provided
+    if not data.get("display_id"):
+        try:
+            curr_year = datetime.now(timezone.utc).year
+            prefix = f"INC-{curr_year}-"
+            existing_res = supabase.table("incidents").select("display_id").ilike("display_id", f"{prefix}%").execute()
+            max_num = 0
+            for row in (existing_res.data or []):
+                d_id = row.get("display_id") or ""
+                if d_id.startswith(prefix):
+                    num_part = d_id[len(prefix):]
+                    if num_part.isdigit():
+                        max_num = max(max_num, int(num_part))
+            data["display_id"] = f"{prefix}{max_num + 1:03d}"
+        except Exception:
+            curr_year = datetime.now(timezone.utc).year
+            import uuid
+            data["display_id"] = f"INC-{curr_year}-{uuid.uuid4().hex[:4].upper()}"
 
     # Determine user identity
     user_id = (current_user or {}).get("id") or data.get("reported_by_user_id")
@@ -520,20 +548,20 @@ def update_incident(
 
 
 def delete_incident(incident_id: str) -> None:
-    """Delete an incident report."""
+    """Soft delete / Archive an incident report."""
     supabase = require_supabase()
     row = _find_incident_row(supabase, incident_id)
     if not row:
         raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
     real_id = row["id"]
     try:
-        supabase.table("incidents").delete().eq("id", real_id).execute()
+        supabase.table("incidents").update({"status": "Archived"}).eq("id", real_id).execute()
         clear_cache()
-        logger.info(f"Deleted incident {incident_id} ({real_id})")
+        logger.info(f"Archived incident {incident_id} ({real_id})")
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Supabase incident delete error: {e}")
+        logger.error(f"Supabase incident archive error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
 
 

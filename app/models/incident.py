@@ -58,6 +58,7 @@ class IncidentBase(BaseModel):
     location: str
     state: str
     district: str
+    postcode: str = Field(validation_alias=AliasChoices("postcode", "postCode"))
     coordinates: Tuple[float, float]
     severity: SeverityLevel
     disasterLevel: DisasterLevel = Field(validation_alias=AliasChoices("disaster_level", "disasterLevel"))
@@ -76,7 +77,9 @@ class IncidentBase(BaseModel):
     accessibilityScore: int = Field(
         ge=0, le=100, default=50, validation_alias=AliasChoices("accessibility_score", "accessibilityScore")
     )
-    weatherCondition: str = Field(validation_alias=AliasChoices("weather_condition", "weatherCondition"))
+    weatherCondition: Optional[str] = Field(
+        default="Normal / Clear", validation_alias=AliasChoices("weather_condition", "weatherCondition")
+    )
     description: str
     sourceType: Optional[Literal["Metrological / Sensor", "Citizen Reported", "Agency Patrol", "Emergency 999"]] = Field(
         default="Agency Patrol", validation_alias=AliasChoices("source_type", "sourceType")
@@ -138,7 +141,14 @@ class IncidentCreate(IncidentBase):
 
 class IncidentUpdate(BaseModel):
     title: Optional[str] = None
+    type: Optional[DisasterType] = None
+    location: Optional[str] = None
+    state: Optional[str] = None
+    district: Optional[str] = None
+    postcode: Optional[str] = Field(default=None, validation_alias=AliasChoices("postcode", "postCode"))
+    coordinates: Optional[Tuple[float, float]] = None
     severity: Optional[SeverityLevel] = None
+    disasterLevel: Optional[DisasterLevel] = Field(default=None, validation_alias=AliasChoices("disaster_level", "disasterLevel"))
     status: Optional[IncidentStatus] = None
     sourceType: Optional[Literal["Metrological / Sensor", "Citizen Reported", "Agency Patrol", "Emergency 999"]] = Field(
         default=None, validation_alias=AliasChoices("source_type", "sourceType")
@@ -165,6 +175,9 @@ class IncidentUpdate(BaseModel):
         default=None, validation_alias=AliasChoices("weather_condition", "weatherCondition")
     )
     description: Optional[str] = None
+    reporterContact: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("reporter_contact", "reporterContact")
+    )
     verifiedBy: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("verified_by", "verifiedBy")
     )

@@ -47,3 +47,19 @@ def delete_user(
     actor_name = current_user.get("name", "Admin")
     user_service.delete_user(user_id, actor_name=actor_name)
     return None
+
+
+from fastapi import UploadFile, File
+
+@router.post("/avatar", response_model=Dict[str, str])
+async def upload_avatar(
+    file: UploadFile = File(...),
+) -> Dict[str, str]:
+    """Upload officer profile photo to Supabase storage 'avatars' bucket and return public URL."""
+    content = await file.read()
+    public_url = user_service.upload_avatar(
+        content,
+        file.filename or "avatar.jpg",
+        file.content_type or "image/jpeg",
+    )
+    return {"url": public_url}

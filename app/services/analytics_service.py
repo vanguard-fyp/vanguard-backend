@@ -18,13 +18,13 @@ def get_kpi_trends() -> Dict[str, List[int]]:
     """Retrieve rolling KPI sparkline trend data computed from current database state."""
     supabase = require_supabase()
     try:
-        def fetch_incidents():
+        def fetch_incidents() -> Any:
             return supabase.table("incidents").select("affected_population").execute()
 
-        def fetch_teams():
+        def fetch_teams() -> Any:
             return supabase.table("rescue_teams").select("id", count="exact").execute()
 
-        def fetch_missions():
+        def fetch_missions() -> Any:
             return supabase.table("missions").select("id", count="exact").execute()
 
         # Run queries in parallel
@@ -61,16 +61,16 @@ def get_activity_feed() -> List[Dict[str, Any]]:
     supabase = require_supabase()
     feed: List[Dict[str, Any]] = []
     try:
-        def fetch_inc():
+        def fetch_inc() -> Any:
             return supabase.table("incidents").select("id, title, severity, occurred_at, status").neq("status", "Resolved").neq("status", "Rejected").order("occurred_at", desc=True).limit(5).execute()
 
-        def fetch_mis():
+        def fetch_mis() -> Any:
             return supabase.table("missions").select("id, title, status, assigned_time, agency").neq("status", "Completed").neq("status", "Aborted").order("assigned_time", desc=True).limit(5).execute()
 
-        def fetch_ann():
+        def fetch_ann() -> Any:
             return supabase.table("announcements").select("id, title, severity, timestamp, issued_by").order("timestamp", desc=True).limit(3).execute()
 
-        def fetch_req():
+        def fetch_req() -> Any:
             return supabase.table("resource_requests").select("id, item_requested, status, timestamp, agency").order("timestamp", desc=True).limit(3).execute()
 
         # Run all 4 queries concurrently
@@ -168,10 +168,10 @@ def get_response_trends() -> List[Dict[str, Any]]:
     """Calculate average response latency hourly trend dynamically from database missions and incidents."""
     supabase = require_supabase()
     try:
-        def fetch_missions():
+        def fetch_missions() -> Any:
             return supabase.table("missions").select("assigned_time, estimated_completion, status, priority").execute()
 
-        def fetch_incidents():
+        def fetch_incidents() -> Any:
             return supabase.table("incidents").select("occurred_at, verified_at, severity").execute()
 
         f_mis = _executor.submit(fetch_missions)
@@ -280,10 +280,10 @@ def get_resource_utilization() -> List[Dict[str, Any]]:
     """Retrieve overall emergency asset utilization percentages based on inventory levels and requisitions."""
     supabase = require_supabase()
     try:
-        def fetch_items():
+        def fetch_items() -> Any:
             return supabase.table("resource_items").select("category, stock_level, min_threshold").execute()
 
-        def fetch_requests():
+        def fetch_requests() -> Any:
             return supabase.table("resource_requests").select("resource_category, quantity_requested, status").execute()
 
         f_it = _executor.submit(fetch_items)
@@ -349,13 +349,13 @@ def get_network_graph() -> Dict[str, Any]:
     """Dynamically build the EOC command network topology graph (nodes & edges)."""
     supabase = require_supabase()
     try:
-        def fetch_inc():
+        def fetch_inc() -> Any:
             return supabase.table("incidents").select("id, title, district, severity, affected_population, status").neq("status", "Resolved").neq("status", "Rejected").execute()
 
-        def fetch_teams():
+        def fetch_teams() -> Any:
             return supabase.table("rescue_teams").select("id, name, agency, status, personnel_count, assigned_incident_id").execute()
 
-        def fetch_mis():
+        def fetch_mis() -> Any:
             return supabase.table("missions").select("id, title, incident_id, assigned_team_id, priority, status").neq("status", "Completed").neq("status", "Aborted").execute()
 
         # Fetch in parallel
@@ -719,7 +719,7 @@ def get_state_heatmap(year: str = "2026") -> List[Dict[str, Any]]:
             })
 
         # Sort so states with active incidents appear first, then alphabetically
-        results.sort(key=lambda x: (-x["count"], x["state"]))
+        results.sort(key=lambda x: (not bool(x["count"]), x["state"]))
         return results
     except HTTPException:
         raise

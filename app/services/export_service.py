@@ -159,7 +159,7 @@ def generate_excel(year: str) -> IO[bytes]:
     center_align = Alignment(horizontal="center", vertical="center")
     left_align = Alignment(horizontal="left", vertical="center")
 
-    def auto_fit_columns(ws):
+    def auto_fit_columns(ws: Any) -> None:
         for col in ws.columns:
             max_len = 0
             col_letter = get_column_letter(col[0].column)
@@ -169,6 +169,7 @@ def generate_excel(year: str) -> IO[bytes]:
                     val += " %"
                 max_len = max(max_len, len(val))
             ws.column_dimensions[col_letter].width = max(max_len + 4, 12)
+            
 
     # ─────────────────────────────────────────────────────────────
     # Sheet 1: Monthly Trends
@@ -668,7 +669,7 @@ def generate_pdf(year: str) -> IO[bytes]:
 
     kpi_data = [
         [
-            Paragraph("<font size=7 color='#64748b'><b>TOTAL INCIDENTS</b></font><br/><font size=14 color='#0f172a'><b>" + str(kpi_tot_inc) + "</b></font><br/><font size=6.5 color='#2563eb'>Reported in " + str(year) + "</font>", styles["Normal"]),
+            Paragraph("<font size=7 color='#64748b'><b>TOTAL INCIDENTS</b></font><br/><font size=14 color='#0f172a'><b>" + str(kpi_tot_inc) + "</b></font><br/><font size=6.5 color='#2563eb'>Reported in " + year + "</font>", styles["Normal"]),
             Paragraph("<font size=7 color='#64748b'><b>AFFECTED / EVACUATED</b></font><br/><font size=14 color='#0f172a'><b>" + f"{kpi_evac:,}" + "</b></font><br/><font size=6.5 color='#0891b2'>Citizens Protected</font>", styles["Normal"]),
             Paragraph("<font size=7 color='#64748b'><b>RESOLUTION RATE</b></font><br/><font size=14 color='#059669'><b>" + str(kpi_res_rate) + "%</b></font><br/><font size=6.5 color='#10b981'>Containment Target</font>", styles["Normal"]),
             Paragraph("<font size=7 color='#64748b'><b>AVG RESPONSE SPEED</b></font><br/><font size=14 color='#0f172a'><b>" + str(kpi_resp_time) + " min</b></font><br/><font size=6.5 color='#d97706'>Deployment Readiness</font>", styles["Normal"]),

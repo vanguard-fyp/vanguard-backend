@@ -12,6 +12,7 @@ class RescueTeamBase(BaseModel):
     agency: Literal["SMART", "BOMBA", "APM", "PDRM", "ATM"]
     personnelCount: int = Field(validation_alias=AliasChoices("personnel_count", "personnelCount"))
     vehicles: List[str] = Field(default_factory=list, validation_alias=AliasChoices("vehicles", "vehicles"))
+    equipment: List[str] = Field(default_factory=list, validation_alias=AliasChoices("equipment", "equipment"))
     currentLocation: str = Field(validation_alias=AliasChoices("current_location", "currentLocation"))
     coordinates: Tuple[float, float]
     status: TeamStatus
@@ -23,6 +24,7 @@ class RescueTeamBase(BaseModel):
         validation_alias=AliasChoices("contact_number", "contactNumber", "commanderContact"),
     )
     commander: str
+    specialization: Optional[str] = None
     displayId: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("display_id", "displayId")
     )
@@ -50,6 +52,7 @@ class RescueTeamUpdate(BaseModel):
         default=None, validation_alias=AliasChoices("personnel_count", "personnelCount")
     )
     vehicles: Optional[List[str]] = None
+    equipment: Optional[List[str]] = None
     currentLocation: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("current_location", "currentLocation")
     )
@@ -62,6 +65,7 @@ class RescueTeamUpdate(BaseModel):
         default=None, validation_alias=AliasChoices("contact_number", "contactNumber")
     )
     commander: Optional[str] = None
+    specialization: Optional[str] = None
     displayId: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("display_id", "displayId")
     )

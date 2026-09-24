@@ -2,9 +2,11 @@ from typing import List, Optional
 from fastapi import APIRouter, Header, status
 
 from app.models.resource import (
+    ResourceApprovePayload,
     ResourceItemCreate,
     ResourceItemResponse,
     ResourceItemUpdate,
+    ResourceRejectPayload,
     ResourceRequestCreate,
     ResourceRequestResponse,
 )
@@ -62,20 +64,31 @@ def create_resource_request(payload: ResourceRequestCreate) -> ResourceRequestRe
 @router.post("/requests/{request_id}/approve", response_model=ResourceRequestResponse)
 def approve_resource_request(
     request_id: str,
+    payload: Optional[ResourceApprovePayload] = None,
     x_approver_name: Optional[str] = Header(None, alias="X-Approver-Name"),
 ) -> ResourceRequestResponse:
     """Approve an emergency resource requisition."""
-    approved = resource_service.approve_resource_request(request_id, approver_name=x_approver_name)
+    approver = (payload.approver if payload and payload.approver else None) or x_approver_name
+    approver_id = payload.approverUserId if payload else None
+    approved = resource_service.approve_resource_request(
+        request_id, approver_name=approver, approver_user_id=approver_id
+    )
     return ResourceRequestResponse.model_validate(approved)
 
 
 @router.post("/requests/{request_id}/reject", response_model=ResourceRequestResponse)
 def reject_resource_request(
     request_id: str,
+    payload: Optional[ResourceRejectPayload] = None,
     x_approver_name: Optional[str] = Header(None, alias="X-Approver-Name"),
 ) -> ResourceRequestResponse:
     """Reject an emergency resource requisition."""
-    rejected = resource_service.reject_resource_request(request_id, approver_name=x_approver_name)
+    approver = (payload.approver if payload and payload.approver else None) or x_approver_name
+    approver_id = payload.approverUserId if payload else None
+    reason = payload.rejectionReason if payload else None
+    rejected = resource_service.reject_resource_request(
+        request_id, approver_name=approver, approver_user_id=approver_id, rejection_reason=reason
+    )
     return ResourceRequestResponse.model_validate(rejected)
 
 

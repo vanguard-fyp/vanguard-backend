@@ -13,7 +13,12 @@ class ResourceItemBase(BaseModel):
     unit: str
     stockLevel: int = Field(validation_alias=AliasChoices("stock_level", "stockLevel"))
     minThreshold: int = Field(validation_alias=AliasChoices("min_threshold", "minThreshold"))
-    warehouseLocation: str = Field(validation_alias=AliasChoices("warehouse_location", "warehouseLocation"))
+    warehouseId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("warehouse_id", "warehouseId")
+    )
+    warehouseLocation: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("warehouse_location", "warehouseLocation")
+    )
     status: StockStatus
     displayId: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("display_id", "displayId")
@@ -36,6 +41,9 @@ class ResourceItemUpdate(BaseModel):
     minThreshold: Optional[int] = Field(
         default=None, validation_alias=AliasChoices("min_threshold", "minThreshold")
     )
+    warehouseId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("warehouse_id", "warehouseId")
+    )
     warehouseLocation: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("warehouse_location", "warehouseLocation")
     )
@@ -57,12 +65,21 @@ class ResourceItemResponse(ResourceItemBase):
 # Resource Request Schemas
 # -------------------------------------------------------------
 class ResourceRequestBase(BaseModel):
-    requestorName: str = Field(validation_alias=AliasChoices("requestor_name", "requestorName"))
+    requestUserId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("request_user_id", "requestUserId")
+    )
+    requestorName: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("requestor_name", "requestorName")
+    )
     agency: str
     district: str
     resourceCategory: str = Field(
         default="General",
         validation_alias=AliasChoices("resource_category", "resourceCategory"),
+    )
+    resourceItemId: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("resource_item_id", "resourceItemId"),
     )
     itemRequested: str = Field(validation_alias=AliasChoices("item_requested", "itemRequested"))
     quantityRequested: int = Field(validation_alias=AliasChoices("quantity_requested", "quantityRequested"))
@@ -72,12 +89,44 @@ class ResourceRequestBase(BaseModel):
     displayId: Optional[str] = Field(
         default=None, validation_alias=AliasChoices("display_id", "displayId")
     )
+    approvedBy: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("approved_by", "approvedBy")
+    )
+    approvedByUserId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("approved_by_user_id", "approvedByUserId")
+    )
+    rejectionReason: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("rejection_reason", "rejectionReason")
+    )
 
     model_config = ConfigDict(populate_by_name=True)
 
 
 class ResourceRequestCreate(ResourceRequestBase):
-    pass
+    requestId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("request_id", "requestId")
+    )
+
+
+class ResourceApprovePayload(BaseModel):
+    approver: Optional[str] = None
+    approverUserId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("approver_user_id", "approverUserId")
+    )
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class ResourceRejectPayload(BaseModel):
+    approver: Optional[str] = None
+    approverUserId: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("approver_user_id", "approverUserId")
+    )
+    rejectionReason: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("rejection_reason", "rejectionReason")
+    )
+
+    model_config = ConfigDict(populate_by_name=True)
 
 
 class ResourceRequestResponse(ResourceRequestBase):
@@ -85,9 +134,6 @@ class ResourceRequestResponse(ResourceRequestBase):
     requestId: str = Field(validation_alias=AliasChoices("request_id", "requestId"))
     status: RequestStatus
     timestamp: str
-    approvedBy: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("approved_by", "approvedBy")
-    )
     created_at: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)

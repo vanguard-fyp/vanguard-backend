@@ -28,7 +28,8 @@ CREATE TABLE IF NOT EXISTS users (
                     CHECK (status IN ('Active', 'Inactive')),
     last_active     TEXT            NOT NULL DEFAULT 'Just now',
     password_hash   TEXT,
-    created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+    created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW()
 );
 
 -- ============================================================
@@ -46,6 +47,7 @@ CREATE TABLE IF NOT EXISTS incidents (
     location                TEXT            NOT NULL,
     state                   VARCHAR(50)     NOT NULL,
     district                VARCHAR(50)     NOT NULL,
+    postcode                VARCHAR(10)     NOT NULL,
     lat                     NUMERIC(10, 6)  NOT NULL,
     lng                     NUMERIC(10, 6)  NOT NULL,
     severity                VARCHAR(15)     NOT NULL CHECK (severity IN ('Critical', 'High', 'Medium', 'Low')),
@@ -58,7 +60,7 @@ CREATE TABLE IF NOT EXISTS incidents (
     reported_by_user_id     VARCHAR(50)     REFERENCES users(id) ON DELETE SET NULL,
     reporter_name           TEXT,
     status                  VARCHAR(15)     NOT NULL DEFAULT 'Unverified' CHECK (status IN (
-                                'Unverified', 'Verified', 'Responding', 'Resolved', 'Rejected'
+                                'Unverified', 'Verified', 'Responding', 'Resolved', 'Rejected', 'Archived'
                             )),
     affected_population     INT             NOT NULL DEFAULT 0 CHECK (affected_population >= 0),
     casualties_count        INT             NOT NULL DEFAULT 0 CHECK (casualties_count >= 0),
@@ -76,7 +78,8 @@ CREATE TABLE IF NOT EXISTS incidents (
     resolved_by_user_id     VARCHAR(50)     REFERENCES users(id) ON DELETE SET NULL,
     rejection_reason        TEXT,
     ai_priority_score       NUMERIC(5, 2)   NOT NULL DEFAULT 50.0 CHECK (ai_priority_score BETWEEN 0 AND 100),
-    created_at              TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+    created_at              TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    updated_at              TIMESTAMPTZ     NOT NULL DEFAULT NOW()
 );
 
 -- ============================================================
@@ -98,6 +101,7 @@ CREATE TABLE IF NOT EXISTS map_pois (
     details         TEXT            NOT NULL,
     contact         TEXT,
     created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
 
     CONSTRAINT chk_capacity CHECK (
         (capacity_current IS NULL AND capacity_max IS NULL) OR
@@ -106,7 +110,25 @@ CREATE TABLE IF NOT EXISTS map_pois (
 );
 
 -- ============================================================
--- Table 4: resource_items
+-- Table 4: warehouses
+-- Strategic disaster relief logistics depots across Malaysia
+-- ============================================================
+CREATE TABLE IF NOT EXISTS warehouses (
+    id                  VARCHAR(60)     PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    name                TEXT            NOT NULL,
+    state               VARCHAR(50)     NOT NULL,
+    district            VARCHAR(50)     NOT NULL,
+    full_address        TEXT            NOT NULL,
+    lat                 NUMERIC(10, 6)  NOT NULL,
+    lng                 NUMERIC(10, 6)  NOT NULL,
+    contact_number      VARCHAR(30)     NOT NULL,
+    capacity_status     VARCHAR(20)     NOT NULL DEFAULT 'Operational' CHECK (capacity_status IN ('Operational', 'Near Capacity', 'Full')),
+    created_at          TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ     DEFAULT NULL
+);
+
+-- ============================================================
+-- Table 5: resource_items
 -- Public display ID format: RES-NNN (e.g. RES-001)
 -- ============================================================
 CREATE TABLE IF NOT EXISTS resource_items (
@@ -119,13 +141,14 @@ CREATE TABLE IF NOT EXISTS resource_items (
     unit                TEXT            NOT NULL,
     stock_level         INT             NOT NULL DEFAULT 0 CHECK (stock_level >= 0),
     min_threshold       INT             NOT NULL DEFAULT 0 CHECK (min_threshold >= 0),
-    warehouse_location  TEXT            NOT NULL,
+    warehouse_id        VARCHAR(60)     NOT NULL REFERENCES warehouses(id) ON DELETE CASCADE,
     status              VARCHAR(15)     NOT NULL CHECK (status IN ('Sufficient', 'Low Stock', 'Critical')),
-    created_at          TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+    created_at          TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ     DEFAULT NULL
 );
 
 -- ============================================================
--- Table 5: rescue_teams
+-- Table 6: rescue_teams
 -- Public display ID format: TEAM-NNN (e.g. TEAM-001)
 -- ============================================================
 CREATE TABLE IF NOT EXISTS rescue_teams (
@@ -135,18 +158,21 @@ CREATE TABLE IF NOT EXISTS rescue_teams (
     agency                  VARCHAR(10)     NOT NULL CHECK (agency IN ('SMART', 'BOMBA', 'APM', 'PDRM', 'ATM')),
     personnel_count         INT             NOT NULL CHECK (personnel_count > 0),
     vehicles                TEXT[]          NOT NULL DEFAULT '{}',
+    equipment               TEXT[]          NOT NULL DEFAULT '{}',
     current_location        TEXT            NOT NULL,
     lat                     NUMERIC(10, 6)  NOT NULL,
     lng                     NUMERIC(10, 6)  NOT NULL,
-    status                  VARCHAR(15)     NOT NULL CHECK (status IN ('Available', 'Deployed', 'En Route', 'Off Duty')),
+    status                  VARCHAR(15)     NOT NULL CHECK (status IN ('Available', 'Deployed', 'En Route', 'Off Duty', 'Deleted')),
     assigned_incident_id    VARCHAR(60)     REFERENCES incidents(id) ON DELETE SET NULL,
     contact_number          VARCHAR(30)     NOT NULL,
     commander               TEXT            NOT NULL,
-    created_at              TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+    specialization          TEXT,
+    created_at              TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    updated_at              TIMESTAMPTZ     NOT NULL DEFAULT NOW()
 );
 
 -- ============================================================
--- Table 6: missions
+-- Table 7: missions
 -- Public display ID format: MIS-YYYY-NNN (e.g. MIS-2026-001)
 -- ============================================================
 CREATE TABLE IF NOT EXISTS missions (
@@ -165,18 +191,19 @@ CREATE TABLE IF NOT EXISTS missions (
     assigned_time           TIMESTAMPTZ     NOT NULL,
     estimated_completion    TIMESTAMPTZ     NOT NULL,
     objective               TEXT            NOT NULL,
-    created_at              TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+    created_at              TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    updated_at              TIMESTAMPTZ     NOT NULL DEFAULT NOW()
 );
 
 -- ============================================================
--- Table 7: resource_requests
+-- Table 8: resource_requests
 -- request_id is the public-facing clean ID (e.g. REQ-2026-001)
 -- id (internal UUID) is used for API routing but not exposed in UI
 -- ============================================================
 CREATE TABLE IF NOT EXISTS resource_requests (
     id                  VARCHAR(60)     PRIMARY KEY DEFAULT gen_random_uuid()::text,
     request_id          VARCHAR(30)     NOT NULL UNIQUE,     -- Public clean ID (REQ-2026-001)
-    requestor_name      TEXT            NOT NULL,
+    request_user_id     VARCHAR(50)     REFERENCES users(id) ON DELETE SET NULL,
     agency              TEXT            NOT NULL,
     district            VARCHAR(50)     NOT NULL,
     resource_category   VARCHAR(30)     NOT NULL,
@@ -190,12 +217,14 @@ CREATE TABLE IF NOT EXISTS resource_requests (
                         )),
     timestamp           TIMESTAMPTZ     NOT NULL,
     justification       TEXT            NOT NULL,
-    approved_by         TEXT,
-    created_at          TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+    approved_by_user_id VARCHAR(50)     REFERENCES users(id) ON DELETE SET NULL,
+    rejection_reason    TEXT,
+    created_at          TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ     NOT NULL DEFAULT NOW()
 );
 
 -- ============================================================
--- Table 8: announcements
+-- Table 9: announcements
 -- ============================================================
 CREATE TABLE IF NOT EXISTS announcements (
     id              VARCHAR(60)     PRIMARY KEY DEFAULT gen_random_uuid()::text,
@@ -211,7 +240,8 @@ CREATE TABLE IF NOT EXISTS announcements (
     issued_by       TEXT            NOT NULL,
     timestamp       TIMESTAMPTZ     NOT NULL,
     active          BOOLEAN         NOT NULL DEFAULT TRUE,
-    created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+    created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW()
 );
 
 -- ============================================================
@@ -423,6 +453,16 @@ CREATE POLICY "anon_all_incident_logs" ON incident_logs FOR ALL TO anon USING (t
 DROP POLICY IF EXISTS "anon_all_ai_rec" ON ai_recommendations;
 CREATE POLICY "anon_all_ai_rec" ON ai_recommendations FOR ALL TO anon USING (true) WITH CHECK (true);
 
+ALTER TABLE warehouses ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "service_role_all_warehouses" ON warehouses;
+CREATE POLICY "service_role_all_warehouses" ON warehouses FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "auth_all_warehouses" ON warehouses;
+CREATE POLICY "auth_all_warehouses" ON warehouses FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "anon_all_warehouses" ON warehouses;
+CREATE POLICY "anon_all_warehouses" ON warehouses FOR ALL TO anon USING (true) WITH CHECK (true);
+
 -- Notifications Policies
 ALTER TABLE notifications ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "service_role_all_notifications" ON notifications;
@@ -433,4 +473,21 @@ CREATE POLICY "auth_all_notifications" ON notifications FOR ALL TO authenticated
 
 DROP POLICY IF EXISTS "anon_all_notifications" ON notifications;
 CREATE POLICY "anon_all_notifications" ON notifications FOR ALL TO anon USING (true) WITH CHECK (true);
+
+-- ============================================================
+-- Supabase Storage: Avatars & Profile Photos Bucket
+-- ============================================================
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('avatars', 'avatars', true)
+ON CONFLICT (id) DO NOTHING;
+
+DROP POLICY IF EXISTS "Public Access Avatars" ON storage.objects;
+CREATE POLICY "Public Access Avatars" ON storage.objects FOR SELECT USING (bucket_id = 'avatars');
+
+DROP POLICY IF EXISTS "Public Insert Avatars" ON storage.objects;
+CREATE POLICY "Public Insert Avatars" ON storage.objects FOR INSERT WITH CHECK (bucket_id = 'avatars');
+
+DROP POLICY IF EXISTS "Public Update Avatars" ON storage.objects;
+CREATE POLICY "Public Update Avatars" ON storage.objects FOR UPDATE USING (bucket_id = 'avatars');
+
 

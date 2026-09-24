@@ -74,3 +74,36 @@ def delete_user(user_id: str, actor_name: str = "Admin") -> None:
     except Exception as e:
         logger.error(f"Supabase user delete error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+import uuid
+
+def upload_avatar(file_bytes: bytes, filename: str, content_type: str = "image/jpeg") -> str:
+    """Upload officer profile photo to Supabase storage 'avatars' bucket and return public URL."""
+    supabase = require_supabase()
+    bucket_name = "avatars"
+    try:
+        # Check / create bucket if not exists
+        try:
+            supabase.storage.get_bucket(bucket_name)
+        except Exception:
+            try:
+                supabase.storage.create_bucket(bucket_name, options={"public": True})
+            except Exception as be:
+                logger.warning(f"Bucket check/create notice: {be}")
+
+        ext = filename.split(".")[-1] if "." in filename else "jpg"
+        file_path = f"avatar-{uuid.uuid4().hex[:12]}.{ext}"
+        
+        supabase.storage.from_(bucket_name).upload(
+            path=file_path,
+            file=file_bytes,
+            file_options={"content-type": content_type, "upsert": "true"}
+        )
+        
+        public_url = supabase.storage.from_(bucket_name).get_public_url(file_path)
+        logger.info(f"Uploaded officer avatar to storage: {public_url}")
+        return str(public_url)
+    except Exception as e:
+        logger.error(f"Avatar upload to storage bucket failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Avatar upload failed: {str(e)}")

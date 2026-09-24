@@ -83,7 +83,7 @@ INSERT INTO users (id, name, email, agency, role, status, last_active) VALUES
 -- verified_at: populated when status is Verified/Responding/Resolved
 -- ============================================================
 INSERT INTO incidents (
-    id, display_id, title, type, location, state, district,
+    id, display_id, title, type, location, state, district, postcode,
     lat, lng, severity, disaster_level, occurred_at, source, status,
     affected_population, casualties_count, infrastructure_damage,
     accessibility_score, weather_condition, description,
@@ -96,7 +96,7 @@ INSERT INTO incidents (
     'Severe River Flooding - Sungai Kelantan Overflow',
     'Flood',
     'Kota Bharu & Pasir Mas',
-    'Kelantan', 'Kota Bharu',
+    'Kelantan', 'Kota Bharu', '15000',
     6.125400, 102.238100,
     'Critical', 'Level 3: Federal',
     '2026-08-01 21:15:00+08',
@@ -115,7 +115,7 @@ INSERT INTO incidents (
     'Flash Flood & River Inundation - Sungai Pahang',
     'Flash Flood',
     'Temerloh Town & Mentakab',
-    'Pahang', 'Temerloh',
+    'Pahang', 'Temerloh', '28000',
     3.448200, 102.417600,
     'High', 'Level 2: State',
     '2026-08-01 19:40:00+08',
@@ -134,7 +134,7 @@ INSERT INTO incidents (
     'Hillside Slope Failure & Landslide',
     'Landslide',
     'Batu 14, Hulu Langat',
-    'Selangor', 'Hulu Langat',
+    'Selangor', 'Hulu Langat', '43100',
     3.109800, 101.795200,
     'High', 'Level 2: State',
     '2026-08-01 22:05:00+08',
@@ -153,7 +153,7 @@ INSERT INTO incidents (
     'Monsoon Inundation - Sungai Muar Basin',
     'Flood',
     'Segamat & Kampung Jawa',
-    'Johor', 'Segamat',
+    'Johor', 'Segamat', '85000',
     2.506400, 102.815800,
     'Medium', 'Level 1: District',
     '2026-08-01 18:20:00+08',
@@ -172,7 +172,7 @@ INSERT INTO incidents (
     'Slope Movement Threat Near Village',
     'Landslide',
     'Ranau Foothills, Kundasang',
-    'Sabah', 'Ranau',
+    'Sabah', 'Ranau', '89308',
     5.953100, 116.664200,
     'Medium', 'Level 1: District',
     '2026-08-01 15:10:00+08',
@@ -192,7 +192,7 @@ INSERT INTO incidents (
     'Northeast Monsoon Wave 1 - Kota Bharu Inundation',
     'Flood',
     'Kota Bharu Sub-district',
-    'Kelantan', 'Kota Bharu',
+    'Kelantan', 'Kota Bharu', '15050',
     6.120000, 102.240000,
     'High', 'Level 2: State',
     '2025-01-12 08:30:00+08',
@@ -208,7 +208,7 @@ INSERT INTO incidents (
     'Flash Flood Following Intense Downpour',
     'Flash Flood',
     'Kuantan Coastal Zone',
-    'Pahang', 'Kuantan',
+    'Pahang', 'Kuantan', '25000',
     3.807700, 103.326000,
     'Medium', 'Level 1: District',
     '2025-02-18 14:15:00+08',
@@ -224,7 +224,7 @@ INSERT INTO incidents (
     'Peatland Forest Fire Outbreak',
     'Forest Fire',
     'Kuala Langat South Reserve',
-    'Selangor', 'Kuala Langat',
+    'Selangor', 'Kuala Langat', '42700',
     2.812000, 101.551000,
     'High', 'Level 2: State',
     '2025-03-24 11:00:00+08',
@@ -240,7 +240,7 @@ INSERT INTO incidents (
     'Severe Squall Line Storm & Roof Destruction',
     'Severe Storm',
     'Batu Pahat Coastal Strip',
-    'Johor', 'Batu Pahat',
+    'Johor', 'Batu Pahat', '83000',
     1.854800, 102.932500,
     'Medium', 'Level 1: District',
     '2025-04-14 17:45:00+08',
@@ -256,7 +256,7 @@ INSERT INTO incidents (
     'Hill Slope Slip Along Mountain Pass',
     'Landslide',
     'Tamparuli Hill Road',
-    'Sabah', 'Tuaran',
+    'Sabah', 'Tuaran', '89250',
     6.134000, 116.271000,
     'Medium', 'Level 1: District',
     '2025-05-20 09:20:00+08',
@@ -272,7 +272,7 @@ INSERT INTO incidents (
     'Tropical Depression Storm - Coastal Surge',
     'Severe Storm',
     'Kemaman Fishing Village',
-    'Terengganu', 'Kemaman',
+    'Terengganu', 'Kemaman', '24000',
     4.238000, 103.421000,
     'Medium', 'Level 1: District',
     '2025-06-11 20:30:00+08',
@@ -288,7 +288,7 @@ INSERT INTO incidents (
     'River Basin Surge Following Heavy Rain',
     'Flood',
     'Bau Sub-District Lowlands',
-    'Sarawak', 'Kuching',
+    'Sarawak', 'Kuching', '94000',
     1.417000, 110.155000,
     'Medium', 'Level 1: District',
     '2025-07-19 16:10:00+08',
@@ -304,7 +304,7 @@ INSERT INTO incidents (
     'Urban Flash Flood - George Town Heritage Sector',
     'Flash Flood',
     'Jalan P. Ramlee & Jalan Masjid Negeri',
-    'Penang', 'Timur Laut',
+    'Penang', 'Timur Laut', '10460',
     5.414000, 100.312000,
     'High', 'Level 2: State',
     '2025-08-15 18:30:00+08',
@@ -320,7 +320,7 @@ INSERT INTO incidents (
     'Agricultural Plain Flash Inundation',
     'Flash Flood',
     'Kubang Pasu Rice Fields',
-    'Kedah', 'Kubang Pasu',
+    'Kedah', 'Kubang Pasu', '06000',
     6.302000, 100.418000,
     'Medium', 'Level 1: District',
     '2025-09-22 13:40:00+08',
@@ -336,7 +336,7 @@ INSERT INTO incidents (
     'Limestone Hillside Debris Slide',
     'Landslide',
     'Gunung Cheroh Foothills',
-    'Perak', 'Kinta',
+    'Perak', 'Kinta', '30000',
     4.605000, 101.090000,
     'High', 'Level 2: State',
     '2025-10-28 07:15:00+08',
@@ -352,7 +352,7 @@ INSERT INTO incidents (
     'Major Basin Overflow - Sungai Pahang Upper Reach',
     'Flood',
     'Maran & Lubuk Paku',
-    'Pahang', 'Maran',
+    'Pahang', 'Maran', '26500',
     3.585000, 102.773000,
     'High', 'Level 2: State',
     '2025-11-16 22:00:00+08',
@@ -368,7 +368,7 @@ INSERT INTO incidents (
     'Catastrophic Northeast Monsoon - Kuala Krai Flood',
     'Flood',
     'Kuala Krai & Manek Urai',
-    'Kelantan', 'Kuala Krai',
+    'Kelantan', 'Kuala Krai', '18000',
     5.533300, 102.199900,
     'Critical', 'Level 3: Federal',
     '2025-12-18 09:30:00+08',
@@ -441,10 +441,64 @@ INSERT INTO map_pois (id, name, category, lat, lng, status, capacity_current, ca
 
 
 -- ============================================================
--- 4. resource_items
+-- ============================================================
+-- 4. warehouses
+-- ============================================================
+INSERT INTO warehouses (
+    id, name, state, district, full_address, lat, lng, contact_number, capacity_status
+) VALUES
+(
+    'wh-1a2b3c4d-0001-4e82-bf11-c1d2e3f4a001',
+    'NADMA Central Depot Subang',
+    'Selangor', 'Petaling',
+    'Subang Logistics Complex, Selangor',
+    3.131900, 101.558000,
+    '+603-78461234',
+    'Operational'
+),
+(
+    'wh-1a2b3c4d-0002-4e82-bf11-c1d2e3f4a002',
+    'APM Regional Logistics Kuantan',
+    'Pahang', 'Kuantan',
+    'APM Logistics Base, Indera Mahkota, Kuantan, Pahang',
+    3.816800, 103.331700,
+    '+609-5731234',
+    'Operational'
+),
+(
+    'wh-1a2b3c4d-0003-4e82-bf11-c1d2e3f4a003',
+    'BOMBA Regional Base Machang',
+    'Kelantan', 'Machang',
+    'BOMBA Tactical Station, Machang, Kelantan',
+    5.766700, 102.216700,
+    '+609-9751234',
+    'Operational'
+),
+(
+    'wh-1a2b3c4d-0004-4e82-bf11-c1d2e3f4a004',
+    'Ministry of Health Depot Sepang',
+    'Selangor', 'Sepang',
+    'KKM Central Medical Logistics, Sepang, Selangor',
+    2.756100, 101.706100,
+    '+603-87061234',
+    'Operational'
+),
+(
+    'wh-1a2b3c4d-0005-4e82-bf11-c1d2e3f4a005',
+    'JKM Warehouse Kota Bharu',
+    'Kelantan', 'Kota Bharu',
+    'JKM Disaster Relief Depot, Pengkalan Chepa, Kota Bharu',
+    6.166700, 102.283300,
+    '+609-7741234',
+    'Operational'
+);
+
+
+-- ============================================================
+-- 5. resource_items
 -- display_id: public-facing resource code (RES-001)
 -- ============================================================
-INSERT INTO resource_items (id, display_id, name, category, unit, stock_level, min_threshold, warehouse_location, status) VALUES
+INSERT INTO resource_items (id, display_id, name, category, unit, stock_level, min_threshold, warehouse_id, status) VALUES
 (
     'res-3e4f5a6b-0001-4b71-9c82-d1e2f3a4b001',
     'RES-001',
@@ -452,7 +506,7 @@ INSERT INTO resource_items (id, display_id, name, category, unit, stock_level, m
     'Food',
     'boxes (24 meals)',
     4500, 1000,
-    'NADMA Central Depot Subang',
+    'wh-1a2b3c4d-0001-4e82-bf11-c1d2e3f4a001',
     'Sufficient'
 ),
 (
@@ -462,7 +516,7 @@ INSERT INTO resource_items (id, display_id, name, category, unit, stock_level, m
     'Emergency supplies',
     'units',
     18, 15,
-    'APM Regional Logistics Kuantan',
+    'wh-1a2b3c4d-0002-4e82-bf11-c1d2e3f4a002',
     'Low Stock'
 ),
 (
@@ -472,7 +526,7 @@ INSERT INTO resource_items (id, display_id, name, category, unit, stock_level, m
     'Vehicles',
     'vessels',
     8, 12,
-    'BOMBA Regional Base Machang',
+    'wh-1a2b3c4d-0003-4e82-bf11-c1d2e3f4a003',
     'Critical'
 ),
 (
@@ -482,7 +536,7 @@ INSERT INTO resource_items (id, display_id, name, category, unit, stock_level, m
     'Medical supplies',
     'kits',
     320, 100,
-    'Ministry of Health Depot Sepang',
+    'wh-1a2b3c4d-0004-4e82-bf11-c1d2e3f4a004',
     'Sufficient'
 ),
 (
@@ -492,17 +546,17 @@ INSERT INTO resource_items (id, display_id, name, category, unit, stock_level, m
     'Emergency supplies',
     'units',
     1200, 500,
-    'JKM Warehouse Kota Bharu',
+    'wh-1a2b3c4d-0005-4e82-bf11-c1d2e3f4a005',
     'Sufficient'
 );
 
 
 -- ============================================================
--- 5. rescue_teams
+-- 6. rescue_teams
 -- display_id: public-facing team code (TEAM-001)
 -- ============================================================
 INSERT INTO rescue_teams (
-    id, display_id, name, agency, personnel_count, vehicles,
+    id, display_id, name, agency, personnel_count, vehicles, equipment,
     current_location, lat, lng, status,
     assigned_incident_id, contact_number, commander
 ) VALUES
@@ -512,10 +566,11 @@ INSERT INTO rescue_teams (
     'SMART Alpha Disaster Strike Force',
     'SMART', 35,
     ARRAY['Amphibious Vehicle x2', 'Rescue Boat x4', 'K9 Unit'],
+    ARRAY['Drone Thermal', 'VHF Radios', 'PFD Lifevests', 'Hydraulic Cutters'],
     'Kota Bharu Staging Ground',
     6.128000, 102.242000,
     'Deployed', 'inc-2026-0001-8b3d-4c71-9e12-a1b2c3d4e001',
-    '+6012-9988111',
+    '+60-12-998 8111',
     'Commander Azmi Yusof (SMART)'
 ),
 (
@@ -524,10 +579,11 @@ INSERT INTO rescue_teams (
     'BOMBA Water Rescue Unit (PPDA)',
     'BOMBA', 24,
     ARRAY['Water Rescue Truck x3', 'Inflatable Boat x6'],
+    ARRAY['Diving Gear', 'Sonar Detector', 'Life Rafts', 'Searchlights'],
     'Temerloh River Sector 2',
     3.449000, 102.418000,
     'Deployed', 'inc-2026-0002-8b3d-4c71-9e12-a1b2c3d4e002',
-    '+6019-3322110',
+    '+60-19-332 2110',
     'Officer Ridzuan Ahmad (BOMBA)'
 ),
 (
@@ -536,10 +592,11 @@ INSERT INTO rescue_teams (
     'APM Rapid Logistics Response Team',
     'APM', 40,
     ARRAY['4x4 Offroad Truck x6', 'Medical Ambulance x2'],
+    ARRAY['Chainsaws', 'Emergency Generators', 'High-Lift Jacks', 'Trauma Bags'],
     'Segamat Sub-Base',
     2.508000, 102.817000,
     'Available', NULL,
-    '+6013-7766554',
+    '+60-13-776 6554',
     'Captain Nurul Ain (APM)'
 ),
 (
@@ -548,10 +605,11 @@ INSERT INTO rescue_teams (
     'PDRM Public Order & Marine Unit',
     'PDRM', 50,
     ARRAY['Patrol Craft x3', 'Tactical Truck x4'],
+    ARRAY['Night Vision Goggles', 'Marine Radio Comms', 'Rescue Buoys'],
     'Kota Bharu Command HQ',
     6.121000, 102.235000,
     'Deployed', 'inc-2026-0001-8b3d-4c71-9e12-a1b2c3d4e001',
-    '+609-7455222',
+    '+60-9-745 5222',
     'Supt. Hairul Nizam (PDRM)'
 ),
 (
@@ -560,16 +618,17 @@ INSERT INTO rescue_teams (
     'ATM 10 Brigade Royal Malay Regiment',
     'ATM', 120,
     ARRAY['Military Truck 3-Ton x10', 'Helicopter EC725 x1'],
+    ARRAY['Satellite Comms', 'Heavy Winch Sets', 'Field Kitchen Kits', 'Search Drones'],
     'Hulu Langat Landslide Sector',
     3.109000, 101.796000,
     'Deployed', 'inc-2026-0003-8b3d-4c71-9e12-a1b2c3d4e003',
-    '+603-9051234',
+    '+60-3-9051 2345',
     'Lt. Kol. Faizal Hashim (ATM)'
 );
 
 
 -- ============================================================
--- 6. missions
+-- 7. missions
 -- display_id: public-facing mission code (MIS-2026-NNN)
 -- ============================================================
 INSERT INTO missions (
@@ -613,19 +672,19 @@ INSERT INTO missions (
 
 
 -- ============================================================
--- 7. resource_requests
+-- 8. resource_requests
 -- request_id: public clean identifier (REQ-2026-NNN)
 -- id: internal UUID used for API routing
 -- ============================================================
 INSERT INTO resource_requests (
-    id, request_id, requestor_name, agency, district,
+    id, request_id, request_user_id, agency, district,
     resource_category, resource_item_id, item_requested,
     quantity_requested, unit, urgency, status,
-    timestamp, justification, approved_by
+    timestamp, justification, approved_by_user_id, rejection_reason
 ) VALUES
 (
     'req-7a8b9c0d-0001-4f11-ae22-b1c2d3e4f001', 'REQ-2026-001',
-    'Encik Zulkifli (District Relief Lead)',
+    'usr-8f3e1b2a-0004-4c91-9a72-f1d2e3a4b504',
     'JKM Kelantan', 'Kota Bharu',
     'Food', 'res-3e4f5a6b-0001-4b71-9c82-d1e2f3a4b001',
     'Ready-to-Eat Emergency Food Packs (Retort)',
@@ -633,11 +692,11 @@ INSERT INTO resource_requests (
     'Critical', 'Pending Approval',
     '2026-08-01 22:10:00+08',
     'Depot stock at Dewan Jubli Perak shelter depleted due to influx of 850 evacuees.',
-    NULL
+    NULL, NULL
 ),
 (
     'req-7a8b9c0d-0002-4f11-ae22-b1c2d3e4f002', 'REQ-2026-002',
-    'Major Hisham (APM Kuantan)',
+    'usr-8f3e1b2a-0003-4c91-9a72-f1d2e3a4b503',
     'APM', 'Temerloh',
     'Vehicles', 'res-3e4f5a6b-0003-4b71-9c82-d1e2f3a4b003',
     'Inflatable Evacuation Rescue Boats (Engine 40HP)',
@@ -645,11 +704,11 @@ INSERT INTO resource_requests (
     'High', 'Approved',
     '2026-08-01 20:45:00+08',
     'Required for deep water rescue operations in flooded residential zones.',
-    'Resource Director Ismail (NADMA)'
+    'usr-8f3e1b2a-0004-4c91-9a72-f1d2e3a4b504', NULL
 ),
 (
     'req-7a8b9c0d-0003-4f11-ae22-b1c2d3e4f003', 'REQ-2026-003',
-    'Dr. Sarah (KKM Hulu Langat)',
+    'usr-8f3e1b2a-0002-4c91-9a72-f1d2e3a4b502',
     'KKM', 'Hulu Langat',
     'Medical supplies', 'res-3e4f5a6b-0004-4b71-9c82-d1e2f3a4b004',
     'Disaster Medical Trauma Kits',
@@ -657,7 +716,7 @@ INSERT INTO resource_requests (
     'High', 'Dispatched',
     '2026-08-01 21:00:00+08',
     'Staging point emergency clinic setup near landslide site.',
-    'Resource Director Ismail (NADMA)'
+    'usr-8f3e1b2a-0004-4c91-9a72-f1d2e3a4b504', NULL
 );
 
 

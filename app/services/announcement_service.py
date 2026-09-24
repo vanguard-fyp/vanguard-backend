@@ -1,10 +1,14 @@
-from datetime import datetime, timezone
 from typing import Any, Dict, List, cast
 import uuid
 from fastapi import HTTPException
 
 from app.models.announcement import AnnouncementCreate, AnnouncementUpdate
-from app.services.base import require_supabase, to_snake_case_dict, prepare_for_insert, strip_virtual_fields
+from app.services.base import (
+    require_supabase,
+    prepare_for_insert,
+    prepare_for_update,
+    get_myr_now_iso,
+)
 from app.core.cache import clear_cache
 from app.core.logger import logger
 
@@ -25,12 +29,10 @@ def list_announcements() -> List[Dict[str, Any]]:
 def create_announcement(payload: AnnouncementCreate) -> Dict[str, Any]:
     """Publish an official emergency instruction or broadcast alert across public channels."""
     supabase = require_supabase()
-    # prepare_for_insert strips None values, converts camelCase→snake_case,
-    # and removes virtual fields like display_id that have no DB column.
     data = prepare_for_insert(payload.model_dump())
     if "id" not in data or not data["id"]:
         data["id"] = f"ANN-{uuid.uuid4().hex[:12].upper()}"
-    data["timestamp"] = data.get("timestamp") or datetime.now(timezone.utc).isoformat()
+    data["timestamp"] = data.get("timestamp") or get_myr_now_iso()
     data["active"] = data.get("active", True)
 
     try:
@@ -51,7 +53,7 @@ def create_announcement(payload: AnnouncementCreate) -> Dict[str, Any]:
 def update_announcement(announcement_id: str, payload: AnnouncementUpdate) -> Dict[str, Any]:
     """Update announcement details or toggle active status."""
     supabase = require_supabase()
-    data = to_snake_case_dict({k: v for k, v in payload.model_dump().items() if v is not None})
+    data = prepare_for_update(payload.model_dump())
     try:
         res = supabase.table("announcements").update(data).eq("id", announcement_id).execute()
         if not res.data:
