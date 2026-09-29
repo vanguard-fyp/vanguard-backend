@@ -81,6 +81,18 @@ def create_application() -> FastAPI:
                 f"[{request_id}] {method} {path} failed after {duration_ms}ms with error: {exc}",
                 exc_info=True,
             )
+            origin = request.headers.get("origin", "")
+            cors_headers: dict = {
+                "X-Request-ID": request_id,
+                "X-Response-Time-Ms": str(duration_ms),
+            }
+            # Re-apply CORS headers so the browser can read the error body.
+            # CORSMiddleware only wraps call_next responses; caught exceptions bypass it.
+            if origin:
+                allowed = settings.cors_origins_list
+                if "*" in allowed or origin in allowed:
+                    cors_headers["Access-Control-Allow-Origin"] = origin
+                    cors_headers["Access-Control-Allow-Credentials"] = "true"
             return JSONResponse(
                 status_code=500,
                 content={
@@ -88,10 +100,7 @@ def create_application() -> FastAPI:
                     "request_id": request_id,
                     "message": "An unexpected error occurred during request processing.",
                 },
-                headers={
-                    "X-Request-ID": request_id,
-                    "X-Response-Time-Ms": str(duration_ms),
-                },
+                headers=cors_headers,
             )
 
     # -------------------------------------------------------------

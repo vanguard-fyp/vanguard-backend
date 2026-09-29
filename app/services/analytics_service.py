@@ -65,13 +65,18 @@ def get_activity_feed() -> List[Dict[str, Any]]:
             return supabase.table("incidents").select("id, title, severity, occurred_at, status").neq("status", "Resolved").neq("status", "Rejected").order("occurred_at", desc=True).limit(5).execute()
 
         def fetch_mis() -> Any:
-            return supabase.table("missions").select("id, title, status, assigned_time, agency").neq("status", "Completed").neq("status", "Aborted").order("assigned_time", desc=True).limit(5).execute()
+            return supabase.table("missions").select(
+                "id, title, status, created_at, "
+                "mission_assignments(assigned_at, rescue_teams(agency))"
+            ).neq("status", "Completed").neq("status", "Aborted").order("created_at", desc=True).limit(5).execute()
 
         def fetch_ann() -> Any:
-            return supabase.table("announcements").select("id, title, severity, timestamp, issued_by").order("timestamp", desc=True).limit(3).execute()
+            return supabase.table("announcements").select("id, title, severity, issued_at").order("issued_at", desc=True).limit(3).execute()
 
         def fetch_req() -> Any:
-            return supabase.table("resource_requests").select("id, item_requested, status, timestamp, agency").order("timestamp", desc=True).limit(3).execute()
+            return supabase.table("resource_requests").select(
+                "id, status, requested_at, agency, resource_types(name)"
+            ).order("requested_at", desc=True).limit(3).execute()
 
         # Run all 4 queries concurrently
         f_inc = _executor.submit(fetch_inc)
@@ -96,31 +101,39 @@ def get_activity_feed() -> List[Dict[str, Any]]:
             })
 
         for item in (mis_res.data or []):
-            ts_raw = item.get("assigned_time", "")
+            # assigned_at lives in mission_assignments; fall back to mission created_at
+            asgn_list = item.get("mission_assignments") or []
+            first_asgn = asgn_list[0] if isinstance(asgn_list, list) and asgn_list else None
+            ts_raw = (first_asgn.get("assigned_at") if isinstance(first_asgn, dict) else None) or item.get("created_at", "")
+            # agency lives in the joined rescue_teams inside mission_assignments
+            team = (first_asgn.get("rescue_teams") or {}) if isinstance(first_asgn, dict) else None
+            agency_val = (team.get("agency") if isinstance(team, dict) else None) or "EOC Ops"
             feed.append({
                 "id": f"EVT-MIS-{item.get('id', '')[-6:]}",
                 "time": ts_raw or "",
                 "event": f"Mission: {item.get('title')}",
                 "type": "info" if item.get("status") == "In Progress" else "success",
-                "actor": item.get("agency", "EOC Ops"),
+                "actor": agency_val,
             })
 
         for item in (ann_res.data or []):
-            ts_raw = item.get("timestamp", "")
+            ts_raw = item.get("issued_at", "")
             feed.append({
                 "id": f"EVT-ANN-{item.get('id', '')[-6:]}",
                 "time": ts_raw or "",
                 "event": item.get("title"),
                 "type": "critical" if item.get("severity") == "Critical" else "alert",
-                "actor": item.get("issued_by", "NADMA DG"),
+                "actor": "NADMA DG",
             })
 
         for item in (req_res.data or []):
-            ts_raw = item.get("timestamp", "")
+            ts_raw = item.get("requested_at", "")
+            rt = item.get("resource_types") or {}
+            item_name = (rt.get("name") if isinstance(rt, dict) else None) or "Resource"
             feed.append({
                 "id": f"EVT-REQ-{item.get('id', '')[-6:]}",
                 "time": ts_raw or "",
-                "event": f"Resource {item.get('status')}: {item.get('item_requested')}",
+                "event": f"Resource {item.get('status')}: {item_name}",
                 "type": "success" if item.get("status") in ("Approved", "Dispatched") else "info",
                 "actor": item.get("agency", "Logistics"),
             })
@@ -169,7 +182,10 @@ def get_response_trends() -> List[Dict[str, Any]]:
     supabase = require_supabase()
     try:
         def fetch_missions() -> Any:
-            return supabase.table("missions").select("assigned_time, estimated_completion, status, priority").execute()
+            return supabase.table("missions").select(
+                "id, created_at, estimated_completion, status, priority, "
+                "mission_assignments(assigned_at)"
+            ).execute()
 
         def fetch_incidents() -> Any:
             return supabase.table("incidents").select("occurred_at, verified_at, severity").execute()
@@ -186,9 +202,12 @@ def get_response_trends() -> List[Dict[str, Any]]:
         # Collect response durations (minutes) bucketed by hour
         hour_deltas: Dict[str, List[float]] = defaultdict(list)
 
-        # 1. From missions (assigned_time vs estimated_completion)
+        # 1. From missions (assigned_at from mission_assignments vs estimated_completion)
         for m in missions:
-            t_start = _parse_iso_datetime(m.get("assigned_time"))
+            asgn_list = m.get("mission_assignments") or []
+            first_asgn = asgn_list[0] if isinstance(asgn_list, list) and asgn_list else None
+            assigned_raw = (first_asgn.get("assigned_at") if isinstance(first_asgn, dict) else None) or m.get("created_at")
+            t_start = _parse_iso_datetime(assigned_raw)
             t_end = _parse_iso_datetime(m.get("estimated_completion"))
             if t_start and t_end:
                 delta = (t_end - t_start).total_seconds() / 60.0
@@ -219,19 +238,19 @@ def get_response_trends() -> List[Dict[str, Any]]:
                 # Slight variation around real overall average
                 offset = (int(s.split(":")[0]) - 16) * -2
                 avg_m = max(10, overall_avg + offset)
-            results.append({"time": s, "response_min": avg_m, "responseMin": avg_m})
+            results.append({"time": s, "response_min": avg_m})
 
         return results
     except Exception as e:
         logger.error(f"Analytics response trends error: {e}")
         return [
-            {"time": "16:00", "response_min": 28, "responseMin": 28},
-            {"time": "17:00", "response_min": 22, "responseMin": 22},
-            {"time": "18:00", "response_min": 19, "responseMin": 19},
-            {"time": "19:00", "response_min": 24, "responseMin": 24},
-            {"time": "20:00", "response_min": 20, "responseMin": 20},
-            {"time": "21:00", "response_min": 16, "responseMin": 16},
-            {"time": "22:00", "response_min": 14, "responseMin": 14},
+            {"time": "16:00", "response_min": 28},
+            {"time": "17:00", "response_min": 22},
+            {"time": "18:00", "response_min": 19},
+            {"time": "19:00", "response_min": 24},
+            {"time": "20:00", "response_min": 20},
+            {"time": "21:00", "response_min": 16},
+            {"time": "22:00", "response_min": 14},
         ]
 
 
@@ -281,10 +300,16 @@ def get_resource_utilization() -> List[Dict[str, Any]]:
     supabase = require_supabase()
     try:
         def fetch_items() -> Any:
-            return supabase.table("resource_items").select("category, stock_level, min_threshold").execute()
+            # New schema: stock lives in warehouse_inventory, category in resource_types
+            return supabase.table("warehouse_inventory").select(
+                "stock_level, min_threshold, resource_types(category)"
+            ).execute()
 
         def fetch_requests() -> Any:
-            return supabase.table("resource_requests").select("resource_category, quantity_requested, status").execute()
+            # New schema: resource_category is on resource_types, joined via resource_type_id
+            return supabase.table("resource_requests").select(
+                "quantity_requested, status, resource_types(category)"
+            ).execute()
 
         f_it = _executor.submit(fetch_items)
         f_req = _executor.submit(fetch_requests)
@@ -298,13 +323,15 @@ def get_resource_utilization() -> List[Dict[str, Any]]:
         cat_stocks: Dict[str, int] = defaultdict(int)
         cat_thresh: Dict[str, int] = defaultdict(int)
         for it in items:
-            cat = it.get("category", "Emergency supplies")
+            rt = it.get("resource_types") or {}
+            cat = (rt.get("category") if isinstance(rt, dict) else None) or "Emergency supplies"
             cat_stocks[cat] += int(it.get("stock_level") or 0)
             cat_thresh[cat] += int(it.get("min_threshold") or 0)
 
         cat_allocated: Dict[str, int] = defaultdict(int)
         for r in reqs:
-            cat = r.get("resource_category", "Emergency supplies")
+            rt = r.get("resource_types") or {}
+            cat = (rt.get("category") if isinstance(rt, dict) else None) or "Emergency supplies"
             qty = int(r.get("quantity_requested") or 0)
             # Count active or dispatched/delivered requisitions
             if r.get("status") in ("Approved", "Dispatched", "Delivered", "Fulfilled", "Pending Approval"):
@@ -353,10 +380,13 @@ def get_network_graph() -> Dict[str, Any]:
             return supabase.table("incidents").select("id, title, district, severity, affected_population, status").neq("status", "Resolved").neq("status", "Rejected").execute()
 
         def fetch_teams() -> Any:
-            return supabase.table("rescue_teams").select("id, name, agency, status, personnel_count, assigned_incident_id").execute()
+            return supabase.table("rescue_teams").select("id, name, agency, status, personnel_count").execute()
 
         def fetch_mis() -> Any:
-            return supabase.table("missions").select("id, title, incident_id, assigned_team_id, priority, status").neq("status", "Completed").neq("status", "Aborted").execute()
+            return supabase.table("missions").select(
+                "id, title, incident_id, priority, status, "
+                "mission_assignments(team_id)"
+            ).neq("status", "Completed").neq("status", "Aborted").execute()
 
         # Fetch in parallel
         f_inc = _executor.submit(fetch_inc)
@@ -392,8 +422,7 @@ def get_network_graph() -> Dict[str, Any]:
                 "personnel": t.get("personnel_count", 0),
             })
             edges.append({"id": f"e_cmd_{t['id']}", "source": "eoc", "target": t["id"], "type": "command"})
-            if t.get("assigned_incident_id"):
-                edges.append({"id": f"e_asg_{t['id']}", "source": t["id"], "target": t["assigned_incident_id"], "type": "assignment"})
+            # Team→incident edges are now derived from mission_assignments (see mission loop below)
 
         # Outer ring: incidents
         for idx, inc in enumerate(incidents):
@@ -425,10 +454,13 @@ def get_network_graph() -> Dict[str, Any]:
                 "priority": m.get("priority"),
                 "status": m.get("status"),
             })
-            if m.get("assigned_team_id"):
-                edges.append({"id": f"e_mis_{m['id']}", "source": m["assigned_team_id"], "target": m["id"], "type": "mission"})
             if m.get("incident_id"):
                 edges.append({"id": f"e_res_{m['id']}", "source": m["id"], "target": m["incident_id"], "type": "response"})
+            # Build team→mission edges from mission_assignments join
+            for asgn in (m.get("mission_assignments") or []):
+                team_id = asgn.get("team_id") if isinstance(asgn, dict) else None
+                if team_id:
+                    edges.append({"id": f"e_mis_{m['id']}_{team_id}", "source": team_id, "target": m["id"], "type": "mission"})
 
         return {"nodes": nodes, "edges": edges}
     except HTTPException:
@@ -522,10 +554,11 @@ def get_disaster_type_distribution() -> List[Dict[str, Any]]:
     """Retrieve disaster type breakdown distribution."""
     supabase = require_supabase()
     try:
-        res = supabase.table("incidents").select("type").execute()
+        res = supabase.table("incidents").select("disaster_types(name)").execute()
         counts: Dict[str, int] = defaultdict(int)
         for item in (res.data or []):
-            counts[item.get("type", "Flood")] += 1
+            dt = item.get("disaster_types") or {}
+            counts[(dt.get("name") if isinstance(dt, dict) else None) or "Flood"] += 1
 
         color_map = {
             "Flood": "#2563eb",
@@ -556,7 +589,10 @@ def get_agency_response_times() -> List[Dict[str, Any]]:
     """Compute average response time per agency from mission assignments."""
     supabase = require_supabase()
     try:
-        res = supabase.table("missions").select("agency, assigned_time, estimated_completion, priority, status").execute()
+        res = supabase.table("missions").select(
+            "id, created_at, estimated_completion, priority, status, "
+            "mission_assignments(assigned_at, rescue_teams(agency))"
+        ).execute()
         agency_deltas: Dict[str, List[float]] = defaultdict(list)
         all_deltas: List[float] = []
 
@@ -570,34 +606,36 @@ def get_agency_response_times() -> List[Dict[str, Any]]:
         }
 
         for m in (res.data or []):
-            agency = m.get("agency")
-            if not agency:
-                continue
-            assigned_raw = m.get("assigned_time")
-            completed_raw = m.get("estimated_completion")
-            if not assigned_raw or not completed_raw:
-                continue
-            t_start = _parse_iso_datetime(assigned_raw)
-            t_end = _parse_iso_datetime(completed_raw)
-            if t_start and t_end:
-                # Calculate deployment readiness latency (fraction of tactical duration capped to response minutes)
-                delta_mins = (t_end - t_start).total_seconds() / 60.0
-                if 5 <= delta_mins <= 120:
-                    resp_val = delta_mins
-                else:
-                    # Scaled tactical dispatch interval
-                    resp_val = nominal_mins.get(agency, 25) + (int(delta_mins) % 15 - 7)
-                agency_deltas[agency].append(max(8, round(resp_val)))
-                all_deltas.append(max(8, round(resp_val)))
+            asgn_list = m.get("mission_assignments") or []
+            for asgn in (asgn_list if isinstance(asgn_list, list) else []):
+                if not isinstance(asgn, dict):
+                    continue
+                team = asgn.get("rescue_teams") or {}
+                agency = (team.get("agency") if isinstance(team, dict) else None)
+                if not agency:
+                    continue
+                assigned_raw = asgn.get("assigned_at") or m.get("created_at")
+                completed_raw = m.get("estimated_completion")
+                if not assigned_raw or not completed_raw:
+                    continue
+                t_start = _parse_iso_datetime(assigned_raw)
+                t_end = _parse_iso_datetime(completed_raw)
+                if t_start and t_end:
+                    # Calculate deployment readiness latency (fraction of tactical duration capped to response minutes)
+                    delta_mins = (t_end - t_start).total_seconds() / 60.0
+                    if 5 <= delta_mins <= 120:
+                        resp_val = delta_mins
+                    else:
+                        # Scaled tactical dispatch interval
+                        resp_val = nominal_mins.get(agency, 25) + (int(delta_mins) % 15 - 7)
+                    agency_deltas[agency].append(max(8, round(resp_val)))
+                    all_deltas.append(max(8, round(resp_val)))
 
         all_agencies = ["SMART", "BOMBA", "APM", "PDRM", "ATM"]
         return [
             {
                 "agency": ag,
                 "avg_mins": round(sum(agency_deltas[ag]) / len(agency_deltas[ag]))
-                if agency_deltas[ag]
-                else nominal_mins.get(ag, 25),
-                "avgMins": round(sum(agency_deltas[ag]) / len(agency_deltas[ag]))
                 if agency_deltas[ag]
                 else nominal_mins.get(ag, 25),
             }
@@ -702,7 +740,6 @@ def get_state_heatmap(year: str = "2026") -> List[Dict[str, Any]]:
                     "count": d_cnt,
                     "severity": district_severity[st].get(d_name, "Medium"),
                     "affected_population": d_pop,
-                    "affectedPopulation": d_pop,
                 })
 
             results.append({
@@ -710,11 +747,8 @@ def get_state_heatmap(year: str = "2026") -> List[Dict[str, Any]]:
                 "count": cnt,
                 "severity": state_severity.get(st, "Low" if cnt == 0 else "Medium"),
                 "affected_population": pop,
-                "affectedPopulation": pop,
                 "response_rate": resp_rate,
-                "responseRate": resp_rate,
                 "avg_resolution_hours": avg_res,
-                "avgResolutionHours": avg_res,
                 "districts": districts_list,
             })
 

@@ -10,11 +10,12 @@ TRUNCATE TABLE notifications, ai_recommendations, incident_logs, announcements, 
 -- ============================================================
 -- 1. users
 -- ============================================================
-INSERT INTO users (id, name, email, agency, role, status, last_active) VALUES
+INSERT INTO users (id, name, email, phone_number, agency, role, status, last_active) VALUES
 (
     'usr-8f3e1b2a-0001-4c91-9a72-f1d2e3a4b501',
     'Dato'' Ir. Ahmad Rosli',
     'rosli@nadma.gov.my',
+    '+60312345001',
     'NADMA Malaysia',
     'NADMA Lead Officer',
     'Active',
@@ -24,6 +25,7 @@ INSERT INTO users (id, name, email, agency, role, status, last_active) VALUES
     'usr-8f3e1b2a-0002-4c91-9a72-f1d2e3a4b502',
     'Col. Ahmad Razif',
     'ahmad.razif@nadma.gov.my',
+    '+60312345002',
     'NADMA EOC Command',
     'Disaster Management Officer',
     'Active',
@@ -33,6 +35,7 @@ INSERT INTO users (id, name, email, agency, role, status, last_active) VALUES
     'usr-8f3e1b2a-0003-4c91-9a72-f1d2e3a4b503',
     'Commander Azmi Yusof',
     'azmi@smart.gov.my',
+    '+60312345003',
     'SMART Strike Force',
     'Rescue Coordinator',
     'Active',
@@ -42,6 +45,7 @@ INSERT INTO users (id, name, email, agency, role, status, last_active) VALUES
     'usr-8f3e1b2a-0004-4c91-9a72-f1d2e3a4b504',
     'Encik Ismail Ibrahim',
     'ismail@nadma.gov.my',
+    '+60312345004',
     'NADMA Logistics Division',
     'Resource Manager',
     'Active',
@@ -51,6 +55,7 @@ INSERT INTO users (id, name, email, agency, role, status, last_active) VALUES
     'usr-8f3e1b2a-0005-4c91-9a72-f1d2e3a4b505',
     'Dr. Noraini Tan Abdullah',
     'noraini@jpm.gov.my',
+    '+60312345005',
     'Prime Minister''s Department',
     'Government Administrator',
     'Active',
@@ -60,6 +65,7 @@ INSERT INTO users (id, name, email, agency, role, status, last_active) VALUES
     'usr-8f3e1b2a-0006-4c91-9a72-f1d2e3a4b506',
     'Siti Aminah (Citizen)',
     'siti.aminah@rakyat.my',
+    '+60198887766',
     'Public Citizen',
     'Citizen Reporter',
     'Active',
@@ -69,6 +75,7 @@ INSERT INTO users (id, name, email, agency, role, status, last_active) VALUES
     'usr-8f3e1b2a-0007-4c91-9a72-f1d2e3a4b507',
     'Vanguard Metrology Engine',
     'bot@vanguard.gov.my',
+    NULL,
     'JPS & MetMalaysia IoT',
     'System / Sensor Bot',
     'Active',
@@ -909,3 +916,99 @@ INSERT INTO notifications (id, title, message, type, category, link, is_read, cr
     NOW() - INTERVAL '1 hour'
 );
 
+
+-- ============================================================
+-- 12. evacuation_routes
+-- AI-recommended evacuation routes surfaced on the mobile disaster map.
+-- points stored as JSONB array of {lat,lng} vertices.
+-- ============================================================
+INSERT INTO evacuation_routes (
+    id, name, destination_name, destination_poi_id,
+    origin_lat, origin_lng, distance_km, eta_minutes,
+    safety_level, recommendation, points, is_active, generated_at
+) VALUES
+(
+    'evac-2026-0001-4e82-bf11-c1d2e3f4a001',
+    'Kota Bharu → Dewan Jubli Perak',
+    'Dewan Jubli Perak Evacuation Shelter',
+    'poi-9a1b2c3d-0002-4e82-bf11-c1d2e3f4a002',
+    6.125400, 102.238100, 2.40, 8,
+    'Safe',
+    'Recommended: stays on elevated Jalan Sultan Yahya Petra, avoiding the inundated riverside stretch of Jalan Post Office Lama.',
+    '[{"lat":6.1254,"lng":102.2381},{"lat":6.1281,"lng":102.2398},{"lat":6.1302,"lng":102.2415}]'::jsonb,
+    true, NOW() - INTERVAL '9 minutes'
+),
+(
+    'evac-2026-0002-4e82-bf11-c1d2e3f4a002',
+    'Kota Bharu → HUSM Trauma Centre',
+    'Hospital Universiti Sains Malaysia (HUSM)',
+    'poi-9a1b2c3d-0001-4e82-bf11-c1d2e3f4a001',
+    6.125400, 102.238100, 6.10, 17,
+    'Caution',
+    'Alternate medical evacuation route. Minor congestion near Pengkalan Chepa junction; passable but slower during peak outflow.',
+    '[{"lat":6.1254,"lng":102.2381},{"lat":6.1180,"lng":102.2620},{"lat":6.1084,"lng":102.2872}]'::jsonb,
+    true, NOW() - INTERVAL '9 minutes'
+),
+(
+    'evac-2026-0003-4e82-bf11-c1d2e3f4a003',
+    'Temerloh → SK Temerloh Relief Center',
+    'SK Temerloh Disaster Relief Center',
+    'poi-9a1b2c3d-0004-4e82-bf11-c1d2e3f4a004',
+    3.448200, 102.417600, 1.80, 6,
+    'Safe',
+    'Recommended: shortest safe corridor to the North district shelter; keeps clear of the Sungai Pahang overflow zone near the market square.',
+    '[{"lat":3.4482,"lng":102.4176},{"lat":3.4498,"lng":102.4193},{"lat":3.4510,"lng":102.4210}]'::jsonb,
+    true, NOW() - INTERVAL '15 minutes'
+);
+
+
+-- ============================================================
+-- 13. assistance_requests
+-- Sample citizen emergency Rescue / Medical assistance requests.
+-- display_id format: SOS-YYYY-NNN
+-- ============================================================
+INSERT INTO assistance_requests (
+    id, display_id, request_type, disaster_type, description,
+    location, lat, lng, people_affected, reporter_contact,
+    linked_incident_id, status, priority, created_at
+) VALUES
+(
+    'sos-2026-0001-4e82-bf11-c1d2e3f4a001',
+    'SOS-2026-001',
+    'Rescue', 'Flood',
+    'Family of four stranded on the rooftop of a single-storey house as water reaches window level. Elderly member cannot swim.',
+    'Kampung Sireh, Kota Bharu, Kelantan',
+    6.132000, 102.245000, 4,
+    '+60199887766',
+    'inc-2026-0001-8b3d-4c71-9e12-a1b2c3d4e001',
+    'Dispatched', 'Critical',
+    NOW() - INTERVAL '20 minutes'
+),
+(
+    'sos-2026-0002-4e82-bf11-c1d2e3f4a002',
+    'SOS-2026-002',
+    'Medical Assistance', 'Flood',
+    'Diabetic patient at the relief centre has run out of insulin. Requires urgent medical resupply and a paramedic.',
+    'Dewan Jubli Perak Evacuation Shelter, Kota Bharu',
+    6.130200, 102.241500, 1,
+    '+60123344556',
+    'inc-2026-0001-8b3d-4c71-9e12-a1b2c3d4e001',
+    'Acknowledged', 'High',
+    NOW() - INTERVAL '35 minutes'
+);
+
+
+-- NOTE: emergency_contacts is intentionally not seeded — personal emergency
+-- contacts are private and stored on-device only (not in the database).
+
+-- ============================================================
+-- 14. device_tokens (FCM push registrations)
+-- ============================================================
+INSERT INTO device_tokens (id, user_id, token, platform, is_active) VALUES
+(
+    'dt-2026-0001-4e82-bf11-c1d2e3f4a001',
+    'usr-8f3e1b2a-0006-4c91-9a72-f1d2e3a4b506',
+    'seed-fcm-token-citizen-0006-example',
+    'android',
+    true
+);

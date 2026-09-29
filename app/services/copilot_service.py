@@ -14,49 +14,6 @@ def get_today_focus_tasks(current_user: Optional[Dict[str, Any]] = None) -> List
     tasks: List[Dict[str, Any]] = []
     user_role = (current_user or {}).get("role", "Disaster Management Officer")
 
-    if user_role == "Citizen Reporter":
-        return [
-            {
-                "id": "task-citizen-1",
-                "category": "Public Safety & Advisory",
-                "priority": "Critical",
-                "title": "Monitor Active Flood Warnings in Kelantan & Pahang",
-                "description": "Sungai Kelantan water levels at Danger Stage (11.20m). Stay tuned to official NDCC announcements and avoid low-lying riverbanks.",
-                "actionLabel": "View Public Advisories",
-                "link": "/communication",
-                "displayId": "ADV-CITIZEN-01",
-                "badge": "Active Warning",
-                "icon": "alert-triangle",
-                "dueTime": "Today",
-            },
-            {
-                "id": "task-citizen-2",
-                "category": "Emergency Preparedness",
-                "priority": "High",
-                "title": "Locate Nearest Evacuation Center (PPS)",
-                "description": "Find active temporary relief centers (PPS) with shelter capacity, clean water, and medical aid in your district.",
-                "actionLabel": "Browse Shelters Map",
-                "link": "/situational/intelligence",
-                "displayId": "PPS-NEARBY",
-                "badge": "Relief Centers",
-                "icon": "shield-alert",
-                "dueTime": "Now",
-            },
-            {
-                "id": "task-citizen-3",
-                "category": "Community Reporting",
-                "priority": "Medium",
-                "title": "Report Local Flood / Obstruction Incidents",
-                "description": "Observed rising waters or road landslides in your neighborhood? Submit an on-site verified hazard report to alert EOC responders.",
-                "actionLabel": "Report Incident",
-                "link": "/situational/incidents",
-                "displayId": "REP-NEW",
-                "badge": "Citizen Report",
-                "icon": "activity",
-                "dueTime": "Anytime",
-            },
-        ]
-
     try:
         # 1. Fetch active incidents
         inc_res = supabase.table("incidents").select("*").neq("status", "Resolved").neq("status", "Rejected").execute()
@@ -136,51 +93,6 @@ def get_today_focus_tasks(current_user: Optional[Dict[str, Any]] = None) -> List
 
     except Exception as e:
         logger.warning(f"Error compiling copilot tasks from DB: {e}")
-
-    # Fallback default curated task list if DB was empty or minimal
-    if len(tasks) < 3:
-        fallback_tasks = [
-            {
-                "id": "task-fallback-1",
-                "category": "Command Briefing",
-                "priority": "Critical",
-                "title": "Evaluate Sungai Kelantan Basin Telemetry",
-                "description": "MetMalaysia radar indicates sustained 45mm/hr precipitation. Confirm Tangga Krai hydrometric sensor alerts.",
-                "actionLabel": "Open Intelligence Hub",
-                "link": "/situational/intelligence",
-                "displayId": "TRG-MET-01",
-                "badge": "Weather Alert",
-                "icon": "activity",
-                "dueTime": "Now",
-            },
-            {
-                "id": "task-fallback-2",
-                "category": "Logistics Review",
-                "priority": "High",
-                "title": "Review 1,500 Retort Food Packs Requisition",
-                "description": "Requisition REQ-2026-001 pending EOC approval for Kota Bharu relief shelter.",
-                "actionLabel": "Approve Requisitions",
-                "link": "/response/resources",
-                "displayId": "REQ-2026-001",
-                "badge": "Pending Approval",
-                "icon": "check-square",
-                "dueTime": "T+30m",
-            },
-            {
-                "id": "task-fallback-3",
-                "category": "Civil Protection",
-                "priority": "Medium",
-                "title": "Verify Public Red Alert Broadcast Coverage",
-                "description": "Confirm SMS Broadcast & MyJPJ push delivery for Pasir Mas evacuation advisory.",
-                "actionLabel": "View Announcements",
-                "link": "/communication",
-                "displayId": "ANN-2026-001",
-                "badge": "Active Advisory",
-                "icon": "megaphone",
-                "dueTime": "Today",
-            },
-        ]
-        tasks.extend(fallback_tasks)
 
     # Sort tasks: Critical first, then High, then Medium
     priority_weight = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3}

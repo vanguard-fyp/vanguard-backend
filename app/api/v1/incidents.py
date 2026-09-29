@@ -1,8 +1,11 @@
 from fastapi.responses import StreamingResponse
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.models.incident import (
+    AssistanceRequestCreate,
+    AssistanceRequestResponse,
+    EvacuationRouteResponse,
     IncidentCreate,
     IncidentResponse,
     IncidentUpdate,
@@ -10,7 +13,7 @@ from app.models.incident import (
     MapPOIResponse,
     MapPOIUpdate,
 )
-from app.services import incident_service
+from app.services import incident_service, mobile_service
 from app.core.security import get_current_user, require_roles, require_permission
 
 router = APIRouter(prefix="/incidents", tags=["Incidents & Situational Intelligence"])
@@ -65,6 +68,59 @@ def delete_map_poi(poi_id: str) -> None:
     return None
 
 
+# ─── AI-Recommended Evacuation Routes ─────────────────────────────────────────
+# NOTE: registered before the dynamic `/{incident_id}` route so the literal
+# path segment is not captured as an incident id.
+
+@router.get("/evacuation-routes", response_model=List[EvacuationRouteResponse])
+def list_evacuation_routes(
+    lat: Optional[float] = Query(None, description="Origin latitude (orders routes by proximity)"),
+    lng: Optional[float] = Query(None, description="Origin longitude (orders routes by proximity)"),
+) -> List[EvacuationRouteResponse]:
+    """Retrieve active AI-recommended evacuation routes for the disaster map."""
+    routes = mobile_service.list_evacuation_routes(lat=lat, lng=lng)
+    return [EvacuationRouteResponse.model_validate(r) for r in routes]
+
+
+# ─── Citizen Emergency Assistance Requests (Rescue / Medical) ─────────────────
+
+@router.get("/assistance-requests", response_model=List[AssistanceRequestResponse])
+def list_assistance_requests(
+    status: Optional[str] = Query(None, alias="status", description="Filter by status"),
+    reporter_contact: Optional[str] = Query(None, description="Filter by reporter contact"),
+) -> List[AssistanceRequestResponse]:
+    """List citizen emergency assistance (Rescue / Medical) requests."""
+    rows = mobile_service.list_assistance_requests(status_filter=status, reporter_contact=reporter_contact)
+    return [AssistanceRequestResponse.model_validate(r) for r in rows]
+
+
+@router.post("/assistance-requests", response_model=AssistanceRequestResponse, status_code=status.HTTP_201_CREATED)
+def create_assistance_request(
+    payload: AssistanceRequestCreate,
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> AssistanceRequestResponse:
+    """Submit a citizen emergency Rescue or Medical assistance request."""
+    created = mobile_service.create_assistance_request(payload, current_user=current_user)
+    return AssistanceRequestResponse.model_validate(created)
+
+
+@router.patch("/assistance-requests/{request_id}/status", response_model=AssistanceRequestResponse)
+def update_assistance_request_status(
+    request_id: str,
+    payload: Dict[str, Any],
+) -> AssistanceRequestResponse:
+    """Update an assistance request's status (web Rescue Operations close-loop)."""
+    new_status = payload.get("status")
+    if not new_status:
+        raise HTTPException(status_code=422, detail="status is required")
+    updated = mobile_service.update_assistance_status(
+        request_id,
+        new_status,
+        linked_incident_id=payload.get("linked_incident_id") or payload.get("linkedIncidentId"),
+    )
+    return AssistanceRequestResponse.model_validate(updated)
+
+
 # ─── Incidents ────────────────────────────────────────────────────────────────
 
 @router.get("", response_model=List[IncidentResponse])
@@ -102,6 +158,12 @@ def _incident_public_id(incident_id: str) -> str:
         return incident.get("displayId") or incident.get("display_id") or incident_id
     except Exception:
         return incident_id
+
+
+@router.get("/{incident_id}/logs", response_model=List[Dict[str, Any]])
+def get_incident_logs(incident_id: str) -> List[Dict[str, Any]]:
+    """Retrieve the full operational audit log for a specific incident."""
+    return incident_service.get_incident_logs(incident_id)
 
 
 @router.get("/{incident_id}/sitrep-pdf")

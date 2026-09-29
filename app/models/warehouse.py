@@ -1,18 +1,16 @@
 from typing import Optional
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 
 class WarehouseBase(BaseModel):
     name: str
     state: str
     district: str
-    fullAddress: str = Field(validation_alias=AliasChoices("full_address", "fullAddress"))
+    postcode: Optional[str] = None
+    full_address: str
     lat: float
     lng: float
-    contactNumber: str = Field(validation_alias=AliasChoices("contact_number", "contactNumber"))
-    capacityStatus: str = Field(
-        default="Operational", validation_alias=AliasChoices("capacity_status", "capacityStatus")
-    )
+    contact_number: str
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -25,17 +23,11 @@ class WarehouseUpdate(BaseModel):
     name: Optional[str] = None
     state: Optional[str] = None
     district: Optional[str] = None
-    fullAddress: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("full_address", "fullAddress")
-    )
+    postcode: Optional[str] = None
+    full_address: Optional[str] = None
     lat: Optional[float] = None
     lng: Optional[float] = None
-    contactNumber: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("contact_number", "contactNumber")
-    )
-    capacityStatus: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("capacity_status", "capacityStatus")
-    )
+    contact_number: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)
 

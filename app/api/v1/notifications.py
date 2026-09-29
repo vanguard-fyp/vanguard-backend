@@ -6,9 +6,19 @@ from app.models.notification import (
     NotificationResponse,
     NotificationUpdate,
 )
-from app.services import notification_service
+from app.services import notification_service, mobile_service
 
 router = APIRouter(prefix="/notifications", tags=["Notifications & System Alerts"])
+
+
+@router.post("/register-device", response_model=Dict[str, Any], status_code=status.HTTP_201_CREATED)
+def register_device_token(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Register / upsert an FCM device token for push notification fan-out."""
+    return mobile_service.register_device_token(
+        token=payload.get("token") or payload.get("fcm_token") or "",
+        platform=payload.get("platform", "android"),
+        user_id=payload.get("user_id") or payload.get("userId"),
+    )
 
 
 @router.get("", response_model=List[NotificationResponse])
@@ -34,7 +44,7 @@ def mark_notification_read(
     payload: NotificationUpdate,
 ) -> Dict[str, Any]:
     """Mark a specific notification as read or unread."""
-    is_read = payload.isRead if payload.isRead is not None else True
+    is_read = payload.is_read if payload.is_read is not None else True
     return notification_service.mark_notification_as_read(notification_id, is_read=is_read)
 
 

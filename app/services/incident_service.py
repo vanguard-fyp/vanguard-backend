@@ -1,12 +1,46 @@
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from typing import Any, Dict, List, Optional, Set, cast
-from fastapi import HTTPException
+from fastapi import HTTPException, status
 
 from app.models.incident import IncidentCreate, IncidentUpdate, MapPOICreate, MapPOIUpdate
 from app.services.base import require_supabase, prepare_for_insert, prepare_for_update
 from app.core.cache import clear_cache
 from app.core.logger import logger
+
+# In-process cache: disaster type name → UUID, populated on first use.
+_disaster_type_cache: Dict[str, str] = {}
+
+
+def _resolve_disaster_type_id(supabase: Any, type_name: Optional[str]) -> Optional[str]:
+    """Resolve a disaster type name (e.g. 'Flood') to its disaster_types.id UUID.
+
+    Results are cached for the lifetime of the process — the disaster_types table
+    is small and static, so a full re-fetch is acceptable on a cold start or miss.
+    Returns None if type_name is blank (caller must handle the NOT NULL constraint).
+    """
+    if not type_name:
+        return None
+    if type_name in _disaster_type_cache:
+        return _disaster_type_cache[type_name]
+    try:
+        res = supabase.table("disaster_types").select("id, name").execute()
+        for row in (res.data or []):
+            name = row.get("name") or ""
+            uid = row.get("id") or ""
+            if name and uid:
+                _disaster_type_cache[name] = uid
+        if type_name in _disaster_type_cache:
+            return _disaster_type_cache[type_name]
+        # Fuzzy fallback: partial case-insensitive match
+        type_lower = type_name.lower()
+        for name, uid in _disaster_type_cache.items():
+            if type_lower in name.lower() or name.lower() in type_lower:
+                logger.warning(f"Disaster type '{type_name}' not found exactly; using fuzzy match '{name}'.")
+                return uid
+    except Exception as e:
+        logger.warning(f"disaster_types lookup failed: {e}")
+    return None
 
 
 def _insert_with_schema_fallback(supabase: Any, table_name: str, payload: Dict[str, Any]) -> Any:
@@ -84,12 +118,13 @@ def _write_incident_log(
         meta = _lookup_user_metadata(supabase, actor_user_id or actor)
         log_payload = {
             "incident_id": incident_id,
-            "actor": meta.get("name") or actor,
+            # Schema-correct column names (actor_name_snapshot, actor_role_snapshot, actor_agency_snapshot)
+            "actor_name_snapshot": meta.get("name") or actor,
+            "actor_role_snapshot": actor_role or meta.get("role"),
+            "actor_agency_snapshot": actor_agency or meta.get("agency"),
             "action": action,
             "detail": detail,
             "actor_user_id": meta.get("user_id") or actor_user_id,
-            "actor_role": actor_role or meta.get("role"),
-            "actor_agency": actor_agency or meta.get("agency"),
             "logged_at": datetime.now(timezone.utc).isoformat(),
         }
         _insert_with_schema_fallback(supabase, "incident_logs", log_payload)
@@ -101,18 +136,25 @@ def _find_incident_row(supabase: Any, incident_id: str) -> Optional[Dict[str, An
     """Helper to locate an incident row by exact UUID, display_id (e.g. INC-2026-001), or prefix."""
     clean = incident_id.strip()
 
+    _sel = "*, disaster_types(name)"
+
     # 1. Exact match on id
-    res = supabase.table("incidents").select("*").eq("id", clean).execute()
+    res = supabase.table("incidents").select(_sel).eq("id", clean).execute()
     if res.data and len(res.data) > 0:
         return cast(Dict[str, Any], res.data[0])
 
-    # 2. Case-insensitive match on display_id (INC-2026-001)
-    res_disp = supabase.table("incidents").select("*").ilike("display_id", clean).execute()
+    # 2. Exact case-insensitive match on display_id (INC-2026-001)
+    res_disp = supabase.table("incidents").select(_sel).eq("display_id", clean).execute()
     if res_disp.data and len(res_disp.data) > 0:
         return cast(Dict[str, Any], res_disp.data[0])
 
+    # 2b. Case-insensitive fallback (handles lowercase input)
+    res_disp_ci = supabase.table("incidents").select(_sel).ilike("display_id", clean).execute()
+    if res_disp_ci.data and len(res_disp_ci.data) > 0:
+        return cast(Dict[str, Any], res_disp_ci.data[0])
+
     # 3. Case-insensitive prefix / partial match on id
-    res2 = supabase.table("incidents").select("*").ilike("id", f"%{clean}%").execute()
+    res2 = supabase.table("incidents").select(_sel).ilike("id", f"%{clean}%").execute()
     if res2.data and len(res2.data) > 0:
         return cast(Dict[str, Any], res2.data[0])
 
@@ -120,11 +162,17 @@ def _find_incident_row(supabase: Any, incident_id: str) -> Optional[Dict[str, An
 
 
 def enrich_incident(incident: Dict[str, Any]) -> Dict[str, Any]:
-    """
-    Enrich an incident record with computed metrology trigger alerts and impact timeline.
-    This is pure computation from existing fields — no mock data needed.
-    """
+    """Normalize an incident record and add sensor-trigger presentation data."""
     inc = dict(incident)
+    # Normalize disaster_type FK join → flat `type` field expected by the rest of the code
+    if "type" not in inc or inc.get("type") is None:
+        dt = inc.pop("disaster_types", None)
+        if isinstance(dt, dict):
+            inc["type"] = dt.get("name")
+        elif isinstance(dt, str):
+            inc["type"] = dt
+    else:
+        inc.pop("disaster_types", None)  # clean up the nested key if type already present
     inc_type = inc.get("type", "Flood")
     severity = inc.get("severity", "Medium")
     # Support both new occurred_at column name and legacy timestamp column name
@@ -140,7 +188,7 @@ def enrich_incident(incident: Dict[str, Any]) -> Dict[str, Any]:
         or any(k in source_name for k in ("sensor", "hydrological", "telemetry", "radar", "iot", "jps"))
     ) and not any(k in source_name for k in ("citizen", "sos", "999"))
 
-    if is_sensor_source and "triggerAlert" not in inc and "trigger_alert" not in inc:
+    if is_sensor_source and "trigger_alert" not in inc:
         base_val = 92 if severity == "Critical" else (78 if severity == "High" else (60 if severity == "Medium" else 40))
         metric_map = {
             "Flood": ("Hydrological Monitor", "RiverLevel", "m"),
@@ -150,7 +198,7 @@ def enrich_incident(incident: Dict[str, Any]) -> Dict[str, Any]:
             "Severe Storm": ("Metrology Station", "Rainfall", "mm"),
         }
         source, metric, unit = metric_map.get(inc_type, ("Metrology Station", "Rainfall", "mm"))
-        inc["triggerAlert"] = {
+        inc["trigger_alert"] = {
             "id": f"TRG-{inc_id}",
             "source": source,
             "readings": [
@@ -174,86 +222,89 @@ def enrich_incident(incident: Dict[str, Any]) -> Dict[str, Any]:
             "severity": severity,
             "district": district,
             "status": "Active Trigger",
-            "confidenceScore": 88 if severity == "Critical" else (75 if severity == "High" else 62),
-            "suggestedDisasterLevel": inc.get("disaster_level") or inc.get("disasterLevel", "Level 2: State"),
-            "predictionWindow": "Next 6-12 hours",
+            "confidence_score": 88 if severity == "Critical" else (75 if severity == "High" else 62),
+            "suggested_disaster_level": inc.get("disaster_level", "Level 2: State"),
+            "prediction_window": "Next 6-12 hours",
         }
 
-    # 2. Impact Timeline (distinguishing Confirmed ground history vs AI Predicted projections)
-    if "impactTimeline" not in inc and "impact_timeline" not in inc:
-        inc_status = inc.get("status", "Unverified")
-        final_pop = int(inc.get("affected_population") or inc.get("affectedPopulation", 1000))
-        timeline: List[Dict[str, Any]] = []
-
-        if inc_status != "Unverified":
-            # Confirmed Ground Steps
-            timeline.append({
-                "timestamp": "T+0h",
-                "affectedPopulation": max(10, round(final_pop * 0.35)),
-                "severity": "Medium",
-                "impactRadiusKm": 2.5,
-                "note": "Initial trigger / citizen telemetry report",
-                "isPredicted": False,
-                "stage": "Initial Report",
-            })
-            timeline.append({
-                "timestamp": "T+6h",
-                "affectedPopulation": max(20, round(final_pop * 0.70)),
-                "severity": "High" if severity in ("High", "Critical") else "Medium",
-                "impactRadiusKm": 4.2,
-                "note": "On-site EOC verification & ground sensor check",
-                "isPredicted": False,
-                "stage": "Verified Assessment",
-            })
-
-            if inc_status in ("Responding", "Resolved"):
-                timeline.append({
-                    "timestamp": "T+12h",
-                    "affectedPopulation": final_pop,
-                    "severity": severity,
-                    "impactRadiusKm": 6.0,
-                    "note": "Active tactical rescue & relief mobilization",
-                    "isPredicted": False,
-                    "stage": "Tactical Operations",
-                })
-
-            if inc_status == "Resolved":
-                timeline.append({
-                    "timestamp": "T+18h",
-                    "affectedPopulation": final_pop,
-                    "severity": "Low",
-                    "impactRadiusKm": 6.0,
-                    "note": "Disaster contained, search & rescue successfully completed",
-                    "isPredicted": False,
-                    "stage": "Resolved & Closed",
-                })
-            else:
-                # Active/Ongoing incident -> Add AI Forward Projections
-                timeline.append({
-                    "timestamp": "T+18h (AI Pred)",
-                    "affectedPopulation": round(final_pop * 1.20),
-                    "severity": "Critical" if severity == "Critical" else "High",
-                    "impactRadiusKm": 7.8,
-                    "note": "AI model forecast: Potential downstream spread if rainfall continues",
-                    "isPredicted": True,
-                    "stage": "AI +6h Forecast",
-                })
-                timeline.append({
-                    "timestamp": "T+24h (AI Pred)",
-                    "affectedPopulation": round(final_pop * 1.40),
-                    "severity": "Critical" if severity in ("High", "Critical") else "High",
-                    "impactRadiusKm": 9.5,
-                    "note": "AI model forecast: Peak catchment inundation window",
-                    "isPredicted": True,
-                    "stage": "AI +12h Forecast",
-                })
-
-            inc["impactTimeline"] = timeline
-        else:
-            empty_timeline: List[Dict[str, Any]] = []
-            inc["impactTimeline"] = empty_timeline
-
     return inc
+
+
+def _normalize_incident_log(log_row: Dict[str, Any]) -> Dict[str, Any]:
+    """Map persisted incident_logs columns to the public API contract."""
+    log = dict(log_row)
+    log["actor"] = log.get("actor") or log.get("actor_name_snapshot") or "System"
+    log["actor_role"] = log.get("actor_role") or log.get("actor_role_snapshot")
+    log["actor_agency"] = log.get("actor_agency") or log.get("actor_agency_snapshot")
+    return log
+
+
+def _enrich_incident_collection(
+    supabase: Any, incidents: List[Dict[str, Any]]
+) -> List[Dict[str, Any]]:
+    """Attach persisted verifier identities and impact history to incident rows."""
+    if not incidents:
+        return []
+
+    incident_ids = [str(incident["id"]) for incident in incidents if incident.get("id")]
+    verifier_ids = sorted({
+        str(incident["verified_by_user_id"])
+        for incident in incidents
+        if incident.get("verified_by_user_id")
+    })
+    users_by_id: Dict[str, Dict[str, Any]] = {}
+    if verifier_ids:
+        try:
+            user_res = (
+                supabase.table("users")
+                .select("id, name, role, agency")
+                .in_("id", verifier_ids)
+                .execute()
+            )
+            users_by_id = {str(user["id"]): user for user in (user_res.data or [])}
+        except Exception as e:
+            logger.warning(f"Could not resolve incident verification officers: {e}")
+
+    snapshots_by_incident: Dict[str, List[Dict[str, Any]]] = {incident_id: [] for incident_id in incident_ids}
+    if incident_ids:
+        try:
+            snapshot_res = (
+                supabase.table("incident_impact_snapshots")
+                .select("incident_id, affected_population, casualties_count, recorded_at")
+                .in_("incident_id", incident_ids)
+                .order("recorded_at")
+                .execute()
+            )
+            for snapshot in snapshot_res.data or []:
+                incident_id = str(snapshot.get("incident_id"))
+                snapshots_by_incident.setdefault(incident_id, []).append(snapshot)
+        except Exception as e:
+            logger.warning(f"Could not load incident impact snapshots: {e}")
+
+    enriched_incidents: List[Dict[str, Any]] = []
+    for raw_incident in incidents:
+        incident = enrich_incident(raw_incident)
+        verifier = users_by_id.get(str(incident.get("verified_by_user_id")))
+        if verifier:
+            incident["verified_by"] = verifier.get("name")
+            incident["verified_by_role"] = verifier.get("role")
+            incident["verified_by_agency"] = verifier.get("agency")
+
+        timeline: List[Dict[str, Any]] = []
+        for snapshot in snapshots_by_incident.get(str(incident.get("id")), []):
+            timeline.append({
+                "timestamp": snapshot.get("recorded_at"),
+                "affected_population": snapshot.get("affected_population", 0),
+                "casualties_count": snapshot.get("casualties_count", 0),
+                "severity": incident.get("severity"),
+                "impact_radius_km": None,
+                "note": "Persisted impact assessment snapshot",
+                "is_predicted": False,
+                "stage": "Recorded assessment",
+            })
+        incident["impact_timeline"] = timeline
+        enriched_incidents.append(incident)
+    return enriched_incidents
 
 
 # ─── Incidents ────────────────────────────────────────────────────────────────
@@ -266,7 +317,7 @@ def list_incidents(
     """Retrieve all disaster incident reports with optional query filters."""
     supabase = require_supabase()
     try:
-        query = supabase.table("incidents").select("*").order("occurred_at", desc=True)
+        query = supabase.table("incidents").select("*, disaster_types(name)").order("occurred_at", desc=True)
         if severity:
             query = query.eq("severity", severity)
         if status_filter:
@@ -276,11 +327,8 @@ def list_incidents(
         if district:
             query = query.ilike("district", f"%{district}%")
         res = query.execute()
-        return [
-            enrich_incident(item)
-            for item in (res.data or [])
-            if isinstance(item, dict)
-        ]
+        rows = [item for item in (res.data or []) if isinstance(item, dict)]
+        return _enrich_incident_collection(supabase, rows)
     except HTTPException:
         raise
     except Exception as e:
@@ -297,7 +345,7 @@ def get_incident_by_id(incident_id: str) -> Dict[str, Any]:
             raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
 
         real_id = row["id"]
-        enriched = enrich_incident(row)
+        enriched = _enrich_incident_collection(supabase, [row])[0]
         # Fetch audit logs for this incident
         try:
             log_res = (
@@ -307,12 +355,15 @@ def get_incident_by_id(incident_id: str) -> Dict[str, Any]:
                 .order("logged_at", desc=True)
                 .execute()
             )
-            action_log: List[Dict[str, Any]] = log_res.data or []
-            enriched["actionLog"] = action_log
+            action_log: List[Dict[str, Any]] = []
+            for log_row in (log_res.data or []):
+                action_log.append(_normalize_incident_log(log_row))
+            enriched["action_log"] = action_log
         except Exception as log_err:
             logger.warning(f"Could not fetch incident logs for {real_id}: {log_err}")
             empty_action_log: List[Dict[str, Any]] = []
-            enriched["actionLog"] = empty_action_log
+            enriched["action_log"] = empty_action_log
+
         return enriched
     except HTTPException:
         raise
@@ -321,74 +372,231 @@ def get_incident_by_id(incident_id: str) -> Dict[str, Any]:
         raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
 
 
+def get_incident_logs(incident_id: str) -> List[Dict[str, Any]]:
+    """Fetch the operational audit log for a specific incident by UUID or display_id."""
+    supabase = require_supabase()
+    try:
+        row = _find_incident_row(supabase, incident_id)
+        if not row:
+            raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
+        real_id = row["id"]
+        log_res = (
+            supabase.table("incident_logs")
+            .select("*")
+            .eq("incident_id", real_id)
+            .order("logged_at", desc=True)
+            .execute()
+        )
+        result: List[Dict[str, Any]] = []
+        for log_row in (log_res.data or []):
+            result.append(_normalize_incident_log(log_row))
+        return result
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Supabase incident logs error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# Duplicate-report detection window and radius for citizen submissions.
+_DUP_WINDOW_HOURS = 6
+_DUP_RADIUS_KM = 0.5
+
+
+def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    """Great-circle distance in kilometres between two lat/lng points."""
+    from math import radians, sin, cos, asin, sqrt
+
+    r = 6371.0
+    d_lat = radians(lat2 - lat1)
+    d_lng = radians(lng2 - lng1)
+    a = sin(d_lat / 2) ** 2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(d_lng / 2) ** 2
+    return 2 * r * asin(sqrt(a))
+
+
+def _find_duplicate_incident(
+    supabase: Any,
+    data: Dict[str, Any],
+    reporter_user_id: Optional[str],
+    reporter_contact: Optional[str],
+) -> Optional[Dict[str, Any]]:
+    """Return an existing open incident that duplicates this citizen submission.
+
+    A duplicate is an incident from the SAME reporter (matched by user id or
+    contact), of the SAME disaster type, still open (not Resolved/Rejected/
+    Archived), located within :data:`_DUP_RADIUS_KM` and reported within the
+    last :data:`_DUP_WINDOW_HOURS`.
+    """
+    if not reporter_user_id and not reporter_contact:
+        return None
+
+    lat = data.get("lat")
+    lng = data.get("lng")
+    inc_type = data.get("type")
+
+    try:
+        query = (
+            supabase.table("incidents")
+            .select("id, display_id, disaster_types(name), lat, lng, occurred_at, created_at, status, reported_by_user_id, reporter_contact")
+            .neq("status", "Resolved")
+            .neq("status", "Rejected")
+            .neq("status", "Archived")
+        )
+        # Prefer a precise reporter match server-side; fall back to contact.
+        if reporter_user_id:
+            query = query.eq("reported_by_user_id", reporter_user_id)
+        elif reporter_contact:
+            query = query.eq("reporter_contact", reporter_contact)
+        res = query.execute()
+    except Exception as e:
+        logger.warning(f"Duplicate-incident lookup skipped: {e}")
+        return None
+
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=_DUP_WINDOW_HOURS)
+    for row in (res.data or []):
+        if not isinstance(row, dict):
+            continue
+        if inc_type and row.get("type") and row.get("type") != inc_type:
+            continue
+        # Time window check (tolerate missing/naive timestamps).
+        ts_raw = row.get("occurred_at") or row.get("created_at")
+        if ts_raw:
+            try:
+                ts = datetime.fromisoformat(str(ts_raw).replace("Z", "+00:00"))
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=timezone.utc)
+                if ts < cutoff:
+                    continue
+            except Exception:
+                pass
+        # Proximity check.
+        try:
+            if lat is not None and lng is not None and row.get("lat") is not None and row.get("lng") is not None:
+                dist = _haversine_km(float(lat), float(lng), float(row["lat"]), float(row["lng"]))
+                if dist > _DUP_RADIUS_KM:
+                    continue
+        except Exception:
+            pass
+        return row
+    return None
+
+
 def create_incident(
     payload: IncidentCreate,
     current_user: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Create a new disaster incident report, linking reporter user ID and source type."""
+    """Create a new disaster incident report, linking reporter user ID and source type.
+
+    Rejects a submission (HTTP 409) when it duplicates an existing open report
+    from the same citizen, so a hazard is not reported twice.
+    """
     supabase = require_supabase()
-    data = prepare_for_insert(payload.model_dump(), id_prefix="INC")
-    coords = data.pop("coordinates", None)
-    if coords:
-        data["lat"], data["lng"] = coords[0], coords[1]
-    data.pop("trigger_alert", None)
-    data.pop("impact_timeline", None)
-    data["status"] = data.get("status") or "Unverified"
-    data["occurred_at"] = data.get("occurred_at") or data.pop("timestamp", None) or datetime.now(timezone.utc).isoformat()
-    data.pop("timestamp", None)  # ensure old key is removed before insert
-
-    # Generate sequential display_id (e.g. INC-2026-001) if not provided
-    if not data.get("display_id"):
-        try:
-            curr_year = datetime.now(timezone.utc).year
-            prefix = f"INC-{curr_year}-"
-            existing_res = supabase.table("incidents").select("display_id").ilike("display_id", f"{prefix}%").execute()
-            max_num = 0
-            for row in (existing_res.data or []):
-                d_id = row.get("display_id") or ""
-                if d_id.startswith(prefix):
-                    num_part = d_id[len(prefix):]
-                    if num_part.isdigit():
-                        max_num = max(max_num, int(num_part))
-            data["display_id"] = f"{prefix}{max_num + 1:03d}"
-        except Exception:
-            curr_year = datetime.now(timezone.utc).year
-            import uuid
-            data["display_id"] = f"INC-{curr_year}-{uuid.uuid4().hex[:4].upper()}"
-
-    # Determine user identity
-    user_id = (current_user or {}).get("id") or data.get("reported_by_user_id")
-    user_name = (current_user or {}).get("name") or data.get("reporter_name") or data.get("source", "System")
-    user_role = (current_user or {}).get("role")
-    user_agency = (current_user or {}).get("agency")
-
-    if user_id and not data.get("reported_by_user_id"):
-        data["reported_by_user_id"] = user_id
-    if user_name and not data.get("reporter_name"):
-        data["reporter_name"] = user_name
-    if not data.get("source_type"):
-        data["source_type"] = "Citizen Reported" if (user_role == "Citizen Reporter") else (
-            "Metrological / Sensor" if "Sensor" in str(data.get("source", "")) else "Agency Patrol"
-        )
-    
     try:
+        # Extract fields that need special handling BEFORE prepare_for_insert strips them
+        raw = payload.model_dump()
+        raw_coords = raw.pop("coordinates", None)
+        raw_type = raw.pop("type", None)
+
+        data = prepare_for_insert(raw, id_prefix="INC")
+
+        # Apply coordinates
+        if raw_coords:
+            data["lat"], data["lng"] = raw_coords[0], raw_coords[1]
+
+        data["status"] = data.get("status") or "Unverified"
+        data["occurred_at"] = data.get("occurred_at") or datetime.now(timezone.utc).isoformat()
+
+        # Resolve type name → disaster_type_id UUID (new schema requirement)
+        type_name = raw_type
+        if not data.get("disaster_type_id"):
+            dt_id = _resolve_disaster_type_id(supabase, type_name)
+            if not dt_id:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Unknown disaster type '{type_name}'. Must match a name in the disaster_types table."
+                )
+            data["disaster_type_id"] = dt_id
+
+        # ── Duplicate disaster report rejection ──────────────────────────────
+        # Only guard citizen-originated reports; agency/sensor feeds may legitimately
+        # file overlapping records.
+        _source = str(data.get("source", "")).lower()
+        _is_citizen = (
+            (current_user or {}).get("role") == "Citizen Reporter"
+            or "citizen" in _source
+            or "sos" in _source
+            or "999" in _source
+        )
+        if _is_citizen:
+            dup_user_id = (current_user or {}).get("id") or data.get("reported_by_user_id")
+            dup_contact = data.get("reporter_contact")
+            existing = _find_duplicate_incident(supabase, data, dup_user_id, dup_contact)
+            if existing:
+                existing_ref = existing.get("display_id") or existing.get("id")
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail={
+                        "code": "DUPLICATE_INCIDENT",
+                        "message": "This disaster has already been reported.",
+                        "existing_incident_id": existing.get("id"),
+                        "existing_display_id": existing.get("display_id"),
+                        "reference": existing_ref,
+                    },
+                )
+
+        # Generate sequential display_id (e.g. INC-2026-001) if not provided
+        if not data.get("display_id"):
+            try:
+                curr_year = datetime.now(timezone.utc).year
+                prefix = f"INC-{curr_year}-"
+                existing_res = supabase.table("incidents").select("display_id").ilike("display_id", f"{prefix}%").execute()
+                max_num = 0
+                for row in (existing_res.data or []):
+                    d_id = row.get("display_id") or ""
+                    if d_id.startswith(prefix):
+                        num_part = d_id[len(prefix):]
+                        if num_part.isdigit():
+                            max_num = max(max_num, int(num_part))
+                data["display_id"] = f"{prefix}{max_num + 1:03d}"
+            except Exception:
+                curr_year = datetime.now(timezone.utc).year
+                import uuid
+                data["display_id"] = f"INC-{curr_year}-{uuid.uuid4().hex[:4].upper()}"
+
+        # Determine user identity
+        user_id = (current_user or {}).get("id") or data.get("reported_by_user_id")
+        user_name = (current_user or {}).get("name") or data.get("reporter_name") or data.get("source", "System")
+        user_role = (current_user or {}).get("role")
+        user_agency = (current_user or {}).get("agency")
+
+        if user_id and not data.get("reported_by_user_id"):
+            data["reported_by_user_id"] = user_id
+        if user_name and not data.get("reporter_name"):
+            data["reporter_name"] = user_name
         res = _insert_with_schema_fallback(supabase, "incidents", data)
         if not res.data:
             raise HTTPException(status_code=500, detail="Failed to create incident in database")
         clear_cache()
-        merged_created = {**data, **res.data[0]}
+        # Re-fetch with disaster_types join so enrich_incident has the type name
+        created_id = res.data[0]["id"]
+        try:
+            refetch = supabase.table("incidents").select("*, disaster_types(name)").eq("id", created_id).single().execute()
+            merged_created = refetch.data if refetch.data else {**data, **res.data[0], "type": type_name}
+        except Exception:
+            # Fallback: stitch type_name back in manually so the response validates
+            merged_created = {**data, **res.data[0], "type": type_name}
         created = enrich_incident(cast(Dict[str, Any], merged_created))
         _write_incident_log(
             supabase,
             incident_id=res.data[0]["id"],
             actor=user_name,
             action="Incident Created",
-            detail=f"New {data.get('type', 'incident')} incident reported at {data.get('location', '')} (Source: {data.get('source_type', 'System')})",
+            detail=f"New {type_name or 'incident'} incident reported at {data.get('location', '')} (Source: {data.get('source', 'System')})",
             actor_user_id=user_id,
             actor_role=user_role,
             actor_agency=user_agency,
         )
-        return created
+        return get_incident_by_id(created_id)
     except HTTPException:
         raise
     except Exception as e:
@@ -420,23 +628,30 @@ def resolve_incident(
         # 1. Update incident status to Resolved and record resolution end date
         update_data: Dict[str, Any] = {
             "status": "Resolved",
-            "verified_by": resolver,
             "resolved_at": now_iso,
         }
         if resolver_id:
             update_data["resolved_by_user_id"] = resolver_id
+        if outcome_notes:
+            update_data["outcome_notes"] = notes
 
         res = _update_with_schema_fallback(supabase, "incidents", update_data, real_id)
 
         if not res.data:
             raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
 
-        # 2. Release assigned teams to Available
+        # 2. Release assigned teams to Available (new schema uses mission_assignments, no direct FK)
         try:
-            supabase.table("rescue_teams").update({
-                "status": "Available",
-                "assigned_incident_id": None,
-            }).eq("assigned_incident_id", real_id).execute()
+            # Find teams assigned to this incident via mission_assignments → missions
+            mission_res = supabase.table("missions").select("id").eq("incident_id", real_id).execute()
+            mission_ids = [m["id"] for m in (mission_res.data or [])]
+            if mission_ids:
+                asgn_res = supabase.table("mission_assignments").select("team_id").in_("mission_id", mission_ids).execute()
+                team_ids = list({a["team_id"] for a in (asgn_res.data or []) if a.get("team_id")})
+                if team_ids:
+                    supabase.table("rescue_teams").update({
+                        "status": "Available",
+                    }).in_("id", team_ids).execute()
         except Exception as team_err:
             logger.debug(f"Rescue teams release skipped: {team_err}")
 
@@ -453,7 +668,7 @@ def resolve_incident(
             supabase,
             incident_id=real_id,
             actor=resolver,
-            action="Incident Resolved & Operation Closed",
+            action="Incident Resolved",
             detail=f"Outcome: {notes}",
             actor_user_id=resolver_id,
             actor_role=resolver_role,
@@ -461,9 +676,7 @@ def resolve_incident(
         )
 
         clear_cache()
-        merged_res = {**row, **update_data, **res.data[0]}
-        updated = enrich_incident(cast(Dict[str, Any], merged_res))
-        return updated
+        return get_incident_by_id(real_id)
     except HTTPException:
         raise
     except Exception as e:
@@ -488,21 +701,40 @@ def update_incident(
     actor_role = (current_user or {}).get("role")
     actor_agency = (current_user or {}).get("agency")
 
+    # Extract fields that need special handling BEFORE prepare_for_update strips them
+    raw = payload.model_dump()
+    # coordinates must be split to lat/lng; extract before strip_virtual_fields removes it
+    raw_coords = raw.pop("coordinates", None)
+    # type must be resolved to disaster_type_id; extract before strip_virtual_fields removes it
+    raw_type = raw.pop("type", None)
+
     # Sanitize payload: strip display_id, convert camelCase to snake_case, strip virtual fields
-    data = prepare_for_update(payload.model_dump())
-    coords = data.pop("coordinates", None)
-    if coords:
-        data["lat"], data["lng"] = coords[0], coords[1]
-    data.pop("trigger_alert", None)
-    data.pop("impact_timeline", None)
-    data.pop("action_log", None)
+    data = prepare_for_update(raw)
+
+    # Apply coordinates if provided
+    if raw_coords:
+        data["lat"], data["lng"] = raw_coords[0], raw_coords[1]
+
+    # Resolve type name → disaster_type_id UUID if caller sent a type change
+    if raw_type and not data.get("disaster_type_id"):
+        dt_id = _resolve_disaster_type_id(supabase, raw_type)
+        if dt_id:
+            data["disaster_type_id"] = dt_id
+        else:
+            logger.warning(f"update_incident: unknown disaster type '{raw_type}' — skipping type update.")
 
     # Automatically record verified_at and verified_by_user_id when verifying
     if data.get("status") == "Verified":
         if not data.get("verified_at"):
             data["verified_at"] = datetime.now(timezone.utc).isoformat()
-        if not data.get("verified_by"):
-            data["verified_by"] = actor_name
+        if not data.get("verified_by_user_id") and actor_id:
+            data["verified_by_user_id"] = actor_id
+
+    if data.get("status") == "Rejected":
+        rejection_reason = str(data.get("rejection_reason") or "").strip()
+        if not rejection_reason:
+            raise HTTPException(status_code=422, detail="rejection_reason is required when rejecting an incident")
+        data["rejection_reason"] = rejection_reason
         if not data.get("verified_by_user_id") and actor_id:
             data["verified_by_user_id"] = actor_id
 
@@ -522,24 +754,31 @@ def update_incident(
         if not res.data:
             raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
         clear_cache()
-        merged_up = {**row, **data, **res.data[0]}
-        updated = enrich_incident(cast(Dict[str, Any], merged_up))
         # Build a human-readable log detail
         changes = ", ".join(
             f"{k} → {v}" for k, v in data.items()
-            if k not in ("verified_by", "verified_by_user_id", "resolved_by_user_id")
+            if k not in ("verified_by_user_id", "resolved_by_user_id", "updated_at")
         )
+        # Use the most specific action for known status transitions
+        if data.get("status") == "Verified":
+            log_action = "Incident Verified"
+        elif data.get("status") == "Rejected":
+            log_action = "Incident Rejected"
+        elif data.get("severity"):
+            log_action = "Severity Changed"
+        else:
+            log_action = "Incident Updated"
         _write_incident_log(
             supabase,
             incident_id=real_id,
-            actor=data.get("verified_by") or actor_name,
-            action="Incident Updated",
+            actor=actor_name,
+            action=log_action,
             detail=changes or "Record updated",
             actor_user_id=actor_id,
             actor_role=actor_role,
             actor_agency=actor_agency,
         )
-        return updated
+        return get_incident_by_id(real_id)
     except HTTPException:
         raise
     except Exception as e:

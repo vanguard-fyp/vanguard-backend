@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS users (
     id              VARCHAR(50)     PRIMARY KEY DEFAULT gen_random_uuid()::text,
     name            TEXT            NOT NULL,
     email           VARCHAR(255)    NOT NULL UNIQUE,
-    agency          TEXT            NOT NULL,
+    phone_number    VARCHAR(30),
+    agency          TEXT,
     role            VARCHAR(50)     NOT NULL CHECK (role IN (
                         'NADMA Lead Officer',
                         'Disaster Management Officer',
@@ -29,7 +30,7 @@ CREATE TABLE IF NOT EXISTS users (
     last_active     TEXT            NOT NULL DEFAULT 'Just now',
     password_hash   TEXT,
     created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
-    updated_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+    updated_at      TIMESTAMPTZ
 );
 
 -- ============================================================
@@ -78,6 +79,7 @@ CREATE TABLE IF NOT EXISTS incidents (
     resolved_by_user_id     VARCHAR(50)     REFERENCES users(id) ON DELETE SET NULL,
     rejection_reason        TEXT,
     ai_priority_score       NUMERIC(5, 2)   NOT NULL DEFAULT 50.0 CHECK (ai_priority_score BETWEEN 0 AND 100),
+    media_urls              TEXT[]          NOT NULL DEFAULT '{}',   -- Citizen-uploaded photo/video evidence URLs
     created_at              TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
     updated_at              TIMESTAMPTZ     NOT NULL DEFAULT NOW()
 );
@@ -245,6 +247,137 @@ CREATE TABLE IF NOT EXISTS announcements (
 );
 
 -- ============================================================
+-- Table (mobile): assistance_requests
+-- Citizen-submitted emergency Rescue / Medical assistance requests.
+-- Public display ID format: SOS-YYYY-NNN (e.g. SOS-2026-001)
+-- ============================================================
+CREATE TABLE IF NOT EXISTS assistance_requests (
+    id                  VARCHAR(60)     PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    display_id          VARCHAR(30)     UNIQUE,          -- Public-facing clean ID (SOS-2026-001)
+    request_type        VARCHAR(30)     NOT NULL DEFAULT 'Rescue' CHECK (request_type IN (
+                            'Rescue', 'Medical Assistance', 'Other'
+                        )),
+    disaster_type       VARCHAR(30),                     -- Optional related hazard (Flood, Landslide, ...)
+    description         TEXT            NOT NULL,
+    location            TEXT            NOT NULL,
+    lat                 NUMERIC(10, 6)  NOT NULL,
+    lng                 NUMERIC(10, 6)  NOT NULL,
+    people_affected     INT             NOT NULL DEFAULT 1 CHECK (people_affected >= 0),
+    media_urls          TEXT[]          NOT NULL DEFAULT '{}',
+    reporter_user_id    VARCHAR(50)     REFERENCES users(id) ON DELETE SET NULL,
+    reporter_contact    TEXT,
+    linked_incident_id  VARCHAR(60)     REFERENCES incidents(id) ON DELETE SET NULL,
+    status              VARCHAR(20)     NOT NULL DEFAULT 'Pending' CHECK (status IN (
+                            'Pending', 'Acknowledged', 'Dispatched', 'Resolved', 'Cancelled'
+                        )),
+    priority            VARCHAR(15)     NOT NULL DEFAULT 'High' CHECK (priority IN ('Critical', 'High', 'Medium', 'Low')),
+    created_at          TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================
+-- Table (mobile): evacuation_routes
+-- AI-recommended evacuation routes surfaced on the disaster map.
+-- The geometry (`points`) is stored as JSONB: [{"lat":..,"lng":..}, ...]
+-- ============================================================
+CREATE TABLE IF NOT EXISTS evacuation_routes (
+    id                  VARCHAR(60)     PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    name                TEXT            NOT NULL,
+    destination_name    TEXT,
+    destination_poi_id  VARCHAR(60)     REFERENCES map_pois(id) ON DELETE SET NULL,
+    origin_lat          NUMERIC(10, 6),
+    origin_lng          NUMERIC(10, 6),
+    distance_km         NUMERIC(6, 2),
+    eta_minutes         INT,
+    safety_level        VARCHAR(15)     NOT NULL DEFAULT 'Safe' CHECK (safety_level IN ('Safe', 'Caution', 'Avoid')),
+    recommendation      TEXT,                            -- Short AI rationale for the route
+    points              JSONB           NOT NULL DEFAULT '[]'::jsonb,
+    is_active           BOOLEAN         NOT NULL DEFAULT TRUE,
+    generated_at        TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    created_at          TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    updated_at          TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================
+-- Table (mobile): device_tokens
+-- FCM push tokens registered per citizen device.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS device_tokens (
+    id              VARCHAR(60)     PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    user_id         VARCHAR(50)     REFERENCES users(id) ON DELETE SET NULL,
+    token           TEXT            NOT NULL UNIQUE,
+    platform        VARCHAR(15)     NOT NULL DEFAULT 'android' CHECK (platform IN ('android', 'ios', 'web')),
+    is_active       BOOLEAN         NOT NULL DEFAULT TRUE,
+    created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    updated_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================
+-- Tables (mobile, Supabase-managed): disaster-alert fan-out
+-- Backed by Supabase Edge Functions (send-disaster-alert,
+-- send-targeted-notification) + Realtime. Declared here so the schema is a
+-- complete record of the database the mobile app relies on.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS disaster_alerts (
+    id              VARCHAR(60)     PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    title           TEXT            NOT NULL,
+    message         TEXT            NOT NULL,
+    severity        VARCHAR(15)     NOT NULL DEFAULT 'High' CHECK (severity IN ('Critical', 'High', 'Medium', 'Low')),
+    disaster_type   VARCHAR(30),
+    target_state    TEXT,
+    target_district TEXT,
+    lat             NUMERIC(10, 6),
+    lng             NUMERIC(10, 6),
+    radius_km       NUMERIC(6, 2),
+    issued_by       TEXT,
+    is_active       BOOLEAN         NOT NULL DEFAULT TRUE,
+    created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS notification_logs (
+    id              VARCHAR(60)     PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    alert_id        VARCHAR(60)     REFERENCES disaster_alerts(id) ON DELETE CASCADE,
+    user_id         VARCHAR(50),
+    channel         VARCHAR(20)     NOT NULL DEFAULT 'push',
+    status          VARCHAR(20)     NOT NULL DEFAULT 'sent',
+    created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================
+-- Tables (mobile, Supabase-managed): voice matching
+-- Backed by Supabase Realtime + edge functions (match-users,
+-- gen-agora-tokens). Column shapes match the mobile MatchingService.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS user_availability (
+    user_id         VARCHAR(50)     PRIMARY KEY,
+    role            VARCHAR(20),                              -- 'requester' | 'helper'
+    is_available    BOOLEAN         NOT NULL DEFAULT FALSE,
+    last_active     TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS matching_queue (
+    id              VARCHAR(60)     PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    user_id         VARCHAR(50)     NOT NULL,
+    role            VARCHAR(20),
+    status          VARCHAR(20)     NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'matched', 'cancelled')),
+    created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS voice_rooms (
+    id              VARCHAR(60)     PRIMARY KEY DEFAULT gen_random_uuid()::text,
+    room_id         TEXT            NOT NULL,                 -- Agora channel name
+    requester_id    VARCHAR(50)     NOT NULL,
+    helper_id       VARCHAR(50)     NOT NULL,
+    requester_uid   INT,                                      -- Agora numeric uid
+    helper_uid      INT,
+    status          VARCHAR(20)     NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed', 'cancelled')),
+    is_ai           BOOLEAN         NOT NULL DEFAULT FALSE,
+    agora_token     TEXT,
+    created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+    ended_at        TIMESTAMPTZ
+);
+
+-- ============================================================
 -- Table 9: incident_logs
 -- ============================================================
 CREATE TABLE IF NOT EXISTS incident_logs (
@@ -336,6 +469,21 @@ CREATE INDEX IF NOT EXISTS idx_incident_logs_logged_at  ON incident_logs(logged_
 
 CREATE INDEX IF NOT EXISTS idx_ai_rec_entity            ON ai_recommendations(entity_type, entity_id);
 CREATE INDEX IF NOT EXISTS idx_ai_rec_active            ON ai_recommendations(is_active);
+
+CREATE INDEX IF NOT EXISTS idx_assistance_status        ON assistance_requests(status);
+CREATE INDEX IF NOT EXISTS idx_assistance_type          ON assistance_requests(request_type);
+CREATE INDEX IF NOT EXISTS idx_assistance_reporter      ON assistance_requests(reporter_user_id);
+CREATE INDEX IF NOT EXISTS idx_assistance_contact       ON assistance_requests(reporter_contact);
+
+CREATE INDEX IF NOT EXISTS idx_evac_routes_active       ON evacuation_routes(is_active);
+CREATE INDEX IF NOT EXISTS idx_evac_routes_safety       ON evacuation_routes(safety_level);
+
+CREATE INDEX IF NOT EXISTS idx_device_tokens_user       ON device_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_device_tokens_active     ON device_tokens(is_active);
+CREATE INDEX IF NOT EXISTS idx_disaster_alerts_active   ON disaster_alerts(is_active);
+CREATE INDEX IF NOT EXISTS idx_notification_logs_alert  ON notification_logs(alert_id);
+CREATE INDEX IF NOT EXISTS idx_matching_queue_status    ON matching_queue(status);
+CREATE INDEX IF NOT EXISTS idx_voice_rooms_status       ON voice_rooms(status);
 
 -- ============================================================
 -- Permissions & Role Grants
@@ -474,6 +622,48 @@ CREATE POLICY "auth_all_notifications" ON notifications FOR ALL TO authenticated
 DROP POLICY IF EXISTS "anon_all_notifications" ON notifications;
 CREATE POLICY "anon_all_notifications" ON notifications FOR ALL TO anon USING (true) WITH CHECK (true);
 
+-- Assistance Requests Policies
+ALTER TABLE assistance_requests ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "service_role_all_assistance" ON assistance_requests;
+CREATE POLICY "service_role_all_assistance" ON assistance_requests FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "auth_all_assistance" ON assistance_requests;
+CREATE POLICY "auth_all_assistance" ON assistance_requests FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "anon_all_assistance" ON assistance_requests;
+CREATE POLICY "anon_all_assistance" ON assistance_requests FOR ALL TO anon USING (true) WITH CHECK (true);
+
+-- Evacuation Routes Policies
+ALTER TABLE evacuation_routes ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "service_role_all_evac_routes" ON evacuation_routes;
+CREATE POLICY "service_role_all_evac_routes" ON evacuation_routes FOR ALL TO service_role USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "auth_all_evac_routes" ON evacuation_routes;
+CREATE POLICY "auth_all_evac_routes" ON evacuation_routes FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "anon_all_evac_routes" ON evacuation_routes;
+CREATE POLICY "anon_all_evac_routes" ON evacuation_routes FOR ALL TO anon USING (true) WITH CHECK (true);
+
+-- Mobile Supabase-managed tables: enable RLS with all-access policies
+-- (mirrors the existing project convention; edge functions use service_role).
+DO $$
+DECLARE t TEXT;
+BEGIN
+    FOREACH t IN ARRAY ARRAY[
+        'device_tokens', 'disaster_alerts',
+        'notification_logs', 'user_availability', 'matching_queue', 'voice_rooms'
+    ]
+    LOOP
+        EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY;', t);
+        EXECUTE format('DROP POLICY IF EXISTS "service_role_all_%1$s" ON %1$I;', t);
+        EXECUTE format('CREATE POLICY "service_role_all_%1$s" ON %1$I FOR ALL TO service_role USING (true) WITH CHECK (true);', t);
+        EXECUTE format('DROP POLICY IF EXISTS "auth_all_%1$s" ON %1$I;', t);
+        EXECUTE format('CREATE POLICY "auth_all_%1$s" ON %1$I FOR ALL TO authenticated USING (true) WITH CHECK (true);', t);
+        EXECUTE format('DROP POLICY IF EXISTS "anon_all_%1$s" ON %1$I;', t);
+        EXECUTE format('CREATE POLICY "anon_all_%1$s" ON %1$I FOR ALL TO anon USING (true) WITH CHECK (true);', t);
+    END LOOP;
+END $$;
+
 -- ============================================================
 -- Supabase Storage: Avatars & Profile Photos Bucket
 -- ============================================================
@@ -489,5 +679,18 @@ CREATE POLICY "Public Insert Avatars" ON storage.objects FOR INSERT WITH CHECK (
 
 DROP POLICY IF EXISTS "Public Update Avatars" ON storage.objects;
 CREATE POLICY "Public Update Avatars" ON storage.objects FOR UPDATE USING (bucket_id = 'avatars');
+
+-- ============================================================
+-- Supabase Storage: Citizen Report Media Bucket (mobile uploads)
+-- ============================================================
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('citizen_reports', 'citizen_reports', true)
+ON CONFLICT (id) DO NOTHING;
+
+DROP POLICY IF EXISTS "Public Access citizen_reports" ON storage.objects;
+CREATE POLICY "Public Access citizen_reports" ON storage.objects FOR SELECT USING (bucket_id = 'citizen_reports');
+
+DROP POLICY IF EXISTS "Public Insert citizen_reports" ON storage.objects;
+CREATE POLICY "Public Insert citizen_reports" ON storage.objects FOR INSERT WITH CHECK (bucket_id = 'citizen_reports');
 
 

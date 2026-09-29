@@ -46,6 +46,22 @@ def delete_rescue_team(team_id: str) -> None:
 
 # ─── Missions ─────────────────────────────────────────────────────────────────
 
+@router.put("/{mission_id}/assignments", status_code=status.HTTP_200_OK)
+def reset_mission_assignments(mission_id: str, body: dict) -> dict:
+    """
+    Clear all existing team assignments for a mission and replace them with the
+    provided team_ids list. Use this to fix missions that have wrong assignments
+    or to re-assign teams without re-creating the mission.
+
+    Body: { "team_ids": ["<uuid>", ...] }
+    """
+    from fastapi import HTTPException as _HTTPException
+    team_ids: list = body.get("team_ids", [])
+    if not isinstance(team_ids, list):
+        raise _HTTPException(status_code=422, detail="team_ids must be a list of team UUID strings")
+    return mission_service.reset_mission_assignments(mission_id, team_ids)
+
+
 @router.get("", response_model=List[MissionResponse])
 def list_missions() -> List[MissionResponse]:
     """Retrieve active and completed tactical disaster rescue missions."""

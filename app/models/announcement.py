@@ -1,21 +1,26 @@
 from typing import List, Literal, Optional
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from app.models.common import SeverityLevel
 
 
+AnnouncementTargetType = Literal["State", "District", "Radius"]
+AnnouncementCategory = Literal["Emergency Alert", "Evacuation Order", "Safety Announcement"]
+
+
 class AnnouncementBase(BaseModel):
     title: str
-    category: Literal["Emergency Alert", "Evacuation Order", "Safety Announcement"]
-    targetState: str = Field(validation_alias=AliasChoices("target_state", "targetState"))
-    targetDistricts: List[str] = Field(validation_alias=AliasChoices("target_districts", "targetDistricts"))
+    category: AnnouncementCategory
+    target_type: AnnouncementTargetType = "District"
+    target_state: Optional[str] = None
+    target_districts: List[str] = []
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    radius_km: Optional[float] = None
     severity: SeverityLevel
     content: str
-    channels: List[str]
-    issuedBy: str = Field(validation_alias=AliasChoices("issued_by", "issuedBy"))
-    displayId: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("display_id", "displayId")
-    )
+    issued_by_user_id: Optional[str] = None
+    display_id: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -26,28 +31,31 @@ class AnnouncementCreate(AnnouncementBase):
 
 class AnnouncementUpdate(BaseModel):
     title: Optional[str] = None
-    category: Optional[Literal["Emergency Alert", "Evacuation Order", "Safety Announcement"]] = None
-    targetState: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("target_state", "targetState")
-    )
-    targetDistricts: Optional[List[str]] = Field(
-        default=None, validation_alias=AliasChoices("target_districts", "targetDistricts")
-    )
+    category: Optional[AnnouncementCategory] = None
+    target_type: Optional[AnnouncementTargetType] = None
+    target_state: Optional[str] = None
+    target_districts: Optional[List[str]] = None
+    lat: Optional[float] = None
+    lng: Optional[float] = None
+    radius_km: Optional[float] = None
     severity: Optional[SeverityLevel] = None
     content: Optional[str] = None
-    channels: Optional[List[str]] = None
+    issued_by_user_id: Optional[str] = None
     active: Optional[bool] = None
-    displayId: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("display_id", "displayId")
-    )
+    expires_at: Optional[str] = None
+    display_id: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)
 
 
 class AnnouncementResponse(AnnouncementBase):
     id: str
-    timestamp: str
-    active: bool
+    display_id: str
+    active: bool = True
+    issued_at: str = ""
+    expires_at: Optional[str] = None
     created_at: Optional[str] = None
+    # Enriched at query time — resolved from issued_by_user_id → users.name
+    issued_by: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)

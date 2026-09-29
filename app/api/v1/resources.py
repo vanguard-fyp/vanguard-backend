@@ -69,7 +69,7 @@ def approve_resource_request(
 ) -> ResourceRequestResponse:
     """Approve an emergency resource requisition."""
     approver = (payload.approver if payload and payload.approver else None) or x_approver_name
-    approver_id = payload.approverUserId if payload else None
+    approver_id = payload.approver_user_id if payload else None
     approved = resource_service.approve_resource_request(
         request_id, approver_name=approver, approver_user_id=approver_id
     )
@@ -84,8 +84,8 @@ def reject_resource_request(
 ) -> ResourceRequestResponse:
     """Reject an emergency resource requisition."""
     approver = (payload.approver if payload and payload.approver else None) or x_approver_name
-    approver_id = payload.approverUserId if payload else None
-    reason = payload.rejectionReason if payload else None
+    approver_id = payload.approver_user_id if payload else None
+    reason = payload.rejection_reason if payload else None
     rejected = resource_service.reject_resource_request(
         request_id, approver_name=approver, approver_user_id=approver_id, rejection_reason=reason
     )

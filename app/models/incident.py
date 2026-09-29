@@ -1,5 +1,5 @@
 from typing import Any, List, Literal, Optional, Tuple, Union
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.common import DisasterLevel, DisasterType, IncidentStatus, SeverityLevel
 
@@ -15,7 +15,7 @@ class MetrologyReading(BaseModel):
     station: Optional[str] = None
     status: Optional[str] = None
     timestamp: Optional[str] = None
-    recordedAt: Optional[str] = None
+    recorded_at: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True, extra="allow")
 
@@ -24,12 +24,12 @@ class TriggerAlert(BaseModel):
     id: str
     source: str
     readings: List[MetrologyReading] = Field(default_factory=list)
-    predictedProbability: Optional[float] = None
-    predictedOnset: Optional[str] = None
-    triggeredAt: Optional[str] = None
-    confidenceScore: Optional[float] = None
-    suggestedDisasterLevel: Optional[str] = None
-    predictionWindow: Optional[str] = None
+    predicted_probability: Optional[float] = None
+    predicted_onset: Optional[str] = None
+    triggered_at: Optional[str] = None
+    confidence_score: Optional[float] = None
+    suggested_disaster_level: Optional[str] = None
+    prediction_window: Optional[str] = None
     status: Optional[str] = None
     district: Optional[str] = None
     severity: Optional[SeverityLevel] = None
@@ -39,11 +39,12 @@ class TriggerAlert(BaseModel):
 
 class ImpactSnapshot(BaseModel):
     timestamp: str
-    affectedPopulation: int = Field(validation_alias=AliasChoices("affected_population", "affectedPopulation"))
-    severity: SeverityLevel
-    impactRadiusKm: float = Field(validation_alias=AliasChoices("impact_radius_km", "impactRadiusKm"))
+    affected_population: int
+    casualties_count: int = 0
+    severity: Optional[SeverityLevel] = None
+    impact_radius_km: Optional[float] = None
     note: Optional[str] = None
-    isPredicted: bool = Field(default=False, validation_alias=AliasChoices("is_predicted", "isPredicted"))
+    is_predicted: bool = False
     stage: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True, extra="allow")
@@ -56,72 +57,39 @@ class IncidentBase(BaseModel):
     title: str
     type: DisasterType
     location: str
-    state: str
-    district: str
-    postcode: str = Field(validation_alias=AliasChoices("postcode", "postCode"))
+    state: str = "Selangor"
+    district: str = "Unknown"
+    postcode: Optional[str] = None
     coordinates: Tuple[float, float]
-    severity: SeverityLevel
-    disasterLevel: DisasterLevel = Field(validation_alias=AliasChoices("disaster_level", "disasterLevel"))
-    # Occurrence / start time of the disaster (renamed from `timestamp` for clarity)
-    occurredAt: str = Field(validation_alias=AliasChoices("occurred_at", "occurredAt", "timestamp"))
-    source: str
-    affectedPopulation: int = Field(
-        ge=0, default=0, validation_alias=AliasChoices("affected_population", "affectedPopulation")
-    )
-    casualtiesCount: int = Field(
-        ge=0, default=0, validation_alias=AliasChoices("casualties_count", "casualtiesCount")
-    )
-    infrastructureDamage: Literal["Severe", "Moderate", "Minor", "None"] = Field(
-        default="None", validation_alias=AliasChoices("infrastructure_damage", "infrastructureDamage")
-    )
-    accessibilityScore: int = Field(
-        ge=0, le=100, default=50, validation_alias=AliasChoices("accessibility_score", "accessibilityScore")
-    )
-    weatherCondition: Optional[str] = Field(
-        default="Normal / Clear", validation_alias=AliasChoices("weather_condition", "weatherCondition")
-    )
+    severity: SeverityLevel = "Medium"
+    disaster_level: DisasterLevel = "Level 1: District"
+    occurred_at: str = ""
+    source: str = "Citizen Report"
+    affected_population: int = Field(ge=0, default=0)
+    casualties_count: int = Field(ge=0, default=0)
+    infrastructure_damage: Literal["Severe", "Moderate", "Minor", "None"] = "None"
+    accessibility_score: int = Field(ge=0, le=100, default=50)
+    weather_condition: Optional[str] = "Normal / Clear"
     description: str
-    sourceType: Optional[Literal["Metrological / Sensor", "Citizen Reported", "Agency Patrol", "Emergency 999"]] = Field(
-        default="Agency Patrol", validation_alias=AliasChoices("source_type", "sourceType")
-    )
-    reportedByUserId: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("reported_by_user_id", "reportedByUserId", "user_id", "userId")
-    )
-    reporterName: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("reporter_name", "reporterName")
-    )
-    reporterContact: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("reporter_contact", "reporterContact")
-    )
-    verifiedBy: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("verified_by", "verifiedBy")
-    )
-    verifiedByUserId: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("verified_by_user_id", "verifiedByUserId")
-    )
-    verifiedAt: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("verified_at", "verifiedAt")
-    )
-    resolvedAt: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("resolved_at", "resolvedAt", "end_date", "endDate")
-    )
-    resolvedByUserId: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("resolved_by_user_id", "resolvedByUserId")
-    )
-    endDate: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("end_date", "endDate", "resolved_at", "resolvedAt")
-    )
-    rejectionReason: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("rejection_reason", "rejectionReason")
-    )
-    aiPriorityScore: float = Field(
-        ge=0, le=100, default=50.0, validation_alias=AliasChoices("ai_priority_score", "aiPriorityScore")
-    )
-    displayId: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("display_id", "displayId")
-    )
-    triggerAlert: Optional[TriggerAlert] = None
-    impactTimeline: Optional[List[ImpactSnapshot]] = None
+    reported_by_user_id: Optional[str] = None
+    reporter_name: Optional[str] = None
+    reporter_contact: Optional[str] = None
+    verified_by_user_id: Optional[str] = None
+    verified_at: Optional[str] = None
+    resolved_at: Optional[str] = None
+    resolved_by_user_id: Optional[str] = None
+    rejection_reason: Optional[str] = None
+    ai_priority_score: float = Field(ge=0, le=100, default=50.0)
+    # Generated by the service when the caller does not provide a public ID.
+    display_id: Optional[str] = None
+    media_urls: List[str] = Field(default_factory=list)
+    trigger_alert: Optional[TriggerAlert] = None
+    impact_timeline: Optional[List[ImpactSnapshot]] = None
+    # Enrichment-only fields (not stored in DB)
+    verified_by: Optional[str] = None
+    verified_by_role: Optional[str] = None
+    verified_by_agency: Optional[str] = None
+    outcome_notes: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -145,66 +113,28 @@ class IncidentUpdate(BaseModel):
     location: Optional[str] = None
     state: Optional[str] = None
     district: Optional[str] = None
-    postcode: Optional[str] = Field(default=None, validation_alias=AliasChoices("postcode", "postCode"))
+    postcode: Optional[str] = None
     coordinates: Optional[Tuple[float, float]] = None
     severity: Optional[SeverityLevel] = None
-    disasterLevel: Optional[DisasterLevel] = Field(default=None, validation_alias=AliasChoices("disaster_level", "disasterLevel"))
+    disaster_level: Optional[DisasterLevel] = None
     status: Optional[IncidentStatus] = None
-    sourceType: Optional[Literal["Metrological / Sensor", "Citizen Reported", "Agency Patrol", "Emergency 999"]] = Field(
-        default=None, validation_alias=AliasChoices("source_type", "sourceType")
-    )
-    reportedByUserId: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("reported_by_user_id", "reportedByUserId", "user_id", "userId")
-    )
-    reporterName: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("reporter_name", "reporterName")
-    )
-    affectedPopulation: Optional[int] = Field(
-        default=None, validation_alias=AliasChoices("affected_population", "affectedPopulation")
-    )
-    casualtiesCount: Optional[int] = Field(
-        default=None, validation_alias=AliasChoices("casualties_count", "casualtiesCount")
-    )
-    infrastructureDamage: Optional[Literal["Severe", "Moderate", "Minor", "None"]] = Field(
-        default=None, validation_alias=AliasChoices("infrastructure_damage", "infrastructureDamage")
-    )
-    accessibilityScore: Optional[int] = Field(
-        default=None, validation_alias=AliasChoices("accessibility_score", "accessibilityScore")
-    )
-    weatherCondition: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("weather_condition", "weatherCondition")
-    )
+    reported_by_user_id: Optional[str] = None
+    reporter_name: Optional[str] = None
+    affected_population: Optional[int] = None
+    casualties_count: Optional[int] = None
+    infrastructure_damage: Optional[Literal["Severe", "Moderate", "Minor", "None"]] = None
+    accessibility_score: Optional[int] = None
+    weather_condition: Optional[str] = None
     description: Optional[str] = None
-    reporterContact: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("reporter_contact", "reporterContact")
-    )
-    verifiedBy: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("verified_by", "verifiedBy")
-    )
-    verifiedByUserId: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("verified_by_user_id", "verifiedByUserId")
-    )
-    verifiedAt: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("verified_at", "verifiedAt")
-    )
-    resolvedAt: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("resolved_at", "resolvedAt", "end_date", "endDate")
-    )
-    resolvedByUserId: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("resolved_by_user_id", "resolvedByUserId")
-    )
-    endDate: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("end_date", "endDate", "resolved_at", "resolvedAt")
-    )
-    rejectionReason: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("rejection_reason", "rejectionReason")
-    )
-    aiPriorityScore: Optional[float] = Field(
-        default=None, validation_alias=AliasChoices("ai_priority_score", "aiPriorityScore")
-    )
-    displayId: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("display_id", "displayId")
-    )
+    reporter_contact: Optional[str] = None
+    verified_by_user_id: Optional[str] = None
+    verified_at: Optional[str] = None
+    resolved_at: Optional[str] = None
+    resolved_by_user_id: Optional[str] = None
+    rejection_reason: Optional[str] = None
+    ai_priority_score: Optional[float] = None
+    display_id: Optional[str] = None
+    outcome_notes: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -212,29 +142,24 @@ class IncidentUpdate(BaseModel):
 class IncidentLog(BaseModel):
     """Single operational audit log entry for an incident, linked to users table."""
     id: Union[str, int]
-    incidentId: str = Field(validation_alias=AliasChoices("incident_id", "incidentId"))
-    actorUserId: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("actor_user_id", "actorUserId", "user_id")
-    )
+    incident_id: str
+    actor_user_id: Optional[str] = None
     actor: str
-    actorRole: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("actor_role", "actorRole")
-    )
-    actorAgency: Optional[str] = Field(
-        default=None, validation_alias=AliasChoices("actor_agency", "actorAgency")
-    )
+    actor_role: Optional[str] = None
+    actor_agency: Optional[str] = None
     action: str
     detail: Optional[str] = None
-    loggedAt: str = Field(validation_alias=AliasChoices("logged_at", "loggedAt"))
+    logged_at: str
 
     model_config = ConfigDict(populate_by_name=True)
 
 
 class IncidentResponse(IncidentBase):
     id: str
+    display_id: str
     status: IncidentStatus
     created_at: Optional[str] = None
-    actionLog: List[IncidentLog] = Field(default_factory=list)
+    action_log: List[IncidentLog] = Field(default_factory=list)
 
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 
@@ -286,3 +211,88 @@ class MapPOIUpdate(BaseModel):
 
 class MapPOIResponse(MapPOIBase):
     id: str
+
+
+# -------------------------------------------------------------
+# Evacuation Route Schemas (AI-recommended routes for the map)
+# -------------------------------------------------------------
+class RoutePoint(BaseModel):
+    lat: float
+    lng: float
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class EvacuationRouteResponse(BaseModel):
+    id: str
+    name: str
+    destination_name: Optional[str] = None
+    distance_km: Optional[float] = None
+    eta_minutes: Optional[int] = None
+    safety_level: Optional[Literal["Safe", "Caution", "Avoid"]] = "Safe"
+    recommendation: Optional[str] = None
+    generated_at: Optional[str] = None
+    points: List[RoutePoint] = Field(default_factory=list)
+
+    model_config = ConfigDict(populate_by_name=True, from_attributes=True)
+
+
+# -------------------------------------------------------------
+# Assistance Request Schemas (citizen emergency Rescue / Medical)
+# -------------------------------------------------------------
+AssistanceType = Literal["Rescue", "Medical Assistance", "Other"]
+AssistanceStatus = Literal["Pending", "Acknowledged", "Dispatched", "Resolved", "Cancelled"]
+
+
+class AssistanceRequestCreate(BaseModel):
+    request_type: AssistanceType = "Rescue"
+    disaster_type: Optional[str] = None
+    description: str
+    location: str
+    coordinates: Tuple[float, float]
+    people_affected: int = Field(ge=0, default=1)
+    media_urls: List[str] = Field(default_factory=list)
+    reporter_contact: Optional[str] = None
+    linked_incident_id: Optional[str] = None
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _merge_lat_lng(cls, data: Any) -> Any:
+        """Accept flat lat/lng (as the mobile sends) as a coordinates tuple."""
+        if isinstance(data, dict) and "coordinates" not in data:
+            lat = data.get("lat") if "lat" in data else data.get("latitude")
+            lng = data.get("lng") if "lng" in data else data.get("longitude")
+            if lat is not None and lng is not None:
+                data = dict(data)
+                data["coordinates"] = (lat, lng)
+        return data
+
+
+class AssistanceRequestResponse(BaseModel):
+    id: str
+    display_id: str
+    request_type: AssistanceType = "Rescue"
+    disaster_type: Optional[str] = None
+    description: str
+    location: str
+    coordinates: Tuple[float, float]
+    people_affected: int = 1
+    media_urls: List[str] = Field(default_factory=list)
+    reporter_contact: Optional[str] = None
+    reporter_user_id: Optional[str] = None
+    linked_incident_id: Optional[str] = None
+    status: AssistanceStatus = "Pending"
+    priority: Literal["Critical", "High", "Medium", "Low"] = "High"
+    created_at: Optional[str] = None
+
+    model_config = ConfigDict(populate_by_name=True, from_attributes=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _merge_lat_lng(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "lat" in data and "lng" in data and "coordinates" not in data:
+            data = dict(data)
+            data["coordinates"] = (data.pop("lat"), data.pop("lng"))
+        return data

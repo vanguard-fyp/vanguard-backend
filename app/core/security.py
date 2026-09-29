@@ -163,26 +163,121 @@ def decode_refresh_token(token: str) -> Dict[str, Any]:
 # -------------------------------------------------------------
 # Dependency: Current User
 # -------------------------------------------------------------
+def _resolve_supabase_user(token: str) -> Optional[Dict[str, Any]]:
+    """Resolve a citizen from a Supabase-issued JWT after Supabase verifies it."""
+    try:
+        from app.core.database import get_supabase_client
+
+        supabase = get_supabase_client()
+        if supabase is None:
+            return None
+        auth_response = supabase.auth.get_user(token)
+        auth_user = getattr(auth_response, "user", None)
+        if auth_user is None:
+            auth_user = getattr(getattr(auth_response, "data", None), "user", None)
+    except Exception as e:
+        logger.debug(f"Supabase token validation failed: {e}")
+        return None
+
+    if isinstance(auth_user, dict):
+        user_id = auth_user.get("id")
+        email = auth_user.get("email")
+        meta = auth_user.get("user_metadata") or {}
+    else:
+        user_id = getattr(auth_user, "id", None)
+        email = getattr(auth_user, "email", None)
+        meta = getattr(auth_user, "user_metadata", None) or {}
+    if not user_id:
+        return None
+    email = email or meta.get("email")
+    name = meta.get("name") or meta.get("full_name") or (email.split("@")[0] if email else "Citizen")
+
+    # Enrich from the public users table when reachable.
+    try:
+        res = supabase.table("users").select("*").eq("id", user_id).limit(1).execute()
+        if res.data:
+            row = res.data[0]
+            if not isinstance(row, dict):
+                return {
+                    "id": user_id,
+                    "name": name,
+                    "email": email,
+                    "role": "Citizen Reporter",
+                    "agency": "Public Citizen",
+                    "status": "Active",
+                    "last_active": "Just now",
+                }
+
+            return {
+                "id": row.get("id", user_id),
+                "name": row.get("name") or name,
+                "email": row.get("email") or email,
+                "role": row.get("role") or "Citizen Reporter",
+                "agency": row.get("agency") or "Public Citizen",
+                "status": row.get("status") or "Active",
+                "last_active": row.get("last_active") or "Just now",
+            }
+    except Exception as e:
+        logger.debug(f"Supabase user enrichment skipped: {e}")
+
+    return {
+        "id": user_id,
+        "name": name,
+        "email": email,
+        "role": "Citizen Reporter",
+        "agency": "Public Citizen",
+        "status": "Active",
+        "last_active": "Just now",
+    }
+
+
 def get_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme),
 ) -> Dict[str, Any]:
-    """Dependency to authenticate and retrieve the current user payload from Bearer token."""
+    """Dependency to authenticate and retrieve the current user payload from Bearer token.
+
+    Accepts either a backend-issued JWT (web dashboard / operators) or a
+    Supabase access token (mobile citizens). A header is required outside the
+    local development and test environments.
+    """
     if credentials is None or not credentials.credentials:
-        logger.debug("No Authorization header provided. Utilizing development fallback user context.")
-        return {
-            "id": "usr-8f3e1b2a-0001-4c91-9a72-f1d2e3a4b501",
-            "name": "Dato' Ir. Ahmad Rosli",
-            "email": "rosli@nadma.gov.my",
-            "role": "NADMA Lead Officer",
-            "agency": "NADMA Malaysia",
-            "status": "Active",
-            "last_active": "Just now",
-        }
+        if settings.ENV.lower() in {"development", "dev", "test", "testing"}:
+            logger.debug("No Authorization header provided. Using development fallback user context.")
+            return {
+                "id": "00000001-0000-4000-8000-000000000001",
+                "name": "Dato' Ir. Ahmad Rosli",
+                "email": "rosli@nadma.gov.my",
+                "role": "NADMA Lead Officer",
+                "agency": "NADMA Malaysia",
+                "status": "Active",
+                "last_active": "Just now",
+            }
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication is required",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
     token = credentials.credentials
-    payload = decode_access_token(token)
-    user_data = payload.get("user") or payload
-    return cast(Dict[str, Any], user_data)
+
+    # 1. Try a backend-issued token (operator / web dashboard).
+    try:
+        payload = decode_access_token(token)
+        user_data = payload.get("user") or payload
+        return cast(Dict[str, Any], user_data)
+    except HTTPException:
+        pass
+
+    # 2. Fall back to a Supabase citizen token (mobile app).
+    supa_user = _resolve_supabase_user(token)
+    if supa_user is not None:
+        return supa_user
+
+    raise HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid authentication token",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 # -------------------------------------------------------------

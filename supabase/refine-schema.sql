@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS users (
     ),
     status VARCHAR(10) NOT NULL DEFAULT 'Active' CHECK (status IN ('Active', 'Inactive')),
     -- Inactive = Disabled/Deactivated, admin can change
+    avatar_url TEXT,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -40,7 +41,7 @@ CREATE TABLE IF NOT EXISTS users (
 -- ============================================================
 CREATE TABLE IF NOT EXISTS disaster_types (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    display_id VARCHAR(20) UNIQUE,
+    display_id VARCHAR(20) NOT NULL UNIQUE,
     name VARCHAR(50) NOT NULL CHECK (
         name IN (
             'Flood',
@@ -50,9 +51,7 @@ CREATE TABLE IF NOT EXISTS disaster_types (
             'Severe Storm',
             'Haze',
             'Earthquake',
-            'Industrial Accident',
             'Drought',
-            'Building Collapse',
             'Other'
         )
     ),
@@ -65,13 +64,13 @@ CREATE TABLE IF NOT EXISTS disaster_types (
 -- ============================================================
 CREATE TABLE IF NOT EXISTS incidents (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    display_id VARCHAR(30) UNIQUE,
+    display_id VARCHAR(30) NOT NULL UNIQUE,
     title TEXT NOT NULL,
     disaster_type_id UUID NOT NULL REFERENCES disaster_types(id) ON DELETE RESTRICT,
     location TEXT NOT NULL,
     state VARCHAR(50) NOT NULL,
     district VARCHAR(50) NOT NULL,
-    postcode VARCHAR(10) NOT NULL,
+    postcode VARCHAR(10),
     lat NUMERIC(10, 6) NOT NULL,
     lng NUMERIC(10, 6) NOT NULL,
     severity VARCHAR(15) CHECK (
@@ -129,9 +128,20 @@ CREATE TABLE IF NOT EXISTS incidents (
         ai_priority_score NUMERIC(5, 2) CHECK (
             ai_priority_score BETWEEN 0 AND 100
         ),
+        outcome_notes TEXT,
         media_urls TEXT [] NOT NULL DEFAULT '{}',
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+-- =============================================================================
+-- Table: Incident impact history
+-- =============================================================================
+CREATE TABLE IF NOT EXISTS incident_impact_snapshots (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    incident_id UUID NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+    affected_population INT NOT NULL CHECK (affected_population >= 0),
+    casualties_count INT NOT NULL CHECK (casualties_count >= 0),
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 -- ============================================================
 -- Table: map_pois
@@ -205,7 +215,7 @@ CREATE TABLE IF NOT EXISTS warehouses (
 -- ============================================================
 CREATE TABLE IF NOT EXISTS resource_types (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    display_id VARCHAR(20) UNIQUE,
+    display_id VARCHAR(20) NOT NULL UNIQUE,
     name TEXT NOT NULL,
     category VARCHAR(30) NOT NULL CHECK (
         category IN (
@@ -245,14 +255,13 @@ CREATE TABLE IF NOT EXISTS warehouse_inventory (
 );
 -- ============================================================
 -- Table: resource_requests
--- request_id is the public-facing clean ID (e.g. REQ-2026-001)
+-- display_id is the public-facing clean ID (e.g. REQ-2026-001)
 -- ============================================================
 CREATE TABLE IF NOT EXISTS resource_requests (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    request_id VARCHAR(30) NOT NULL UNIQUE,
-    requested_by_user_id UUID REFERENCES users(id) ON DELETE
-    SET NULL,
-        incident_id UUID REFERENCES incidents(id) ON DELETE
+    display_id VARCHAR(30) NOT NULL UNIQUE,
+    requested_by_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    incident_id UUID REFERENCES incidents(id) ON DELETE
     SET NULL,
         agency TEXT NOT NULL,
         district VARCHAR(50) NOT NULL,
@@ -274,9 +283,6 @@ CREATE TABLE IF NOT EXISTS resource_requests (
         justification TEXT NOT NULL,
         approved_by_user_id UUID REFERENCES users(id) ON DELETE
     SET NULL,
-        -- FIX: original had "...ON DELETE SET NULL rejection_reason TEXT," with no comma between
-        -- SET NULL and rejection_reason — that's a hard syntax error, the CREATE TABLE would have
-        -- failed outright at this line.
         rejection_reason TEXT,
         requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -287,7 +293,7 @@ CREATE TABLE IF NOT EXISTS resource_requests (
 -- ============================================================
 CREATE TABLE IF NOT EXISTS rescue_teams (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    display_id VARCHAR(20) UNIQUE,
+    display_id VARCHAR(20) NOT NULL UNIQUE,
     name TEXT NOT NULL,
     agency VARCHAR(10) NOT NULL CHECK (
         agency IN ('SMART', 'BOMBA', 'APM', 'PDRM', 'ATM')
@@ -315,7 +321,7 @@ CREATE TABLE IF NOT EXISTS rescue_teams (
 -- ============================================================
 CREATE TABLE IF NOT EXISTS missions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    display_id VARCHAR(30) UNIQUE,
+    display_id VARCHAR(30) NOT NULL UNIQUE,
     title TEXT NOT NULL,
     incident_id UUID NOT NULL REFERENCES incidents(id) ON DELETE RESTRICT,
     priority VARCHAR(15) NOT NULL CHECK (
@@ -362,6 +368,7 @@ CREATE TABLE IF NOT EXISTS mission_assignments (
 -- ============================================================
 CREATE TABLE IF NOT EXISTS announcements (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    display_id VARCHAR(30) NOT NULL UNIQUE,
     title TEXT NOT NULL,
     category VARCHAR(30) NOT NULL CHECK (
         category IN (
@@ -371,7 +378,7 @@ CREATE TABLE IF NOT EXISTS announcements (
         )
     ),
     disaster_type_id UUID REFERENCES disaster_types(id) ON DELETE RESTRICT,
-    target_type VARCHAR(20) NOT NULL CHECK (target_type IN ('State', 'District', 'Radius')),
+    target_type VARCHAR(20) NOT NULL DEFAULT 'District' CHECK (target_type IN ('State', 'District', 'Radius')),
     target_state TEXT,
     target_districts TEXT [] NOT NULL DEFAULT '{}',
     lat NUMERIC(10, 6),
@@ -381,48 +388,46 @@ CREATE TABLE IF NOT EXISTS announcements (
         severity IN ('Critical', 'High', 'Medium', 'Low')
     ),
     content TEXT NOT NULL,
-    issued_by_user_id UUID REFERENCES users(id) ON DELETE
-    SET NULL,
-        active BOOLEAN NOT NULL DEFAULT TRUE,
-        issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        expires_at TIMESTAMPTZ,
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        -- State targeting: target_state required, no districts/coordinates.
-        -- District targeting: target_state and target_districts required.
-        -- Radius targeting: lat, lng and radius required.
-        CONSTRAINT chk_target CHECK (
-            (
-                target_type = 'State'
-                AND target_state IS NOT NULL
-                AND target_districts = '{}'
-                AND lat IS NULL
-                AND lng IS NULL
-                AND radius_km IS NULL
-            )
-            OR (
-                target_type = 'District'
-                AND target_state IS NOT NULL
-                AND target_districts <> '{}'
-                AND lat IS NULL
-                AND lng IS NULL
-                AND radius_km IS NULL
-            )
-            OR (
-                target_type = 'Radius'
-                AND target_state IS NULL
-                AND target_districts = '{}'
-                AND lat IS NOT NULL
-                AND lng IS NOT NULL
-                AND radius_km IS NOT NULL
-                AND radius_km > 0
-                AND lat BETWEEN -90 AND 90
-                AND lng BETWEEN -180 AND 180
-            )
-        ),
-        CONSTRAINT chk_expiry CHECK (
-            expires_at IS NULL
-            OR expires_at > issued_at
+    issued_by_user_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    active BOOLEAN NOT NULL DEFAULT TRUE,
+    issued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    -- State targeting: target_state required, no districts/coordinates.
+    -- District targeting: target_state and target_districts required.
+    -- Radius targeting: lat, lng and radius required.
+    CONSTRAINT chk_target CHECK (
+        (
+            target_type = 'State'
+            AND target_state IS NOT NULL
+            AND lat IS NULL
+            AND lng IS NULL
+            AND radius_km IS NULL
         )
+        OR (
+            target_type = 'District'
+            AND target_state IS NOT NULL
+            AND target_districts <> '{}'
+            AND lat IS NULL
+            AND lng IS NULL
+            AND radius_km IS NULL
+        )
+        OR (
+            target_type = 'Radius'
+            AND target_state IS NULL
+            AND target_districts = '{}'
+            AND lat IS NOT NULL
+            AND lng IS NOT NULL
+            AND radius_km IS NOT NULL
+            AND radius_km > 0
+            AND lat BETWEEN -90 AND 90
+            AND lng BETWEEN -180 AND 180
+        )
+    ),
+    CONSTRAINT chk_expiry CHECK (
+        expires_at IS NULL
+        OR expires_at > issued_at
+    )
 );
 -- ============================================================
 -- Table (mobile): assistance_requests
@@ -431,7 +436,7 @@ CREATE TABLE IF NOT EXISTS announcements (
 -- ============================================================
 CREATE TABLE IF NOT EXISTS assistance_requests (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    display_id VARCHAR(30) UNIQUE,
+    display_id VARCHAR(30) NOT NULL UNIQUE,
     request_type VARCHAR(30) NOT NULL DEFAULT 'Rescue' CHECK (
         request_type IN (
             'Rescue',
@@ -642,6 +647,7 @@ CREATE TABLE IF NOT EXISTS incident_logs (
             action IN (
                 'Incident Created',
                 'Incident Updated',
+                'Incident Verified',
                 'Severity Changed',
                 'Mission Created',
                 'Team Assigned',
@@ -706,6 +712,7 @@ CREATE INDEX IF NOT EXISTS idx_incidents_disaster_type ON incidents(disaster_typ
 CREATE INDEX IF NOT EXISTS idx_incidents_occurred_at ON incidents(occurred_at);
 CREATE INDEX IF NOT EXISTS idx_incidents_display_id ON incidents(display_id);
 CREATE INDEX IF NOT EXISTS idx_incidents_reported_by ON incidents(reported_by_user_id);
+CREATE INDEX IF NOT EXISTS idx_impact_snapshots_incident_time ON incident_impact_snapshots(incident_id, recorded_at);
 CREATE INDEX IF NOT EXISTS idx_rescue_teams_status ON rescue_teams(status);
 CREATE INDEX IF NOT EXISTS idx_rescue_teams_agency ON rescue_teams(agency);
 CREATE INDEX IF NOT EXISTS idx_rescue_teams_display_id ON rescue_teams(display_id);
@@ -845,6 +852,76 @@ EXECUTE format(
 );
 END LOOP;
 END $$;
+CREATE OR REPLACE FUNCTION record_incident_impact() RETURNS TRIGGER AS $$ BEGIN
+INSERT INTO incident_impact_snapshots (
+        incident_id,
+        affected_population,
+        casualties_count
+    )
+VALUES (
+        NEW.id,
+        NEW.affected_population,
+        NEW.casualties_count
+    );
+RETURN NULL;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public;
+DROP TRIGGER IF EXISTS trg_impact_snapshot_insert ON incidents;
+CREATE TRIGGER trg_impact_snapshot_insert
+AFTER
+INSERT ON incidents FOR EACH ROW EXECUTE FUNCTION record_incident_impact();
+DROP TRIGGER IF EXISTS trg_impact_snapshot_update ON incidents;
+CREATE TRIGGER trg_impact_snapshot_update
+AFTER
+UPDATE OF affected_population,
+    casualties_count ON incidents FOR EACH ROW
+    WHEN (
+        OLD.affected_population IS DISTINCT
+        FROM NEW.affected_population
+            OR OLD.casualties_count IS DISTINCT
+        FROM NEW.casualties_count
+    ) EXECUTE FUNCTION record_incident_impact();
+-- ============================================================
+-- Permissions: history is append-only. Clients can read it; only the
+-- trigger (and service_role, for manual corrections) can write it.
+-- ============================================================
+ALTER TABLE incident_impact_snapshots ENABLE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS "service_role_all_incident_impact_snapshots" ON incident_impact_snapshots;
+CREATE POLICY "service_role_all_incident_impact_snapshots" ON incident_impact_snapshots FOR ALL TO service_role USING (true) WITH CHECK (true);
+DROP POLICY IF EXISTS "auth_select_incident_impact_snapshots" ON incident_impact_snapshots;
+CREATE POLICY "auth_select_incident_impact_snapshots" ON incident_impact_snapshots FOR
+SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "anon_select_incident_impact_snapshots" ON incident_impact_snapshots;
+CREATE POLICY "anon_select_incident_impact_snapshots" ON incident_impact_snapshots FOR
+SELECT TO anon USING (true);
+REVOKE
+INSERT,
+    UPDATE,
+    DELETE ON incident_impact_snapshots
+FROM authenticated,
+    anon;
+-- ============================================================
+-- One-time backfill for incidents that already exist: gives each one a
+-- starting point so its graph isn't empty. No-op on a fresh database, and
+-- skips any incident that already has history.
+-- ============================================================
+INSERT INTO incident_impact_snapshots (
+        incident_id,
+        affected_population,
+        casualties_count,
+        recorded_at
+    )
+SELECT i.id,
+    i.affected_population,
+    i.casualties_count,
+    COALESCE(i.updated_at, i.created_at)
+FROM incidents i
+WHERE NOT EXISTS (
+        SELECT 1
+        FROM incident_impact_snapshots s
+        WHERE s.incident_id = i.id
+    );
 -- ============================================================
 -- Supabase Storage: Avatars & Profile Photos Bucket
 -- ============================================================

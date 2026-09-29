@@ -5,6 +5,7 @@ from app.api.v1 import (
     announcements,
     auth,
     copilot,
+    emergency_contacts,
     incidents,
     missions,
     notifications,
@@ -24,3 +25,4 @@ api_router.include_router(announcements.router)
 api_router.include_router(analytics.router)
 api_router.include_router(users.router)
 api_router.include_router(notifications.router)
+api_router.include_router(emergency_contacts.router)
