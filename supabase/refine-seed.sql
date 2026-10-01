@@ -44,6 +44,7 @@ matching_queue,
 voice_rooms,
 users,
 incident_impact_snapshots CASCADE;
+
 -- ============================================================
 -- 1. users
 -- ============================================================
@@ -57,7 +58,7 @@ INSERT INTO users (
         status
     )
 VALUES (
-        '00000001-0000-4000-8000-000000000001',
+        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
         'Dato'' Ir. Ahmad Rosli',
         'rosli@nadma.gov.my',
         '+60312345001',
@@ -66,7 +67,7 @@ VALUES (
         'Active'
     ),
     (
-        '00000001-0000-4000-8000-000000000002',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         'Col. Ahmad Razif',
         'ahmad.razif@nadma.gov.my',
         '+60312345002',
@@ -75,30 +76,12 @@ VALUES (
         'Active'
     ),
     (
-        '00000001-0000-4000-8000-000000000003',
-        'Commander Azmi Yusof',
-        'azmi@smart.gov.my',
-        '+60312345003',
-        'SMART Strike Force',
-        'Rescue Coordinator',
-        'Active'
-    ),
-    (
-        '00000001-0000-4000-8000-000000000004',
-        'Encik Ismail Ibrahim',
-        'ismail@nadma.gov.my',
-        '+60312345004',
-        'NADMA Logistics Division',
-        'Resource Manager',
-        'Active'
-    ),
-    (
-        '00000001-0000-4000-8000-000000000005',
-        'Dr. Noraini Tan Abdullah',
-        'noraini@jpm.gov.my',
-        '+60312345005',
-        'Prime Minister''s Department',
-        'Government Administrator',
+        'de740415-9f7d-4774-a41a-a736c22d4671',
+        'TEST ADMIN',
+        'testadmin@gmail.com',
+        '+60152647531',
+        'NADMA EOC Command',
+        'Disaster Management Officer',
         'Active'
     ),
     (
@@ -237,7 +220,7 @@ VALUES -- 2026 active
         35,
         'Heavy Monsoon Rain (85mm/hr)',
         'Sungai Kelantan water level breached Danger Stage (11.20m). Major arterial roads inundated up to 1.8 meters. Power grid isolated for safety.',
-        '00000001-0000-4000-8000-000000000001',
+        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
         '2026-08-01 21:22:00+08',
         NULL,
         NULL,
@@ -268,7 +251,7 @@ VALUES -- 2026 active
         58,
         'Continuous Moderate Rain',
         'Water levels rising steadily near Temerloh Market square. 1,200 households cut off from main access road. Relief centers activated.',
-        '00000001-0000-4000-8000-000000000002',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         '2026-08-01 19:55:00+08',
         NULL,
         NULL,
@@ -299,7 +282,7 @@ VALUES -- 2026 active
         20,
         'Thunderstorm & Gusts',
         'Soil collapse triggered by prolonged rain blocked Jalan Hulu Langat. 4 vehicles trapped under debris. SMART unit deployed.',
-        '00000001-0000-4000-8000-000000000002',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         '2026-08-01 22:20:00+08',
         NULL,
         NULL,
@@ -330,7 +313,7 @@ VALUES -- 2026 active
         75,
         'Light Rain',
         'Low-lying agricultural areas inundated. 450 victims evacuated to SK Kampung Jawa shelter.',
-        '00000001-0000-4000-8000-000000000005',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         '2026-08-01 18:45:00+08',
         NULL,
         NULL,
@@ -393,10 +376,10 @@ VALUES -- 2026 active
         60,
         'Heavy Rain',
         'First monsoon wave of 2025 causing overflow along Sungai Pengkalan Chepa. All relief camps cleared within 5 days.',
-        '00000001-0000-4000-8000-000000000001',
+        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
         '2025-01-12 10:00:00+08',
         '2025-01-17 12:00:00+08',
-        '00000001-0000-4000-8000-000000000001',
+        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
         76.0
     ),
     (
@@ -424,10 +407,10 @@ VALUES -- 2026 active
         70,
         'Dry & Hot 36C',
         'Subsurface peat fire covering 45 hectares. Extinguished via water bombing and deep-tube wells over 6 days.',
-        '00000001-0000-4000-8000-000000000002',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         '2025-03-24 13:30:00+08',
         '2025-03-30 10:00:00+08',
-        '00000001-0000-4000-8000-000000000002',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         79.5
     ),
     (
@@ -455,10 +438,10 @@ VALUES -- 2026 active
         85,
         'Squall Line Gusts 75km/h',
         'Strong winds unroofed 32 residential houses and uprooted roadside trees along federal route.',
-        '00000001-0000-4000-8000-000000000002',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         '2025-04-14 18:30:00+08',
         '2025-04-15 09:00:00+08',
-        '00000001-0000-4000-8000-000000000002',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         52.0
     ),
     (
@@ -486,10 +469,10 @@ VALUES -- 2026 active
         55,
         'Prolonged Rainfall',
         'Rockfall and soil slide near residential perimeter. 180 residents relocated to community hall for 48 hours.',
-        '00000001-0000-4000-8000-000000000002',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         '2025-10-28 09:00:00+08',
         '2025-10-30 17:00:00+08',
-        '00000001-0000-4000-8000-000000000002',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         77.0
     ),
     (
@@ -517,10 +500,10 @@ VALUES -- 2026 active
         30,
         'Monsoon Surge (120mm/day)',
         'Peak monsoon wave of 2025. Water levels exceeded danger threshold by 2.4 meters. Full inter-agency mobilization executed.',
-        '00000001-0000-4000-8000-000000000001',
+        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
         '2025-12-18 11:00:00+08',
         '2025-12-26 15:00:00+08',
-        '00000001-0000-4000-8000-000000000001',
+        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
         96.0
     );
 -- ============================================================
@@ -1179,7 +1162,7 @@ INSERT INTO resource_requests (
     )
 VALUES (
         'REQ-2026-001',
-        '00000001-0000-4000-8000-000000000004',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         '00000003-0000-4000-8000-000000000001',
         'JKM Kelantan',
         'Kota Bharu',
@@ -1194,7 +1177,7 @@ VALUES (
     ),
     (
         'REQ-2026-002',
-        '00000001-0000-4000-8000-000000000003',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         '00000003-0000-4000-8000-000000000002',
         'APM',
         'Temerloh',
@@ -1204,12 +1187,12 @@ VALUES (
         'High',
         'Approved',
         'Required for deep water rescue operations in flooded residential zones.',
-        '00000001-0000-4000-8000-000000000004',
+        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
         '2026-08-01 20:45:00+08'
     ),
     (
         'REQ-2026-003',
-        '00000001-0000-4000-8000-000000000002',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         '00000003-0000-4000-8000-000000000003',
         'KKM',
         'Hulu Langat',
@@ -1219,7 +1202,7 @@ VALUES (
         'High',
         'Dispatched',
         'Staging point emergency clinic setup near landslide site.',
-        '00000001-0000-4000-8000-000000000004',
+        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
         '2026-08-01 21:00:00+08'
     );
 -- ============================================================
@@ -1249,7 +1232,7 @@ VALUES (
         ARRAY ['Kota Bharu', 'Pasir Mas', 'Tumpat'],
         'Critical',
         'NADMA issues mandatory immediate evacuation order for all residents near Sungai Kelantan basin. Move immediately to designated relief centers: Dewan Jubli Perak or SK Kota.',
-        '00000001-0000-4000-8000-000000000001',
+        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
         TRUE,
         '2026-08-01 21:30:00+08'
     ),
@@ -1263,7 +1246,7 @@ VALUES (
         ARRAY ['Hulu Langat'],
         'High',
         'Jalan Hulu Langat at Batu 14 is completely impassable due to slope failure. Road users are advised to use alternative route via Ampang Lookout Point.',
-        '00000001-0000-4000-8000-000000000002',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         TRUE,
         '2026-08-01 22:20:00+08'
     );
@@ -1301,7 +1284,7 @@ VALUES (
         '00000001-0000-4000-8000-000000000006',
         '+60199887766',
         '00000003-0000-4000-8000-000000000001',
-        '00000001-0000-4000-8000-000000000003',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         'Dispatched',
         'Critical',
         NOW() - INTERVAL '20 minutes'
@@ -1318,7 +1301,7 @@ VALUES (
         NULL,
         '+60123344556',
         '00000003-0000-4000-8000-000000000001',
-        '00000001-0000-4000-8000-000000000002',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         'Acknowledged',
         'High',
         NOW() - INTERVAL '35 minutes'
@@ -1415,7 +1398,7 @@ INSERT INTO notifications (
         created_at
     )
 VALUES (
-        '00000001-0000-4000-8000-000000000001',
+        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
         NULL,
         -- set below after announcements insert if you want the link; kept NULL here for row-order simplicity
         'CRITICAL: River Danger Level Breached',
@@ -1429,7 +1412,7 @@ VALUES (
         NOW() - INTERVAL '3 minutes'
     ),
     (
-        '00000001-0000-4000-8000-000000000003',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         NULL,
         'SAR Evacuation Underway',
         'SMART Strike Force Bravo mobilized for extraction mission at Batu 14 Hulu Langat.',
@@ -1442,7 +1425,7 @@ VALUES (
         NOW() - INTERVAL '12 minutes'
     ),
     (
-        '00000001-0000-4000-8000-000000000004',
+        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
         NULL,
         'Emergency Resupply Requisition',
         'REQ-2026-001: 1,500 food packs awaiting allocation review for Kota Bharu evacuation center.',
@@ -1455,7 +1438,7 @@ VALUES (
         NOW() - INTERVAL '25 minutes'
     ),
     (
-        '00000001-0000-4000-8000-000000000002',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         NULL,
         'Level 2 State Response Activated',
         'State Disaster Management Committee Pahang activated District Emergency Operations Center.',
@@ -1506,7 +1489,7 @@ VALUES (
     ),
     (
         '00000003-0000-4000-8000-000000000001',
-        '00000001-0000-4000-8000-000000000001',
+        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
         'Dato'' Ir. Ahmad Rosli',
         'NADMA Lead Officer',
         'NADMA Malaysia',
@@ -1516,8 +1499,8 @@ VALUES (
     ),
     (
         '00000003-0000-4000-8000-000000000001',
-        '00000001-0000-4000-8000-000000000003',
-        'Commander Azmi Yusof',
+        NULL,
+        'Commander Azmi Yusof (SMART Strike Force)',
         'Rescue Coordinator',
         'SMART Strike Force',
         'Team Assigned',
@@ -1526,9 +1509,9 @@ VALUES (
     ),
     (
         '00000003-0000-4000-8000-000000000001',
-        '00000001-0000-4000-8000-000000000004',
-        'Encik Ismail Ibrahim',
-        'Resource Manager',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        'Col. Ahmad Razif',
+        'Disaster Management Officer',
         'NADMA Logistics Division',
         'Resource Requested',
         'Emergency requisition REQ-2026-001 for 1,500 food packs dispatched from Kota Bharu depot.',
@@ -1546,7 +1529,7 @@ VALUES (
     ),
     (
         '00000003-0000-4000-8000-000000000002',
-        '00000001-0000-4000-8000-000000000002',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         'Col. Ahmad Razif',
         'Disaster Management Officer',
         'NADMA EOC Command',
@@ -1587,9 +1570,9 @@ VALUES (
     ),
     (
         '00000003-0000-4000-8000-000000000004',
-        '00000001-0000-4000-8000-000000000005',
-        'Dr. Noraini Tan Abdullah',
-        'Government Administrator',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        'Col. Ahmad Razif',
+        'Disaster Management Officer',
         'Prime Minister''s Department',
         'Incident Verified',
         'Field verification completed. 450 households evacuated to SK Kampung Jawa. Incident classified Level 1: District.',
@@ -1597,7 +1580,7 @@ VALUES (
     ),
     (
         '00000003-0000-4000-8000-000000000004',
-        '00000001-0000-4000-8000-000000000002',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         'Col. Ahmad Razif',
         'Disaster Management Officer',
         'NADMA EOC Command',
@@ -1607,10 +1590,10 @@ VALUES (
     ),
     (
         '00000003-0000-4000-8000-000000000004',
-        '00000001-0000-4000-8000-000000000004',
-        'Encik Ismail Ibrahim',
-        'Resource Manager',
-        'NADMA Logistics Division',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        'Col. Ahmad Razif',
+        'Disaster Management Officer',
+        'NADMA EOC Command',
         'Resource Requested',
         'Requisition submitted for 800 dry food packs and 200 hygiene kits from Segamat depot.',
         '2026-08-01 19:30:00+08'
@@ -1628,7 +1611,7 @@ VALUES (
     ),
     (
         '00000003-0000-4000-8000-000000000005',
-        '00000001-0000-4000-8000-000000000002',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
         'Col. Ahmad Razif',
         'Disaster Management Officer',
         'NADMA EOC Command',

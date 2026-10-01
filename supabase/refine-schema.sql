@@ -22,9 +22,6 @@ CREATE TABLE IF NOT EXISTS users (
         role IN (
             'NADMA Lead Officer',
             'Disaster Management Officer',
-            'Rescue Coordinator',
-            'Resource Manager',
-            'Government Administrator',
             'Citizen Reporter',
             'System / Sensor Bot'
         )
@@ -796,10 +793,11 @@ END LOOP;
 END $$;
 -- ============================================================
 -- Permissions & Row Level Security
--- anon is SELECT-only across the board. service_role and authenticated get
--- full access. Real per-role write rules (Citizen Reporter vs Rescue
--- Coordinator vs NADMA Officer, keyed off users.role) are still a separate,
--- bigger piece of work — say the word if you want that done next.
+-- service_role and authenticated get full access.
+-- anon is SELECT-only.
+-- Per-row access is enforced by the application layer (FastAPI)
+-- using the user's role from the JWT, not by database-level
+-- per-role policies — keeping RLS simple and maintainable.
 -- ============================================================
 GRANT USAGE ON SCHEMA public TO anon,
     authenticated,
@@ -822,33 +820,26 @@ BEGIN FOREACH t IN ARRAY ARRAY [
         'notifications', 'user_availability', 'matching_queue', 'voice_rooms',
         'incident_logs', 'ai_recommendations'
     ] LOOP EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY;', t);
+-- service_role bypass
 EXECUTE format(
-    'DROP POLICY IF EXISTS "service_role_all_%1$s" ON %1$I;',
-    t
+    'DROP POLICY IF EXISTS "service_role_all_%1$s" ON %1$I;', t
 );
 EXECUTE format(
-    'CREATE POLICY "service_role_all_%1$s" ON %1$I FOR ALL TO service_role USING (true) WITH CHECK (true);',
-    t
+    'CREATE POLICY "service_role_all_%1$s" ON %1$I FOR ALL TO service_role USING (true) WITH CHECK (true);', t
+);
+-- authenticated users (application layer enforces role-based access)
+EXECUTE format(
+    'DROP POLICY IF EXISTS "auth_all_%1$s" ON %1$I;', t
 );
 EXECUTE format(
-    'DROP POLICY IF EXISTS "auth_all_%1$s" ON %1$I;',
-    t
+    'CREATE POLICY "auth_all_%1$s" ON %1$I FOR ALL TO authenticated USING (true) WITH CHECK (true);', t
+);
+-- anon read-only
+EXECUTE format(
+    'DROP POLICY IF EXISTS "anon_select_%1$s" ON %1$I;', t
 );
 EXECUTE format(
-    'CREATE POLICY "auth_all_%1$s" ON %1$I FOR ALL TO authenticated USING (true) WITH CHECK (true);',
-    t
-);
-EXECUTE format(
-    'DROP POLICY IF EXISTS "anon_all_%1$s" ON %1$I;',
-    t
-);
-EXECUTE format(
-    'DROP POLICY IF EXISTS "anon_select_%1$s" ON %1$I;',
-    t
-);
-EXECUTE format(
-    'CREATE POLICY "anon_select_%1$s" ON %1$I FOR SELECT TO anon USING (true);',
-    t
+    'CREATE POLICY "anon_select_%1$s" ON %1$I FOR SELECT TO anon USING (true);', t
 );
 END LOOP;
 END $$;

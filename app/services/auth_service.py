@@ -1,8 +1,8 @@
 from typing import Any, Dict
-from fastapi import HTTPException
+
+from fastapi import HTTPException, status
 
 from app.models.auth import LoginRequest, RefreshTokenRequest, TokenRefreshResponse, TokenResponse
-from app.models.common import UserRole
 from app.services.base import require_supabase
 from app.core.logger import logger
 from app.core.security import (
@@ -12,72 +12,10 @@ from app.core.security import (
     get_permissions_for_role,
 )
 
-# TODO: Standard demo user profiles
-DEMO_USER_PROFILES: Dict[str, Dict[str, Any]] = {
-    "NADMA Lead Officer": {
-        "id": "usr-8f3e1b2a-0001-4c91-9a72-f1d2e3a4b501",
-        "name": "Dato' Ir. Ahmad Rosli",
-        "email": "rosli@nadma.gov.my",
-        "agency": "NADMA Malaysia",
-        "role": "NADMA Lead Officer",
-        "status": "Active",
-        "last_active": "Just now",
-    },
-    "Disaster Management Officer": {
-        "id": "usr-8f3e1b2a-0002-4c91-9a72-f1d2e3a4b502",
-        "name": "Col. Ahmad Razif",
-        "email": "ahmad.razif@nadma.gov.my",
-        "agency": "NADMA EOC Command",
-        "role": "Disaster Management Officer",
-        "status": "Active",
-        "last_active": "Just now",
-    },
-    "Rescue Coordinator": {
-        "id": "usr-8f3e1b2a-0003-4c91-9a72-f1d2e3a4b503",
-        "name": "Commander Azmi Yusof",
-        "email": "azmi@smart.gov.my",
-        "agency": "SMART Strike Force",
-        "role": "Rescue Coordinator",
-        "status": "Active",
-        "last_active": "5 mins ago",
-    },
-    "Resource Manager": {
-        "id": "usr-8f3e1b2a-0004-4c91-9a72-f1d2e3a4b504",
-        "name": "Encik Ismail Ibrahim",
-        "email": "ismail@nadma.gov.my",
-        "agency": "NADMA Logistics Division",
-        "role": "Resource Manager",
-        "status": "Active",
-        "last_active": "12 mins ago",
-    },
-    "Government Administrator": {
-        "id": "usr-8f3e1b2a-0005-4c91-9a72-f1d2e3a4b505",
-        "name": "Dr. Noraini Tan Abdullah",
-        "email": "noraini@jpm.gov.my",
-        "agency": "Prime Minister's Department",
-        "role": "Government Administrator",
-        "status": "Active",
-        "last_active": "1 hour ago",
-    },
-    "Citizen Reporter": {
-        "id": "usr-8f3e1b2a-0006-4c91-9a72-f1d2e3a4b506",
-        "name": "Siti Aminah (Citizen)",
-        "email": "siti.aminah@rakyat.my",
-        "agency": "Public Citizen",
-        "role": "Citizen Reporter",
-        "status": "Active",
-        "last_active": "10 mins ago",
-    },
-    "System / Sensor Bot": {
-        "id": "usr-8f3e1b2a-0007-4c91-9a72-f1d2e3a4b507",
-        "name": "Vanguard Metrology Engine",
-        "email": "bot@vanguard.gov.my",
-        "agency": "JPS & MetMalaysia IoT",
-        "role": "System / Sensor Bot",
-        "status": "Active",
-        "last_active": "Continuous",
-    },
-}
+# Web dashboard access is restricted to these two roles only.
+# Citizens (Citizen Reporter) authenticate through the mobile app via Supabase
+# tokens directly — they never reach this endpoint.
+_WEB_ADMIN_ROLES = frozenset({"NADMA Lead Officer", "Disaster Management Officer"})
 
 
 def _build_token_payload(user: Dict[str, Any]) -> Dict[str, Any]:
@@ -91,132 +29,158 @@ def _build_token_payload(user: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def _enrich_user_from_db(supabase: Any, user_id: str) -> Dict[str, Any] | None:
+    """Look up the public.users profile row by Supabase auth uid."""
+    try:
+        res = supabase.table("users").select("*").eq("id", user_id).limit(1).execute()
+        if res.data and len(res.data) > 0:
+            return res.data[0]
+    except Exception as e:
+        logger.warning(f"Could not enrich user profile from DB: {e}")
+    return None
+
+
 def login_officer(payload: LoginRequest) -> TokenResponse:
-    """Authenticate an officer and return signed access & refresh JWT tokens with authorized role."""
+    """Authenticate an officer using Supabase email+password and return signed JWT tokens.
+
+    Flow:
+      1. Call supabase.auth.sign_in_with_password() — verifies the real Supabase
+         Auth account (i.e. the row in auth.users seeded alongside public.users).
+      2. Look up the matching public.users row by the auth uid to get the role.
+      3. Reject anyone whose role is not in _WEB_ADMIN_ROLES — citizens must use
+         the mobile app instead.
+      4. Issue a backend-signed JWT pair (access + refresh) so the frontend can
+         call the FastAPI endpoints that require Bearer tokens.
+    """
     supabase = require_supabase()
     email_clean = payload.email.strip().lower()
+
+    # ── Step 1: Supabase password authentication ─────────────────────────────
     try:
-        res = supabase.table("users").select("*").ilike("email", email_clean).execute()
-        matched_user = res.data[0] if (res.data and len(res.data) > 0) else None
-
-        if not matched_user:
-            # Check demo in-memory profiles
-            for demo in DEMO_USER_PROFILES.values():
-                if demo["email"].lower() == email_clean:
-                    matched_user = demo
-                    break
-
-        if not matched_user:
-            # Fallback to first active officer if specific email not found
-            all_res = supabase.table("users").select("*").limit(1).execute()
-            if all_res.data and len(all_res.data) > 0:
-                matched_user = all_res.data[0]
-            else:
-                matched_user = DEMO_USER_PROFILES["NADMA Lead Officer"]
-
-        token_data = _build_token_payload(matched_user)
-        access_token = create_access_token(data=token_data)
-        refresh_token = create_refresh_token(data={"sub": matched_user["id"], "email": matched_user["email"]})
-        permissions = get_permissions_for_role(matched_user["role"])
-
-        logger.info(f"User authenticated: {matched_user['name']} [{matched_user['role']}]")
-
-        return TokenResponse(
-            access_token=access_token,
-            refresh_token=refresh_token,
-            token_type="bearer",
-            expires_in=3600,
-            user=matched_user,
-            permissions=permissions,
+        auth_res = supabase.auth.sign_in_with_password(
+            {"email": email_clean, "password": payload.password}
         )
-    except HTTPException:
-        raise
     except Exception as e:
-        logger.error(f"Supabase login error: {e}")
-        # Graceful fallback for mock/demo dev mode
-        matched_user = DEMO_USER_PROFILES.get("NADMA Lead Officer", DEMO_USER_PROFILES["Disaster Management Officer"])
-        token_data = _build_token_payload(matched_user)
-        return TokenResponse(
-            access_token=create_access_token(data=token_data),
-            refresh_token=create_refresh_token(data={"sub": matched_user["id"], "email": matched_user["email"]}),
-            token_type="bearer",
-            expires_in=3600,
-            user=matched_user,
-            permissions=get_permissions_for_role(matched_user["role"]),
+        logger.warning(f"Supabase auth sign-in error for {email_clean}: {e}")
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid credentials. Please check your email and password.",
         )
 
+    # supabase-py returns an AuthResponse with a .user attribute
+    auth_user = getattr(auth_res, "user", None)
+    if auth_user is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication failed. No user returned from Supabase.",
+        )
 
-def refresh_token_session(payload: RefreshTokenRequest) -> TokenRefreshResponse:
-    """Exchange a valid refresh token for a fresh access token and new refresh token."""
-    decoded = decode_refresh_token(payload.refresh_token)
-    user_id = decoded.get("sub")
-    email = decoded.get("email")
-
-    supabase = require_supabase()
-    matched_user = None
-
-    try:
-        if user_id:
-            res = supabase.table("users").select("*").eq("id", user_id).execute()
-            if res.data and len(res.data) > 0:
-                matched_user = res.data[0]
-
-        if not matched_user and email:
-            res2 = supabase.table("users").select("*").ilike("email", email).execute()
-            if res2.data and len(res2.data) > 0:
-                matched_user = res2.data[0]
-    except Exception as e:
-        logger.warning(f"Could not load user from DB during refresh: {e}")
-
-    if not matched_user:
-        # Fallback to demo profile if user id matched
-        for demo in DEMO_USER_PROFILES.values():
-            if demo["id"] == user_id or demo["email"] == email:
-                matched_user = demo
-                break
-
-    if not matched_user:
-        matched_user = DEMO_USER_PROFILES["NADMA Lead Officer"]
-
-    token_data = _build_token_payload(matched_user)
-    new_access_token = create_access_token(data=token_data)
-    new_refresh_token = create_refresh_token(data={"sub": matched_user["id"], "email": matched_user["email"]})
-    permissions = get_permissions_for_role(matched_user["role"])
-
-    return TokenRefreshResponse(
-        access_token=new_access_token,
-        refresh_token=new_refresh_token,
-        token_type="bearer",
-        expires_in=3600,
-        user=matched_user,
-        permissions=permissions,
+    user_id = getattr(auth_user, "id", None) or (
+        auth_user.get("id") if isinstance(auth_user, dict) else None
     )
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication failed. Could not determine user identity.",
+        )
 
+    # ── Step 2: Enrich from public.users ─────────────────────────────────────
+    db_user = _enrich_user_from_db(supabase, user_id)
+    if db_user is None:
+        # Auth succeeded but public.users row is missing — configuration error.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Your account is not registered in the system. "
+                "Contact your NADMA administrator."
+            ),
+        )
 
-def get_demo_token_for_role(role: UserRole = "NADMA Lead Officer") -> TokenResponse:
-    """Quickly generate signed JWT tokens for a specific officer role during EOC simulation."""
-    supabase = require_supabase()
-    matched_user = None
-    try:
-        res = supabase.table("users").select("*").eq("role", role).limit(1).execute()
-        if res.data and len(res.data) > 0:
-            matched_user = res.data[0]
-    except Exception as e:
-        logger.warning(f"Supabase demo-token query error: {e}")
+    # ── Step 3: Role gate — web dashboard is admin-only ──────────────────────
+    role = db_user.get("role", "")
+    if role not in _WEB_ADMIN_ROLES:
+        logger.warning(
+            f"Web login denied for {email_clean} — role '{role}' is not a web admin role."
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Access denied. Only NADMA Lead Officers and Disaster Management "
+                "Officers may access the web Command Centre."
+            ),
+        )
 
-    if not matched_user:
-        matched_user = DEMO_USER_PROFILES.get(role, DEMO_USER_PROFILES["NADMA Lead Officer"])
+    if db_user.get("status", "Active") != "Active":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your account has been deactivated. Contact your administrator.",
+        )
 
-    token_data = _build_token_payload(matched_user)
+    # ── Step 4: Issue backend JWT pair ───────────────────────────────────────
+    token_data = _build_token_payload(db_user)
     access_token = create_access_token(data=token_data)
-    refresh_token = create_refresh_token(data={"sub": matched_user["id"], "email": matched_user["email"]})
-    permissions = get_permissions_for_role(matched_user["role"])
+    refresh_token = create_refresh_token(
+        data={"sub": db_user["id"], "email": db_user["email"]}
+    )
+    permissions = get_permissions_for_role(role)
+
+    logger.info(f"Web login successful: {db_user['name']} [{role}]")
 
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
         token_type="bearer",
         expires_in=3600,
-        user=matched_user,
+        user=db_user,
         permissions=permissions,
+    )
+
+
+def refresh_token_session(payload: RefreshTokenRequest) -> TokenRefreshResponse:
+    """Exchange a valid refresh token for a fresh access + refresh token pair."""
+    decoded = decode_refresh_token(payload.refresh_token)
+    user_id = decoded.get("sub")
+    email = decoded.get("email")
+
+    supabase = require_supabase()
+    matched_user: Dict[str, Any] | None = None
+
+    try:
+        if user_id:
+            res = supabase.table("users").select("*").eq("id", user_id).limit(1).execute()
+            if res.data:
+                matched_user = res.data[0]
+        if not matched_user and email:
+            res2 = supabase.table("users").select("*").ilike("email", email).limit(1).execute()
+            if res2.data:
+                matched_user = res2.data[0]
+    except Exception as e:
+        logger.warning(f"DB lookup failed during token refresh: {e}")
+
+    if not matched_user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired. Please sign in again.",
+        )
+
+    role = matched_user.get("role", "")
+    if role not in _WEB_ADMIN_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied. This account does not have web dashboard access.",
+        )
+
+    token_data = _build_token_payload(matched_user)
+    new_access = create_access_token(data=token_data)
+    new_refresh = create_refresh_token(
+        data={"sub": matched_user["id"], "email": matched_user["email"]}
+    )
+
+    return TokenRefreshResponse(
+        access_token=new_access,
+        refresh_token=new_refresh,
+        token_type="bearer",
+        expires_in=3600,
+        user=matched_user,
+        permissions=get_permissions_for_role(role),
     )

@@ -3,12 +3,12 @@ from typing import Literal
 # -------------------------------------------------------------
 # Common Enums / Literal Types
 # -------------------------------------------------------------
+# Only the roles that exist in the schema CHECK constraint are kept.
+# Rescue Coordinator, Resource Manager, and Government Administrator
+# were removed from the system.
 UserRole = Literal[
     "NADMA Lead Officer",
     "Disaster Management Officer",
-    "Rescue Coordinator",
-    "Resource Manager",
-    "Government Administrator",
     "Citizen Reporter",
     "System / Sensor Bot",
 ]

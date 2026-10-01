@@ -13,6 +13,9 @@ security_scheme = HTTPBearer(auto_error=False)
 
 # -------------------------------------------------------------
 # Role Permissions Matrix
+# Only the 4 roles that exist in the schema are listed.
+# Rescue Coordinator, Resource Manager, and Government Administrator
+# have been removed from the system.
 # -------------------------------------------------------------
 ROLE_PERMISSIONS: Dict[str, Set[str]] = {
     "NADMA Lead Officer": {
@@ -36,28 +39,10 @@ ROLE_PERMISSIONS: Dict[str, Set[str]] = {
         "RESOLVE_INCIDENT",
         "DISPATCH_SQUADS",
         "MANAGE_MISSIONS",
-        "REQUEST_RESOURCES",
-        "VIEW_ALL",
-    },
-    "Rescue Coordinator": {
-        "VIEW_INCIDENTS",
-        "DISPATCH_SQUADS",
-        "MANAGE_MISSIONS",
-        "UPDATE_TEAMS",
-        "VIEW_ALL",
-    },
-    "Resource Manager": {
-        "VIEW_INCIDENTS",
         "APPROVE_RESOURCES",
         "DISPATCH_RESOURCES",
-        "MANAGE_INVENTORY",
-        "VIEW_ALL",
-    },
-    "Government Administrator": {
-        "VIEW_INCIDENTS",
         "BROADCAST_ALERTS",
-        "PUBLISH_ADVISORIES",
-        "VIEW_ANALYTICS",
+        "REQUEST_RESOURCES",
         "VIEW_ALL",
     },
     "Citizen Reporter": {
@@ -284,7 +269,9 @@ def get_current_user(
 # RBAC Policy Dependencies
 # -------------------------------------------------------------
 def require_roles(*allowed_roles: str) -> Callable[..., Dict[str, Any]]:
-    """Enforce that the requesting user possesses at least one of the specified roles."""
+    """Enforce that the requesting user possesses at least one of the specified roles.
+    NADMA Lead Officer is always granted access as superadmin.
+    """
     def role_checker(current_user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
         user_role = current_user.get("role")
         # NADMA Lead Officer is superadmin and bypasses all role-specific barriers
