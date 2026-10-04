@@ -29,19 +29,25 @@ serve(async (req) => {
 
   try {
     const { channelName, uid } = await req.json();
+    console.log(`[gen-agora-tokens] Request — channelName=${channelName} uid=${uid}`);
+
     if (!channelName) {
+      console.warn("[gen-agora-tokens] Missing channelName");
       return json({ error: "channelName is required" }, 400);
     }
 
     const appId = Deno.env.get("AGORA_APP_ID") ?? "";
     const appCertificate = Deno.env.get("AGORA_APP_CERTIFICATE") ?? "";
+    console.log(`[gen-agora-tokens] appId present=${!!appId} certificate present=${!!appCertificate}`);
 
     if (!appId) {
+      console.error("[gen-agora-tokens] AGORA_APP_ID secret is not configured");
       return json({ error: "AGORA_APP_ID secret is not configured" }, 500);
     }
 
     // Certificate-less projects don't need a token.
     if (!appCertificate) {
+      console.log("[gen-agora-tokens] No certificate — returning token:null (token-less project)");
       return json({ token: null, appId, uid: uid ?? 0 }, 200);
     }
 
@@ -50,6 +56,7 @@ serve(async (req) => {
     const now = Math.floor(Date.now() / 1000);
     const privilegeExpire = now + expireSeconds;
 
+    console.log(`[gen-agora-tokens] Building token — uid=${numericUid} expires=${privilegeExpire}`);
     const token = RtcTokenBuilder.buildTokenWithUid(
       appId,
       appCertificate,
@@ -60,8 +67,10 @@ serve(async (req) => {
       privilegeExpire,
     );
 
+    console.log(`[gen-agora-tokens] Token built OK for uid=${numericUid}`);
     return json({ token, appId, uid: numericUid }, 200);
   } catch (err) {
+    console.error("[gen-agora-tokens] Unhandled exception:", String(err));
     return json({ error: String(err) }, 500);
   }
 });

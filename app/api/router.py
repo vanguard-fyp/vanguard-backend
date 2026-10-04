@@ -9,6 +9,7 @@ from app.api.v1 import (
     incidents,
     missions,
     notifications,
+    overpass,
     resources,
     users,
     warehouses,
@@ -26,3 +27,4 @@ api_router.include_router(analytics.router)
 api_router.include_router(users.router)
 api_router.include_router(notifications.router)
 api_router.include_router(emergency_contacts.router)
+api_router.include_router(overpass.router)

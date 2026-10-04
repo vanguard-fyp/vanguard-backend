@@ -7,11 +7,57 @@ from app.core.logger import logger
 
 
 def list_users() -> List[Dict[str, Any]]:
-    """Retrieve registered disaster command officers and personnel."""
+    """Retrieve registered disaster command officers and personnel enriched with Supabase Auth last_active."""
     supabase = require_supabase()
     try:
         res = supabase.table("users").select("*").order("id").execute()
-        return cast(List[Dict[str, Any]], res.data or [])
+        users = cast(List[Dict[str, Any]], res.data or [])
+
+        # Fetch auth users to get exact last_sign_in_at timing
+        auth_users_map: Dict[str, Any] = {}
+        auth_email_map: Dict[str, Any] = {}
+        try:
+            auth_response = supabase.auth.admin.list_users()
+            auth_users_list = (
+                auth_response
+                if isinstance(auth_response, list)
+                else getattr(auth_response, "users", [])
+            )
+            for au in auth_users_list:
+                uid = getattr(au, "id", None) or (au.get("id") if isinstance(au, dict) else None)
+                uemail = getattr(au, "email", None) or (
+                    au.get("email") if isinstance(au, dict) else None
+                )
+                if uid:
+                    auth_users_map[str(uid)] = au
+                if uemail:
+                    auth_email_map[str(uemail).strip().lower()] = au
+        except Exception as ae:
+            logger.warning(f"Could not fetch Supabase auth users for last_active enrichment: {ae}")
+
+        for u in users:
+            uid = str(u.get("id", ""))
+            uemail = str(u.get("email", "")).strip().lower()
+            auth_user = auth_users_map.get(uid) or auth_email_map.get(uemail)
+
+            last_active = None
+            if auth_user:
+                last_sign_in = getattr(auth_user, "last_sign_in_at", None) or (
+                    auth_user.get("last_sign_in_at") if isinstance(auth_user, dict) else None
+                )
+                if last_sign_in:
+                    last_active = (
+                        last_sign_in.isoformat()
+                        if hasattr(last_sign_in, "isoformat")
+                        else str(last_sign_in)
+                    )
+
+            if not last_active:
+                last_active = u.get("last_active") or "Never"
+
+            u["last_active"] = last_active
+
+        return users
     except HTTPException:
         raise
     except Exception as e:

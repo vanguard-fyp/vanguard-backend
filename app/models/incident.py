@@ -174,7 +174,7 @@ class POICapacity(BaseModel):
 
 class MapPOIBase(BaseModel):
     name: str
-    category: Literal["Shelter", "Hospital", "School", "Utility", "Rescue Team", "Road Closure"]
+    category: Literal["Shelter", "Hospital", "School", "Utility", "Rescue Team", "Road Closure", "Fire Station", "Police Station", "Other"]
     coordinates: Tuple[float, float]
     status: Literal["Operational", "Near Capacity", "Full", "Damaged", "Active"]
     capacity: Optional[POICapacity] = None
@@ -201,7 +201,7 @@ class MapPOICreate(MapPOIBase):
 
 class MapPOIUpdate(BaseModel):
     name: Optional[str] = None
-    category: Optional[Literal["Shelter", "Hospital", "School", "Utility", "Rescue Team", "Road Closure"]] = None
+    category: Optional[Literal["Shelter", "Hospital", "School", "Utility", "Rescue Team", "Road Closure", "Fire Station", "Police Station", "Other"]] = None
     coordinates: Optional[Tuple[float, float]] = None
     status: Optional[Literal["Operational", "Near Capacity", "Full", "Damaged", "Active"]] = None
     capacity: Optional[POICapacity] = None
@@ -275,13 +275,14 @@ class AssistanceRequestResponse(BaseModel):
     display_id: str
     request_type: AssistanceType = "Rescue"
     disaster_type: Optional[str] = None
+    disaster_type_id: Optional[str] = None  # UUID FK — kept for completeness
     description: str
     location: str
     coordinates: Tuple[float, float]
     people_affected: int = 1
     media_urls: List[str] = Field(default_factory=list)
     reporter_contact: Optional[str] = None
-    reporter_user_id: Optional[str] = None
+    reported_by_user_id: Optional[str] = Field(None, alias="reporter_user_id")
     linked_incident_id: Optional[str] = None
     status: AssistanceStatus = "Pending"
     priority: Literal["Critical", "High", "Medium", "Low"] = "High"
@@ -291,8 +292,16 @@ class AssistanceRequestResponse(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def _merge_lat_lng(cls, data: Any) -> Any:
-        if isinstance(data, dict) and "lat" in data and "lng" in data and "coordinates" not in data:
-            data = dict(data)
+    def _normalise(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        # Build coordinates tuple from flat lat/lng if not already present.
+        if "lat" in data and "lng" in data and "coordinates" not in data:
             data["coordinates"] = (data.pop("lat"), data.pop("lng"))
+        # Flatten disaster_types join result → disaster_type name string.
+        dt_obj = data.get("disaster_types")
+        if isinstance(dt_obj, dict) and not data.get("disaster_type"):
+            data["disaster_type"] = dt_obj.get("name")
+        data.pop("disaster_types", None)
         return data

@@ -55,23 +55,71 @@ def get_today_focus_tasks(current_user: Optional[Dict[str, Any]] = None) -> List
                 "dueTime": "Today",
             })
 
-        # 2. Fetch resource bottlenecks
-        res_stock = supabase.table("resource_items").select("*").in_("status", ["Critical", "Low Stock"]).execute()
-        low_stocks = res_stock.data or []
-        for item in low_stocks[:2]:
+        # 2. Fetch pending resource requests (from refined schema)
+        req_res = (
+            supabase.table("resource_requests")
+            .select("*, resource_types(name, unit), warehouses(name)")
+            .eq("status", "Pending Approval")
+            .order("requested_at", desc=True)
+            .limit(2)
+            .execute()
+        )
+        pending_requests = req_res.data or []
+        for req in pending_requests:
+            rt = req.get("resource_types") or {}
+            wh = req.get("warehouses") or {}
+            item_name = rt.get("name") or "Emergency Resources"
+            unit = rt.get("unit") or "units"
+            qty = req.get("quantity_requested", 0)
+            agency = req.get("agency") or "Field Agency"
+            district = req.get("district") or "Affected Sector"
+            urgency = req.get("urgency", "High")
+            display_id = req.get("display_id") or "REQ-ALERT"
+            wh_name = wh.get("name") or "Central Warehouse"
+
             tasks.append({
-                "id": f"task-stock-{item.get('id')}",
-                "category": "Logistics & Resupply",
-                "priority": "High" if item.get("status") == "Critical" else "Medium",
-                "title": f"Restock Requisition: {item.get('name')}",
-                "description": f"Depot {item.get('warehouse_location', 'Central Depot')} level at {item.get('stock_level', 0)} {item.get('unit', 'units')} (Threshold: {item.get('min_threshold', 0)}).",
-                "actionLabel": "Open Logistics Depot",
+                "id": f"task-req-{req.get('id')}",
+                "category": "Resource Request Approval",
+                "priority": "Critical" if urgency == "Critical" else ("High" if urgency == "High" else "Medium"),
+                "title": f"Approve Requisition: {item_name}",
+                "description": f"{agency} requested {qty} {unit} for {district} ({wh_name}). Urgency: {urgency}. Justification: {req.get('justification', 'Urgent relief deployment')[:80]}",
+                "actionLabel": "Review & Dispatch",
                 "link": "/response/resources",
-                "displayId": item.get("display_id") or "RES-ALERT",
-                "badge": item.get("status", "Low Stock"),
+                "displayId": display_id,
+                "badge": f"{urgency} Urgency",
                 "icon": "package",
-                "dueTime": "Within 2 Hours",
+                "dueTime": "Immediate Review" if urgency == "Critical" else "Within 2 Hours",
             })
+
+        # If fewer than 2 requests, supplement with low/critical warehouse inventory items
+        if len(pending_requests) < 2:
+            inv_res = (
+                supabase.table("warehouse_inventory")
+                .select("*, resource_types(name, unit, display_id), warehouses(name)")
+                .in_("status", ["Critical", "Low Stock"])
+                .limit(2 - len(pending_requests))
+                .execute()
+            )
+            for inv in (inv_res.data or []):
+                rt = inv.get("resource_types") or {}
+                wh = inv.get("warehouses") or {}
+                item_name = rt.get("name") or "Supplies"
+                unit = rt.get("unit") or "units"
+                wh_name = wh.get("name") or "Central Depot"
+                status = inv.get("status", "Low Stock")
+                tasks.append({
+                    "id": f"task-stock-{inv.get('id')}",
+                    "category": "Logistics & Resupply",
+                    "priority": "High" if status == "Critical" else "Medium",
+                    "title": f"Restock Requisition: {item_name}",
+                    "description": f"Depot {wh_name} level at {inv.get('stock_level', 0)} {unit} (Threshold: {inv.get('min_threshold', 0)}).",
+                    "actionLabel": "Open Logistics Depot",
+                    "link": "/response/resources",
+                    "displayId": rt.get("display_id") or "RES-ALERT",
+                    "badge": status,
+                    "icon": "package",
+                    "dueTime": "Within 2 Hours",
+                })
 
         # 3. Fetch active rescue missions
         mis_res = supabase.table("missions").select("*").eq("status", "In Progress").execute()
@@ -113,6 +161,9 @@ def process_copilot_chat(
     user_name = (current_user or {}).get("name", "Officer")
     user_role = (current_user or {}).get("role", "Disaster Management Officer")
 
+    pending_reqs: List[Dict[str, Any]] = []
+    low_res: List[Dict[str, Any]] = []
+
     try:
         # Load live database metrics
         inc_res = supabase.table("incidents").select("*").execute()
@@ -125,9 +176,12 @@ def process_copilot_chat(
         all_teams = teams_res.data or []
         avail_teams = [t for t in all_teams if t.get("status") == "Available"]
 
-        res_items = supabase.table("resource_items").select("*").execute()
-        all_res_items = res_items.data or []
-        low_res = [r for r in all_res_items if r.get("status") in ("Critical", "Low Stock")]
+        # Query resource requests and inventory according to refined schema
+        req_res = supabase.table("resource_requests").select("*, resource_types(name, unit)").eq("status", "Pending Approval").execute()
+        pending_reqs = req_res.data or []
+
+        inv_res = supabase.table("warehouse_inventory").select("*, resource_types(name, unit), warehouses(name)").in_("status", ["Critical", "Low Stock"]).execute()
+        low_res = inv_res.data or []
 
     except Exception as e:
         logger.warning(f"Error querying live state for copilot chat: {e}")
@@ -138,10 +192,11 @@ def process_copilot_chat(
             f"Salutations, {user_name}! Here are your highest priority items for today:\n\n"
             f"• **{len(unverified_inc)} Unverified Reports** waiting for ground sensor triage.\n"
             f"• **{len(critical_inc)} Critical Disasters** actively impacting evacuation zones.\n"
+            f"• **{len(pending_reqs)} Pending Resource Requests** requiring command authorization.\n"
             f"• **{len(low_res)} Low Stock Alerts** in regional supply depots.\n"
             f"• **{len(avail_teams)} Ready SAR Teams** standing by for deployment."
         )
-        suggestions = ["Review Unverified Incidents", "Check Critical Flood Alerts", "Inspect Supply Depots", "View Available Squads"]
+        suggestions = ["Review Unverified Incidents", "Check Critical Flood Alerts", "Inspect Resource Requests", "View Available Squads"]
 
     elif any(k in msg_clean for k in ["critical", "severe", "worst", "emergency"]):
         if critical_inc:
@@ -172,15 +227,22 @@ def process_copilot_chat(
         )
         suggestions = ["Open Rescue Coordination", "Deploy SMART Force", "Track Squad Locations"]
 
-    elif any(k in msg_clean for k in ["resource", "food", "boat", "medical", "stock", "depot"]):
-        if low_res:
-            items_text = "\n".join(
-                [f"• **{r.get('name')}** at {r.get('warehouse_location')} (Current: {r.get('stock_level')} {r.get('unit')}, Min: {r.get('min_threshold')})" for r in low_res[:3]]
-            )
-            reply = f"📦 **Logistics & Inventory Watch**:\n\n{items_text}\n\nPrompt resupply requisition recommended before nighttime evacuations."
+    elif any(k in msg_clean for k in ["resource", "food", "boat", "medical", "stock", "depot", "request", "requisition"]):
+        items_lines = []
+        for pr in pending_reqs[:2]:
+            rt = pr.get("resource_types") or {}
+            items_lines.append(f"• **Request {pr.get('display_id', 'REQ')}**: {pr.get('quantity_requested', 0)} {rt.get('unit', 'units')} of {rt.get('name', 'supplies')} for {pr.get('district', 'District')} ({pr.get('urgency', 'High')} Urgency)")
+        for lr in low_res[:2]:
+            rt = lr.get("resource_types") or {}
+            wh = lr.get("warehouses") or {}
+            items_lines.append(f"• **Low Stock Alert**: {rt.get('name', 'Supplies')} at {wh.get('name', 'Central Depot')} ({lr.get('stock_level', 0)} {rt.get('unit', 'units')}, Min: {lr.get('min_threshold', 0)})")
+
+        if items_lines:
+            items_text = "\n".join(items_lines)
+            reply = f"📦 **Logistics & Resource Requests Watch**:\n\n{items_text}\n\nPrompt review and authorization recommended before nighttime operations."
         else:
-            reply = "📦 Regional supply depots report sufficient reserves across food packs, rescue boats, and medical supplies."
-        suggestions = ["View Resource Management", "Approve Food Requisition", "Review Logistics Depot"]
+            reply = "📦 Regional supply depots report sufficient reserves and all resource requests have been processed."
+        suggestions = ["View Resource Management", "Approve Resource Requests", "Review Logistics Depot"]
 
     elif any(k in msg_clean for k in ["kelantan", "pahang", "selangor", "district", "location", "weather"]):
         reply = (

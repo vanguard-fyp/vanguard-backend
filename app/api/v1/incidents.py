@@ -82,6 +82,19 @@ def list_evacuation_routes(
     return [EvacuationRouteResponse.model_validate(r) for r in routes]
 
 
+# ─── Disaster-Affected Areas (Polygons & Perimeters) ──────────────────────────
+# NOTE: must be registered before /{incident_id} to prevent path collision.
+
+@router.get("/affected-areas", response_model=List[Dict[str, Any]])
+def list_affected_areas() -> List[Dict[str, Any]]:
+    """Return active disaster impact perimeters and hazard zones for the map overlay.
+
+    Checks the dedicated affected_areas table first, then synthesises dynamic
+    perimeters from live incidents with known coordinates as a fallback.
+    """
+    return mobile_service.list_affected_areas()
+
+
 # ─── Citizen Emergency Assistance Requests (Rescue / Medical) ─────────────────
 
 @router.get("/assistance-requests", response_model=List[AssistanceRequestResponse])

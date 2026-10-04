@@ -726,7 +726,7 @@ def get_state_heatmap(year: str = "2026") -> List[Dict[str, Any]]:
             if pop == 0 and cnt > 0:
                 pop = cnt * 3200
 
-            resp_rate = f"{round((res_cnt / cnt) * 100, 1)}%" if cnt > 0 and str(year) == "2025" else ("96.5%" if cnt > 0 else "-")
+            resp_rate = f"{round((res_cnt / cnt) * 100, 1)}%" if cnt > 0 else "-"
             avg_res = f"{(3.8 + cnt * 0.4):.1f} hrs" if cnt > 0 else "-"
 
             # Build district breakdown list for this state

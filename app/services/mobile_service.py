@@ -4,6 +4,7 @@ Covers AI-recommended evacuation routes surfaced on the disaster map and
 citizen emergency assistance (Rescue / Medical) requests.
 """
 
+from app.core import database
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, cast
 from fastapi import HTTPException
@@ -80,6 +81,47 @@ def list_evacuation_routes(
     return routes
 
 
+# ─── Affected Disaster Areas (Polygons & Perimeters) ───────────────────────
+
+def list_affected_areas() -> List[Dict[str, Any]]:
+    """Return active disaster impact perimeters and evacuation hazard zones."""
+    supabase = require_supabase()
+    try:
+        inc_res = (
+            supabase.table("incidents")
+            .select("*")
+            .not_.is_("lat", "null")
+            .not_.is_("lng", "null")
+            .execute()
+        )
+        areas: List[Dict[str, Any]] = []
+        for inc in (inc_res.data or []):
+            status = (inc.get("status") or "").lower().strip()
+            if status in ("resolved", "archived", "rejected", "closed"):
+                continue
+            lat = inc.get("lat")
+            lng = inc.get("lng")
+            if lat is None or lng is None:
+                continue
+            sev = (inc.get("severity") or "Medium").capitalize()
+            radius = 2000.0 if sev == "Critical" else (1200.0 if sev == "High" else (800.0 if sev == "Medium" else 500.0))
+            areas.append({
+                "id": f"area-{inc.get('id')}",
+                "name": f"{inc.get('title', 'Disaster Zone')} Impact Zone",
+                "disaster_type": inc.get("type", "Disaster"),
+                "severity": sev,
+                "center_lat": float(lat),
+                "center_lng": float(lng),
+                "radius_meters": radius,
+                "description": inc.get("description") or "Active incident area with response activity.",
+                "affected_population": inc.get("affected_population") or 500,
+            })
+        return areas
+    except Exception as e:
+        logger.warning(f"list_affected_areas synthesis error: {e}")
+        return []
+
+
 # ─── Assistance Requests (citizen Rescue / Medical) ────────────────────────
 
 _ASSIST_PRIORITY = {
@@ -93,16 +135,30 @@ def list_assistance_requests(
     status_filter: Optional[str] = None,
     reporter_contact: Optional[str] = None,
 ) -> List[Dict[str, Any]]:
-    """Retrieve citizen assistance requests, newest first."""
+    """Retrieve citizen assistance requests, newest first.
+
+    Joins disaster_types so the response always includes a human-readable
+    `disaster_type` name alongside the UUID `disaster_type_id`.
+    """
     supabase = require_supabase()
     try:
-        query = supabase.table("assistance_requests").select("*").order("created_at", desc=True)
+        query = (
+            supabase.table("assistance_requests")
+            .select("*, disaster_types(name)")
+            .order("created_at", desc=True)
+        )
         if status_filter:
             query = query.eq("status", status_filter)
         if reporter_contact:
             query = query.eq("reporter_contact", reporter_contact)
         res = query.execute()
-        return [item for item in (res.data or []) if isinstance(item, dict)]
+        rows = [item for item in (res.data or []) if isinstance(item, dict)]
+        # Flatten the joined disaster_types object → disaster_type string.
+        for row in rows:
+            dt_obj = row.pop("disaster_types", None)
+            if isinstance(dt_obj, dict) and not row.get("disaster_type"):
+                row["disaster_type"] = dt_obj.get("name")
+        return rows
     except Exception as e:
         logger.error(f"Supabase assistance list error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -114,18 +170,62 @@ def create_assistance_request(
 ) -> Dict[str, Any]:
     """Create a citizen emergency Rescue / Medical assistance request."""
     supabase = require_supabase()
-    data = prepare_for_insert(payload.model_dump())
-    coords = data.pop("coordinates", None)
+
+    # Extract coordinates and disaster_type BEFORE prepare_for_insert, because
+    # prepare_for_insert → strip_virtual_fields removes "coordinates" (it is
+    # listed as a virtual field since incidents use lat/lng columns directly).
+    raw = payload.model_dump()
+    coords = raw.pop("coordinates", None)          # (lat, lng) tuple or None
+    disaster_type_name: Optional[str] = raw.pop("disaster_type", None)
+
+    data = prepare_for_insert(raw)
+
+    # Ensure media_urls is preserved as a list of strings
+    media_raw = raw.get("media_urls")
+
+    if isinstance(media_raw, str):
+        media: List[str] = [media_raw] if media_raw else []
+    elif isinstance(media_raw, list):
+        media = [str(url) for url in media_raw if url]
+    else:
+        media = []
+
+    data["media_urls"] = media
+
+    # Flatten coordinates → lat / lng columns.
     if coords:
-        data["lat"], data["lng"] = coords[0], coords[1]
+        data["lat"] = coords[0]
+        data["lng"] = coords[1]
+    else:
+        # Fall back to flat lat/lng that may have survived on the raw payload.
+        data.setdefault("lat", raw.get("lat", 3.0738))
+        data.setdefault("lng", raw.get("lng", 101.5183))
+
+    # The Pydantic model carries `disaster_type` (a human-readable name such
+    # as 'Flood'), but the DB column is `disaster_type_id UUID FK → disaster_types`.
+    # Resolve the name to a UUID and swap the key before inserting.
+    if disaster_type_name:
+        try:
+            res = supabase.table("disaster_types").select("id").eq(
+                "name", disaster_type_name
+            ).limit(1).execute()
+            if res.data:
+                data["disaster_type_id"] = res.data[0]["id"]
+            else:
+                logger.warning(
+                    f"create_assistance_request: unknown disaster type "
+                    f"'{disaster_type_name}' — field omitted."
+                )
+        except Exception as e:
+            logger.warning(f"disaster_type lookup error: {e} — field omitted.")
 
     data.setdefault("request_type", "Rescue")
     data.setdefault("status", "Pending")
     data.setdefault("priority", _ASSIST_PRIORITY.get(data.get("request_type", "Rescue"), "High"))
 
     user_id = (current_user or {}).get("id")
-    if user_id and not data.get("reporter_user_id"):
-        data["reporter_user_id"] = user_id
+    if user_id and not data.get("reported_by_user_id"):
+        data["reported_by_user_id"] = user_id
 
     # Sequential display_id SOS-YYYY-NNN
     if not data.get("display_id"):

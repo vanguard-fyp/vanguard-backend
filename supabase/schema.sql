@@ -91,7 +91,8 @@ CREATE TABLE IF NOT EXISTS map_pois (
     id              VARCHAR(60)     PRIMARY KEY DEFAULT gen_random_uuid()::text,
     name            TEXT            NOT NULL,
     category        VARCHAR(25)     NOT NULL CHECK (category IN (
-                        'Shelter', 'Hospital', 'School', 'Utility', 'Rescue Team', 'Road Closure'
+                        'Shelter', 'Hospital', 'School', 'Utility', 'Rescue Team', 'Road Closure',
+                        'Fire Station', 'Police Station', 'Other'
                     )),
     lat             NUMERIC(10, 6)  NOT NULL,
     lng             NUMERIC(10, 6)  NOT NULL,
