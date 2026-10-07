@@ -611,21 +611,15 @@ CREATE TABLE IF NOT EXISTS voice_rooms (
             )
         ),
         CONSTRAINT chk_room_participants_valid CHECK (
-            (
-                requester_id IS NULL
-                AND helper_id IS NULL
-            )
-            OR (
-                (
-                    requester_id IS NOT NULL
-                    AND helper_id IS NULL
-                    AND is_ai = TRUE
-                )
-                OR (
-                    requester_id IS NOT NULL
-                    AND helper_id IS NOT NULL
-                    AND is_ai = FALSE
-                )
+            -- A room always needs a requester.
+            -- Human rooms: both sides required, is_ai must be false.
+            -- AI rooms: requester required, helper_id is optional (may be
+            --   a named AI user or NULL for an anonymous AI session).
+            requester_id IS NOT NULL
+            AND (
+                is_ai = FALSE AND helper_id IS NOT NULL
+                OR
+                is_ai = TRUE
             )
         )
 );
@@ -938,3 +932,116 @@ SELECT USING (bucket_id = 'citizen_reports');
 DROP POLICY IF EXISTS "Public Insert citizen_reports" ON storage.objects;
 CREATE POLICY "Public Insert citizen_reports" ON storage.objects FOR
 INSERT WITH CHECK (bucket_id = 'citizen_reports');
+
+-- ============================================================
+-- Supabase Realtime: voice_rooms must be in the publication so
+-- mobile clients receive INSERT events for new matched rooms.
+-- ============================================================
+ALTER PUBLICATION supabase_realtime ADD TABLE voice_rooms;
+
+-- ============================================================
+-- Atomic matching function
+-- Performs SELECT FOR UPDATE SKIP LOCKED + INSERT voice_rooms +
+-- UPDATE user_availability in a single serialisable transaction,
+-- eliminating the double-match race condition.
+--
+-- p_user_id is TEXT (Supabase auth.uid() is a UUID but arrives as
+-- text from the edge function JSON body). It is cast to UUID at the
+-- point of use so it matches the UUID primary keys in this schema.
+--
+-- Called by the match-users edge function via:
+--   supabase.rpc('match_users_atomic', { ... })
+-- ============================================================
+CREATE OR REPLACE FUNCTION match_users_atomic(
+    p_user_id        TEXT,       -- caller's Supabase auth UID (cast → UUID inside)
+    p_role           TEXT,       -- 'requester' | 'helper'
+    p_requester_uid  BIGINT,     -- pre-generated Agora UID for the requester side
+    p_helper_uid     BIGINT,     -- pre-generated Agora UID for the helper side
+    p_room_id        TEXT        -- pre-generated Agora channel name / room identifier
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+    v_counterpart_role  TEXT;
+    v_counterpart_id    UUID;   -- UUID to match user_availability.user_id type
+    v_caller_uuid       UUID;
+    v_requester_id      UUID;
+    v_helper_id         UUID;
+    v_room              JSONB;
+BEGIN
+    -- Cast caller's text ID to UUID once; fail fast if it's malformed.
+    v_caller_uuid      := p_user_id::UUID;
+    v_counterpart_role := CASE WHEN p_role = 'requester' THEN 'helper' ELSE 'requester' END;
+
+    -- Lock the best available counterpart row so no concurrent call can
+    -- claim the same person. SKIP LOCKED returns immediately with NULL
+    -- if another transaction already holds the lock on that row.
+    SELECT user_id INTO v_counterpart_id
+    FROM user_availability
+    WHERE role         = v_counterpart_role
+      AND is_available = TRUE
+      AND user_id     <> v_caller_uuid
+    ORDER BY last_active DESC
+    LIMIT 1
+    FOR UPDATE SKIP LOCKED;
+
+    IF v_counterpart_id IS NULL THEN
+        RETURN jsonb_build_object('matched', FALSE);
+    END IF;
+
+    -- Assign requester / helper roles based on the caller's role.
+    IF p_role = 'requester' THEN
+        v_requester_id := v_caller_uuid;
+        v_helper_id    := v_counterpart_id;
+    ELSE
+        v_requester_id := v_counterpart_id;
+        v_helper_id    := v_caller_uuid;
+    END IF;
+
+    -- Insert the voice_rooms row while we still hold the advisory lock.
+    INSERT INTO voice_rooms (
+        room_id,
+        requester_id,
+        helper_id,
+        requester_agora_uid,
+        helper_agora_uid,
+        status,
+        is_ai,
+        created_at
+    ) VALUES (
+        p_room_id,
+        v_requester_id,
+        v_helper_id,
+        p_requester_uid,
+        p_helper_uid,
+        'active',
+        FALSE,
+        NOW()
+    )
+    RETURNING to_jsonb(voice_rooms.*) INTO v_room;
+
+    -- Atomically remove both participants from the available pool.
+    UPDATE user_availability
+    SET is_available = FALSE
+    WHERE user_id IN (v_requester_id, v_helper_id);
+
+    RETURN jsonb_build_object(
+        'matched',      TRUE,
+        'room',         v_room,
+        -- Return as text so the edge function can pass them back in JSON
+        -- without needing to know the internal UUID type.
+        'requester_id', v_requester_id::TEXT,
+        'helper_id',    v_helper_id::TEXT
+    );
+END;
+$$;
+
+-- Drop the TEXT-typed overload added in an earlier draft (if it exists)
+-- so there is only one canonical signature.
+DROP FUNCTION IF EXISTS match_users_atomic(TEXT, TEXT, BIGINT, BIGINT, TEXT);
+
+-- Recreate with the correct signature (above) and grant execute.
+GRANT EXECUTE ON FUNCTION match_users_atomic(TEXT, TEXT, BIGINT, BIGINT, TEXT)
+    TO service_role, authenticated, anon;

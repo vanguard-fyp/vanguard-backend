@@ -1,7 +1,9 @@
 // Supabase Edge Function: match-users
 // Pairs a "requester" with an available "helper" (or vice versa) into a
-// voice_rooms row. If no counterpart is available it returns
-// { matched: false } so the mobile app's AI-fallback timer can take over.
+// voice_rooms row using an atomic Postgres function (match_users_atomic) that
+// holds a FOR UPDATE SKIP LOCKED lock, preventing the double-match race
+// condition.  If no counterpart is available it returns { matched: false } so
+// the mobile app's AI-fallback timer can take over.
 //
 // Deploy:
 //   supabase functions deploy match-users --no-verify-jwt
@@ -18,7 +20,7 @@ const corsHeaders = {
 };
 
 // ---------------------------------------------------------------------------
-// Helpers (defined before serve() so they're available for all early-returns)
+// Helpers
 // ---------------------------------------------------------------------------
 
 function json(body: unknown, status: number): Response {
@@ -41,25 +43,41 @@ async function fetchAgoraToken(
   uid: number,
 ): Promise<string | null> {
   try {
-    console.log(`[match-users] Fetching Agora token — channel=${channelName} uid=${uid}`);
-    const { data, error } = await supabase.functions.invoke("gen-agora-tokens", {
-      body: { channelName, uid },
-    });
+    console.log(
+      `[match-users] Fetching Agora token — channel=${channelName} uid=${uid}`,
+    );
+    const { data, error } = await supabase.functions.invoke(
+      "gen-agora-tokens",
+      { body: { channelName, uid } },
+    );
     if (error) {
-      console.error(`[match-users] gen-agora-tokens error for uid=${uid}:`, JSON.stringify(error));
+      console.error(
+        `[match-users] gen-agora-tokens error for uid=${uid}:`,
+        JSON.stringify(error),
+      );
       return null;
     }
     if (!data?.token) {
-      console.warn(`[match-users] gen-agora-tokens returned no token for uid=${uid}. data=`, JSON.stringify(data));
+      console.warn(
+        `[match-users] gen-agora-tokens returned no token for uid=${uid}. data=`,
+        JSON.stringify(data),
+      );
       return null;
     }
     console.log(`[match-users] Agora token OK for uid=${uid}`);
     return data.token as string;
   } catch (e) {
-    console.error(`[match-users] fetchAgoraToken threw for uid=${uid}:`, String(e));
+    console.error(
+      `[match-users] fetchAgoraToken threw for uid=${uid}:`,
+      String(e),
+    );
     return null;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Main handler
+// ---------------------------------------------------------------------------
 
 serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -68,11 +86,24 @@ serve(async (req) => {
 
   try {
     const { user_id, role } = await req.json();
-    console.log(`[match-users] Request received — user_id=${user_id} role=${role}`);
+    console.log(
+      `[match-users] Request received — user_id=${user_id} role=${role}`,
+    );
 
     if (!user_id || !role) {
       console.warn("[match-users] Missing user_id or role");
-      return json({ matched: false, error: "user_id and role are required" }, 400);
+      return json(
+        { matched: false, error: "user_id and role are required" },
+        400,
+      );
+    }
+
+    if (role !== "requester" && role !== "helper") {
+      console.warn(`[match-users] Invalid role: ${role}`);
+      return json(
+        { matched: false, error: 'role must be "requester" or "helper"' },
+        400,
+      );
     }
 
     const supabase = createClient(
@@ -81,99 +112,102 @@ serve(async (req) => {
         Deno.env.get("SUPABASE_SECRET_KEYS") ||
         Deno.env.get("SUPABASE_ANON_KEY")!,
     );
-    console.log(`[match-users] Supabase client created. URL=${Deno.env.get("SUPABASE_URL")}`);
+    console.log(
+      `[match-users] Supabase client created. URL=${Deno.env.get("SUPABASE_URL")}`,
+    );
 
-    // Look for an available counterpart with the opposite role.
-    const counterpartRole = role === "requester" ? "helper" : "requester";
-    console.log(`[match-users] Searching user_availability for counterpartRole=${counterpartRole}`);
-
-    const { data: candidates, error: findErr } = await supabase
-      .from("user_availability")
-      .select("user_id, role, is_available, last_active")
-      .eq("role", counterpartRole)
-      .eq("is_available", true)
-      .neq("user_id", user_id)
-      .order("last_active", { ascending: false })
-      .limit(1);
-
-    if (findErr) {
-      console.error("[match-users] user_availability query error:", JSON.stringify(findErr));
-      return json({ matched: false, error: findErr.message }, 500);
-    }
-
-    console.log(`[match-users] Candidates found: ${candidates?.length ?? 0}`, JSON.stringify(candidates));
-
-    if (!candidates || candidates.length === 0) {
-      // No one waiting — the client will fall back to the AI assistant.
-      console.log("[match-users] No counterpart available — returning matched:false");
-      return json({ matched: false }, 200);
-    }
-
-    const counterpart = candidates[0].user_id as string;
-    const requesterId = role === "requester" ? user_id : counterpart;
-    const helperId = role === "requester" ? counterpart : user_id;
-    console.log(`[match-users] Matched — requesterId=${requesterId} helperId=${helperId}`);
-
-    // Collision-resistant channel name.
-    const roomId = `room-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
-    console.log(`[match-users] Generated roomId=${roomId}`);
-
-    // Assign unique Agora UIDs (must be distinct per channel).
+    // -----------------------------------------------------------------------
+    // Pre-generate UIDs and room_id so the atomic Postgres function can insert
+    // them in a single transaction (no round-trip for token generation inside
+    // the transaction, which would hold locks too long).
+    // -----------------------------------------------------------------------
     let requesterUid = generateUid();
     let helperUid = generateUid();
     while (helperUid === requesterUid) helperUid = generateUid();
-    console.log(`[match-users] UIDs — requesterAgoraUid=${requesterUid} helperAgoraUid=${helperUid}`);
 
-    // Fetch Agora tokens for both participants (null = token-less project).
+    const roomId = `room-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`;
+    console.log(
+      `[match-users] Pre-generated roomId=${roomId} requesterUid=${requesterUid} helperUid=${helperUid}`,
+    );
+
+    // -----------------------------------------------------------------------
+    // Call the atomic Postgres function — this does SELECT FOR UPDATE SKIP
+    // LOCKED + INSERT voice_rooms + UPDATE user_availability in one tx,
+    // eliminating the double-match race condition.
+    // -----------------------------------------------------------------------
+    console.log("[match-users] Calling match_users_atomic RPC...");
+    const { data: rpcResult, error: rpcErr } = await supabase.rpc(
+      "match_users_atomic",
+      {
+        p_user_id: user_id,
+        p_role: role,
+        p_requester_uid: requesterUid,
+        p_helper_uid: helperUid,
+        p_room_id: roomId,
+      },
+    );
+
+    if (rpcErr) {
+      console.error(
+        "[match-users] match_users_atomic RPC error:",
+        JSON.stringify(rpcErr),
+      );
+      return json({ matched: false, error: rpcErr.message }, 500);
+    }
+
+    console.log(
+      "[match-users] match_users_atomic result:",
+      JSON.stringify(rpcResult),
+    );
+
+    if (!rpcResult?.matched) {
+      // No counterpart available — client AI-fallback timer will take over.
+      console.log(
+        "[match-users] No counterpart available — returning matched:false",
+      );
+      return json({ matched: false }, 200);
+    }
+
+    const room = rpcResult.room;
+    const requesterId: string = rpcResult.requester_id;
+    const helperId: string = rpcResult.helper_id;
+    console.log(
+      `[match-users] Matched — requesterId=${requesterId} helperId=${helperId} roomId=${roomId}`,
+    );
+
+    // -----------------------------------------------------------------------
+    // Fetch Agora tokens for both participants AFTER the transaction commits so
+    // we don't hold DB locks during the HTTP call to gen-agora-tokens.
+    // -----------------------------------------------------------------------
     const [requesterToken, helperToken] = await Promise.all([
       fetchAgoraToken(supabase, roomId, requesterUid),
       fetchAgoraToken(supabase, roomId, helperUid),
     ]);
-    console.log(`[match-users] Tokens — requesterToken=${requesterToken ? "ok" : "null"} helperToken=${helperToken ? "ok" : "null"}`);
+    console.log(
+      `[match-users] Tokens — requesterToken=${requesterToken ? "ok" : "null"} helperToken=${helperToken ? "ok" : "null"}`,
+    );
 
-    console.log("[match-users] Inserting voice_rooms row...");
-    const { data: room, error: roomErr } = await supabase
-      .from("voice_rooms")
-      .insert({
-        room_id: roomId,
-        requester_id: requesterId,
-        helper_id: helperId,
-        requester_agora_uid: requesterUid,
-        helper_agora_uid: helperUid,
-        status: "active",
-        is_ai: false,
-        // agora_token does not exist in refine-schema — tokens are returned
-        // in the response body and fetched by the client via gen-agora-tokens.
-        created_at: new Date().toISOString(),
-      })
-      .select()
-      .single();
-
-    if (roomErr) {
-      console.error("[match-users] voice_rooms insert error:", JSON.stringify(roomErr));
-      return json({ matched: false, error: roomErr.message }, 500);
-    }
-    console.log("[match-users] voice_rooms row created:", JSON.stringify(room));
-
-    // Take both parties out of the available pool.
-    const { error: availErr } = await supabase
-      .from("user_availability")
-      .update({ is_available: false })
-      .in("user_id", [requesterId, helperId]);
-    if (availErr) {
-      console.warn("[match-users] Failed to mark users unavailable:", JSON.stringify(availErr));
-    } else {
-      console.log("[match-users] Marked both users unavailable.");
-    }
-
-    // Return the room + helper's token so the helper can join without
-    // an extra round-trip to gen-agora-tokens.
+    // Return the room + BOTH tokens.
+    // • The HTTP response goes back to the caller (requester or helper).
+    // • The counterpart receives the INSERT via Supabase Realtime, but their
+    //   token is NOT in the realtime payload — MatchingService must call
+    //   gen-agora-tokens for the counterpart side (see matching_service.dart).
+    //   We embed both tokens here so the caller can pass their own token
+    //   directly without a second round-trip.
     console.log("[match-users] Success — returning matched:true");
-    return json({ matched: true, room, helperToken }, 200);
+    return json(
+      {
+        matched: true,
+        room,
+        requesterToken,
+        helperToken,
+        // Caller-role convenience field so MatchingService can pick the right token.
+        callerRole: role,
+      },
+      200,
+    );
   } catch (err) {
     console.error("[match-users] Unhandled exception:", String(err));
     return json({ matched: false, error: String(err) }, 500);
   }
 });
-
-// json() helper has been moved above serve() — see top of file.

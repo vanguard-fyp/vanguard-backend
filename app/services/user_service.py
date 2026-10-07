@@ -5,64 +5,117 @@ from app.models.user import UserCreate, UserUpdate
 from app.services.base import require_supabase
 from app.core.logger import logger
 
+def get_auth_field(auth_user: Any, field_name: str) -> Any:
+    """Safely get a field from a Supabase Auth user object or dictionary."""
+    if auth_user is None:
+        return None
+
+    if isinstance(auth_user, dict):
+        return auth_user.get(field_name)
+
+    return getattr(auth_user, field_name, None)
+
 
 def list_users() -> List[Dict[str, Any]]:
     """Retrieve registered disaster command officers and personnel enriched with Supabase Auth last_active."""
+
     supabase = require_supabase()
+
     try:
         res = supabase.table("users").select("*").order("id").execute()
         users = cast(List[Dict[str, Any]], res.data or [])
 
-        # Fetch auth users to get exact last_sign_in_at timing
         auth_users_map: Dict[str, Any] = {}
         auth_email_map: Dict[str, Any] = {}
+
         try:
             auth_response = supabase.auth.admin.list_users()
-            auth_users_list = (
-                auth_response
-                if isinstance(auth_response, list)
-                else getattr(auth_response, "users", [])
-            )
-            for au in auth_users_list:
-                uid = getattr(au, "id", None) or (au.get("id") if isinstance(au, dict) else None)
-                uemail = getattr(au, "email", None) or (
-                    au.get("email") if isinstance(au, dict) else None
+
+            if isinstance(auth_response, list):
+                auth_users_list = auth_response
+            else:
+                auth_users_list = getattr(
+                    auth_response,
+                    "users",
+                    []
                 )
+
+            # Build lookup maps
+            for au in auth_users_list:
+
+                uid = get_auth_field(au, "id")
+                uemail = get_auth_field(au, "email")
+
+                last_sign_in = get_auth_field(
+                    au,
+                    "last_sign_in_at"
+                )
+
                 if uid:
                     auth_users_map[str(uid)] = au
+
                 if uemail:
-                    auth_email_map[str(uemail).strip().lower()] = au
+                    auth_email_map[
+                        str(uemail).strip().lower()
+                    ] = au
+
         except Exception as ae:
-            logger.warning(f"Could not fetch Supabase auth users for last_active enrichment: {ae}")
+            logger.warning(
+                f"Could not fetch Supabase auth users "
+                f"for last_active enrichment: {ae}"
+            )
 
         for u in users:
-            uid = str(u.get("id", ""))
-            uemail = str(u.get("email", "")).strip().lower()
-            auth_user = auth_users_map.get(uid) or auth_email_map.get(uemail)
 
-            last_active = None
+            uid = str(u.get("id", "")).strip()
+
+            uemail = str(
+                u.get("email", "")
+            ).strip().lower()
+
+            # Match by UUID first, then email
+            auth_user = (
+                auth_users_map.get(uid)
+                or auth_email_map.get(uemail)
+            )
+
+            last_sign_in = None
+
             if auth_user:
-                last_sign_in = getattr(auth_user, "last_sign_in_at", None) or (
-                    auth_user.get("last_sign_in_at") if isinstance(auth_user, dict) else None
+
+                last_sign_in = get_auth_field(
+                    auth_user,
+                    "last_sign_in_at"
                 )
-                if last_sign_in:
-                    last_active = (
+
+            if last_sign_in is not None:
+
+                if hasattr(last_sign_in, "isoformat"):
+                    u["last_active"] = (
                         last_sign_in.isoformat()
-                        if hasattr(last_sign_in, "isoformat")
-                        else str(last_sign_in)
+                    )
+                else:
+                    u["last_active"] = str(
+                        last_sign_in
                     )
 
-            if not last_active:
-                last_active = u.get("last_active") or "Never"
-
-            u["last_active"] = last_active
+            else:
+                u["last_active"] = "Never"
 
         return users
+
     except HTTPException:
         raise
+
     except Exception as e:
-        logger.error(f"Supabase users list error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error(
+            f"Supabase users list error: {e}"
+        )
+
+        raise HTTPException(
+            status_code=500,
+            detail=str(e)
+        )
 
 
 def create_user(payload: UserCreate, creator_name: str = "Admin") -> Dict[str, Any]:
