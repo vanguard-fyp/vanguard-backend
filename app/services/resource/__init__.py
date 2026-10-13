@@ -1,0 +1,1 @@
+from app.services.resource.resource_service import *

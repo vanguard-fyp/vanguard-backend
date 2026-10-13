@@ -37,3 +37,22 @@ def get_supabase_client() -> Optional[Client]:
     except Exception as e:
         logger.error(f"Failed to connect to Supabase: {e}.")
         return None
+
+
+def new_auth_client() -> Optional[Client]:
+    """A throwaway client for password sign-in.
+
+    supabase-py stores a signed-in session on the client it was called on and
+    switches that client's database Authorization header to the user's token.
+    Signing in on the shared service-role client would therefore make every
+    later backend query run as that user (role ``authenticated``), which breaks
+    backend-only tables and leaks one user's identity into all requests. Use a
+    fresh client for auth calls and discard it.
+    """
+    if not settings.is_supabase_configured or create_client is None:
+        return None
+    try:
+        return create_client(settings.SUPABASE_URL, settings.SUPABASE_KEY or settings.SUPABASE_SERVICE_ROLE_KEY)
+    except Exception as e:  # noqa: BLE001
+        logger.error(f"Failed to create Supabase auth client: {e}.")
+        return None

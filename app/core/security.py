@@ -236,6 +236,10 @@ def get_current_user(
                 "agency": "NADMA Malaysia",
                 "status": "Active",
                 "last_active": "Just now",
+                # Marks the unauthenticated development identity so that
+                # approval endpoints (dispatch, allocation, publication) can
+                # refuse it: approvals must come from a real authenticated user.
+                "auth_source": "dev_fallback",
             }
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -305,3 +309,28 @@ def require_permission(required_permission: str) -> Callable[..., Dict[str, Any]
             detail=f"Access denied. Missing permission: '{required_permission}'.",
         )
     return permission_checker
+
+
+def require_approver(required_permission: str) -> Callable[..., Dict[str, Any]]:
+    """Permission check for HUMAN APPROVAL of a side effect (dispatch, allocation,
+    publication). In addition to :func:`require_permission` it rejects the
+    unauthenticated development fallback identity and any identity without a
+    UUID user id, so the recorded approver is always a real, authenticated user
+    taken from the verified token — never from the request body."""
+    checker = require_permission(required_permission)
+
+    def approver_checker(current_user: Dict[str, Any] = Depends(checker)) -> Dict[str, Any]:
+        import uuid as _uuid
+
+        if current_user.get("auth_source") == "dev_fallback":
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Approval requires a signed-in officer (no development fallback identity).",
+            )
+        try:
+            _uuid.UUID(str(current_user.get("id")))
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Approver identity is invalid.")
+        return current_user
+
+    return approver_checker

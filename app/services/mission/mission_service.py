@@ -1,0 +1,648 @@
+from datetime import datetime, timezone, timedelta
+from typing import Any, Dict, List, Optional, cast
+from fastapi import HTTPException
+
+from app.models.mission import (
+    MissionCreate,
+    MissionUpdate,
+    RescueTeamCreate,
+    RescueTeamUpdate,
+)
+from app.services.base import (
+    require_supabase,
+    to_snake_case_dict,
+    prepare_for_insert,
+    strip_virtual_fields,
+    get_myr_now_iso,
+)
+from app.core.cache import clear_cache
+from app.core.logger import logger
+
+# Rescue team CRUD lives in rescue_team_service; re-exported for backward compatibility.
+from app.services.mission.rescue_team_service import (
+    create_rescue_team,
+    delete_rescue_team,
+    list_rescue_teams,
+    update_rescue_team,
+)
+
+_VALID_MISSION_STATUSES = {"Pending", "In Progress", "Completed", "Aborted"}
+
+
+# ─── Rescue Teams ─────────────────────────────────────────────────────────────
+
+def _find_mission_row(supabase: Any, mission_id: str) -> Optional[Dict[str, Any]]:
+    """Helper to locate a mission row by UUID, display_id (MIS-001), or ILIKE match."""
+    if not mission_id:
+        return None
+    clean = str(mission_id).strip()
+
+    res = supabase.table("missions").select("*").eq("id", clean).execute()
+    if res.data and len(res.data) > 0:
+        return cast(Dict[str, Any], res.data[0])
+
+    res_disp = supabase.table("missions").select("*").ilike("display_id", clean).execute()
+    if res_disp.data and len(res_disp.data) > 0:
+        return cast(Dict[str, Any], res_disp.data[0])
+
+    return None
+
+
+# ─── Missions ─────────────────────────────────────────────────────────────────
+
+def _enrich_missions_with_teams_and_incident(supabase: Any, missions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Enrich mission dictionaries with joined mission_assignments, teams, and incident details."""
+    if not missions:
+        return []
+
+    mission_ids = [m["id"] for m in missions if m.get("id")]
+    incident_ids = list({m["incident_id"] for m in missions if m.get("incident_id")})
+
+    # 1. Fetch all assignments
+    assignments_by_mission: Dict[str, List[Dict[str, Any]]] = {mid: [] for mid in mission_ids}
+    all_team_ids: List[str] = []
+    if mission_ids:
+        try:
+            assign_res = supabase.table("mission_assignments").select("*").in_("mission_id", mission_ids).execute()
+            for a in (assign_res.data or []):
+                mid = a.get("mission_id")
+                if mid in assignments_by_mission:
+                    assignments_by_mission[mid].append(a)
+                tid = a.get("team_id")
+                if tid:
+                    all_team_ids.append(tid)
+        except Exception as e:
+            logger.warning(f"Could not load mission assignments: {e}")
+
+    # 2. Fetch rescue teams
+    teams_by_id: Dict[str, Dict[str, Any]] = {}
+    if all_team_ids:
+        try:
+            team_res = supabase.table("rescue_teams").select("*").in_("id", list(set(all_team_ids))).execute()
+            for t in (team_res.data or []):
+                teams_by_id[t["id"]] = t
+        except Exception as e:
+            logger.warning(f"Could not load rescue teams for missions: {e}")
+
+    # 3. Fetch incidents
+    incidents_by_id: Dict[str, Dict[str, Any]] = {}
+    if incident_ids:
+        try:
+            inc_res = supabase.table("incidents").select("id, display_id, title, location, state, district, severity, status").in_("id", incident_ids).execute()
+            for inc in (inc_res.data or []):
+                incidents_by_id[inc["id"]] = inc
+        except Exception as e:
+            logger.warning(f"Could not load incidents for missions: {e}")
+
+    enriched = []
+    for m in missions:
+        item = dict(m)
+        mid = item.get("id")
+        assignments = assignments_by_mission.get(mid, []) if mid is not None else []
+        item_teams = []
+        team_ids = []
+        for a in assignments:
+            tid = a.get("team_id")
+            if tid:
+                team_ids.append(tid)
+                team_data = teams_by_id.get(tid)
+                if team_data:
+                    item_teams.append({
+                        **team_data,
+                        "assignment_status": a.get("status", "Assigned"),
+                        "assignment_id": a.get("id"),
+                        "assigned_personnel": a.get("assigned_personnel"),
+                        "selection_source": a.get("selection_source"),
+                        "approved_by_user_id": a.get("approved_by_user_id"),
+                        "approved_at": a.get("approved_at"),
+                    })
+                else:
+                    item_teams.append({
+                        "id": tid,
+                        "name": f"Team {tid}",
+                        "assignment_status": a.get("status", "Assigned")
+                    })
+
+        item["team_ids"] = team_ids
+        item["teams"] = item_teams
+        item["assignments"] = assignments
+
+        # Backward compatibility aliases for frontend components expecting single team fields
+        if item_teams:
+            primary_team = item_teams[0]
+            item["assigned_team_id"] = primary_team.get("id")
+            item["team_name"] = primary_team.get("name")
+            item["agency"] = primary_team.get("agency")
+        else:
+            item["assigned_team_id"] = None
+            item["team_name"] = "Unassigned"
+            item["agency"] = None
+
+        incident_id = item.get("incident_id")
+        if incident_id is not None:
+            inc = incidents_by_id.get(incident_id)
+        else:
+            inc = None
+
+        if inc:
+            item["incident_title"] = inc.get("title")
+            item["incident_location"] = inc.get("location")
+            item["incident_state"] = inc.get("state")
+            item["incident_district"] = inc.get("district")
+            item["incident_display_id"] = inc.get("display_id")
+
+        enriched.append(item)
+
+    return enriched
+
+
+def list_missions() -> List[Dict[str, Any]]:
+    """Retrieve active and completed tactical disaster rescue missions."""
+    supabase = require_supabase()
+    try:
+        res = supabase.table("missions").select("*").order("created_at", desc=True).execute()
+        raw_missions = cast(List[Dict[str, Any]], res.data or [])
+        return _enrich_missions_with_teams_and_incident(supabase, raw_missions)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Supabase mission list error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+def get_mission(mission_id: str) -> Dict[str, Any]:
+    """Single enriched mission (teams + assignments + incident)."""
+    supabase = require_supabase()
+    row = _find_mission_row(supabase, mission_id)
+    if not row:
+        raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
+    enriched = _enrich_missions_with_teams_and_incident(supabase, [row])
+    return enriched[0] if enriched else row
+
+
+def list_missions_page(
+    *, limit: int, offset: int, status_filter: Optional[str] = None, incident_id: Optional[str] = None
+) -> tuple:
+    """Server-side page of missions (created_at desc, id desc) and filtered total."""
+    from app.services.pagination import paginate
+
+    supabase = require_supabase()
+
+    def build(q: Any) -> Any:
+        if status_filter:
+            q = q.eq("status", status_filter)
+        if incident_id:
+            q = q.eq("incident_id", incident_id)
+        return q
+
+    rows, total = paginate(
+        supabase, "missions", "*", build,
+        order=[("created_at", True), ("id", True)], limit=limit, offset=offset,
+    )
+    return _enrich_missions_with_teams_and_incident(supabase, rows), total
+
+
+def get_rescue_recommendation(incident_id: str) -> Dict[str, Any]:
+    """Latest persisted AI rescue suggestion, re-checked against current capacity."""
+    from app.services.intelligence import pipeline, repository as repo
+    from app.services.mission.capacity_service import load_capacity_snapshot
+
+    supabase = require_supabase()
+    incident = pipeline.load_incident(supabase, incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
+    row = repo.latest(supabase, str(incident["id"]), repo.USABLE_STATUSES)
+    model = repo.to_model(row)
+    if model is None:
+        active = repo.latest(supabase, str(incident["id"]))
+        return {
+            "incident_id": str(incident["id"]),
+            "status": "unavailable",
+            "analysis_status": (active or {}).get("status", "not_analysed"),
+            "message": "No completed AI assessment is available for this incident yet.",
+            "suggested_teams": [],
+        }
+    rescue = dict(model.rescue_recommendation or {})
+    teams, capacity = load_capacity_snapshot(supabase)
+    names = {str(t.get("id")): t for t in teams}
+    checked = []
+    for s in rescue.get("suggested_teams") or []:
+        cap = capacity.get(str(s.get("team_id")), {})
+        available_now = int(cap.get("available_personnel") or 0)
+        checked.append({
+            **s,
+            "name": s.get("name") or names.get(str(s.get("team_id")), {}).get("name"),
+            "available_now": available_now,
+            "eligible_now": bool(cap.get("eligible")),
+            "still_feasible": bool(cap.get("eligible")) and available_now >= int(s.get("recommended_personnel") or 1),
+        })
+    return {
+        "incident_id": str(incident["id"]),
+        "status": rescue.get("status", "unavailable"),
+        "assessment_id": model.id,
+        "assessment_version": model.version,
+        "generated_at": model.completed_at,
+        "is_stale": model.is_stale,
+        "required_personnel": rescue.get("required_personnel"),
+        "required_personnel_basis": rescue.get("required_personnel_basis"),
+        "covered_personnel": rescue.get("covered_personnel"),
+        "shortfall_personnel": rescue.get("shortfall_personnel"),
+        "mission_title": rescue.get("mission_title"),
+        "mission_objective": rescue.get("mission_objective"),
+        "suggested_teams": checked,
+        "excluded": rescue.get("excluded") or [],
+        "advisory_only": True,
+        "message": rescue.get("reason"),
+    }
+
+
+def reset_mission_assignments(mission_id: str, team_ids: List[str]) -> Dict[str, Any]:
+    """
+    Clear all existing assignments for a mission and replace them with the
+    provided team_ids. Use this to fix missions that were wrongly assigned
+    (e.g. by the broken repair function) or to re-assign teams.
+
+    Steps:
+      1. Delete all existing mission_assignments rows for this mission.
+      2. Reset any previously-assigned teams back to Available (if they have no
+         other active missions).
+      3. Insert fresh assignments for the supplied team_ids.
+      4. Mark the new teams as Deployed.
+      5. Return the enriched mission dict.
+    """
+    supabase = require_supabase()
+    existing = _find_mission_row(supabase, mission_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
+    real_id = existing["id"]
+
+    now_iso = get_myr_now_iso()
+
+    # 1. Fetch current assignments so we can release teams after clearing
+    try:
+        old_assign_res = supabase.table("mission_assignments").select("team_id").eq("mission_id", real_id).execute()
+        old_team_ids = [r["team_id"] for r in (old_assign_res.data or []) if r.get("team_id")]
+    except Exception as e:
+        logger.warning(f"Could not fetch old assignments for mission {real_id}: {e}")
+        # old_team_ids = []
+
+    # 2. Delete stale assignments
+    try:
+        supabase.table("mission_assignments").delete().eq("mission_id", real_id).execute()
+        logger.info(f"Cleared assignments for mission {real_id} (had {len(old_team_ids)} team(s))")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to clear assignments: {e}")
+
+    # 3. Release previously-assigned teams that no longer have active missions
+    _release_teams_if_idle(supabase, old_team_ids, mission_id_to_exclude=real_id)
+
+    # 4. Insert new assignments
+    if team_ids:
+        # Validate that all requested teams exist
+        teams_res = supabase.table("rescue_teams").select("id").in_("id", team_ids).execute()
+        found_ids = {t["id"] for t in (teams_res.data or [])}
+        missing = [tid for tid in team_ids if tid not in found_ids]
+        if missing:
+            raise HTTPException(status_code=404, detail=f"Rescue team(s) not found: {', '.join(missing)}")
+
+        logger.info(f"Inserting assignments for mission {mission_id} with team_ids: {team_ids}")
+        assignments = [
+            {"mission_id": real_id, "team_id": tid, "status": "Assigned", "assigned_at": now_iso}
+            for tid in team_ids
+        ]
+        try:
+            supabase.table("mission_assignments").insert(assignments).execute()
+            supabase.table("rescue_teams").update({"status": "Deployed"}).in_("id", team_ids).execute()
+            logger.info(f"Re-assigned mission {real_id} to teams {team_ids}")
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Failed to insert new assignments: {e}")
+
+    clear_cache()
+    enriched = _enrich_missions_with_teams_and_incident(supabase, [existing])
+    return enriched[0] if enriched else existing
+
+
+def create_mission(payload: MissionCreate) -> Dict[str, Any]:
+    """Dispatch a new rescue mission with one or multiple assigned teams."""
+    supabase = require_supabase()
+
+    # Extract team IDs BEFORE prepare_for_insert strips them
+    raw_payload = payload.model_dump()
+    team_ids: List[str] = raw_payload.get("team_ids") or []
+    legacy_team_id = raw_payload.get("assigned_team_id")
+    if legacy_team_id and legacy_team_id not in team_ids:
+        team_ids.append(legacy_team_id)
+    team_ids = list(dict.fromkeys(team_ids))  # Remove duplicates
+
+    data = prepare_for_insert(raw_payload, id_prefix="MIS")
+    now_dt = datetime.now(timezone.utc)
+
+    # Clean display ID
+    if not data.get("display_id"):
+        year = now_dt.year
+        try:
+            count_res = supabase.table("missions").select("id", count="exact").execute()
+            count = (count_res.count or 0) + 1
+        except Exception:
+            count = 1
+        data["display_id"] = f"MIS-{year}-{count:03d}"
+
+    
+    # Strip any extra UI fields not in missions table
+    data.pop("teams", None)
+    data.pop("team_name", None)
+    data.pop("agency", None)
+    data.pop("incident_title", None)
+    data.pop("incident_location", None)
+    data.pop("assigned_time", None)
+
+    # Ensure estimated_completion is ISO 8601
+    est = data.get("estimated_completion", "")
+    try:
+        datetime.fromisoformat(str(est).replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        data["estimated_completion"] = (now_dt + timedelta(hours=6)).isoformat()
+
+    try:
+        # Validate incident
+        incident_res = supabase.table("incidents").select("id, status, title").eq("id", data["incident_id"]).execute()
+        if not incident_res.data:
+            raise HTTPException(status_code=404, detail=f"Incident {data['incident_id']} not found")
+        if team_ids:
+            teams_res = supabase.table("rescue_teams").select("id").in_("id", team_ids).execute()
+            found_team_ids = {str(team["id"]) for team in (teams_res.data or [])}
+            missing_team_ids = [team_id for team_id in team_ids if str(team_id) not in found_team_ids]
+            if missing_team_ids:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Rescue team(s) not found: {', '.join(missing_team_ids)}",
+                )
+
+        # Insert mission
+        res = supabase.table("missions").insert(data).execute()
+        if not res.data:
+            raise HTTPException(status_code=500, detail="Failed to dispatch mission in database")
+        mission = res.data[0]
+        mission_id = mission["id"]
+
+        # Insert mission assignments & update team status
+        if team_ids:
+            try:
+                # Delete any stale rows for this mission first (handles retry / duplicate dispatch).
+                supabase.table("mission_assignments").delete().eq("mission_id", mission_id).execute()
+
+                logger.info(f"Inserting assignments for mission {mission_id} with team_ids: {team_ids}")
+                assignments = [
+                    {
+                        "mission_id": mission_id,
+                        "team_id": tid,
+                        "status": "Assigned",
+                        "assigned_at": now_dt.isoformat(),
+                    }
+                    for tid in team_ids
+                ]
+                assign_res = supabase.table("mission_assignments").insert(assignments).execute()
+                if not assign_res.data:
+                    logger.warning(f"Mission assignments insert returned no data for mission {mission_id}")
+                else:
+                    logger.info(f"Inserted {len(assign_res.data)} assignment(s) for mission {mission_id}")
+            except Exception as assign_err:
+                logger.error(f"Mission assignment insert failed for mission {mission_id}: {assign_err}")
+                raise HTTPException(status_code=500, detail=f"Failed to assign teams to mission: {assign_err}")
+
+            try:
+                supabase.table("rescue_teams").update({"status": "Deployed"}).in_("id", team_ids).execute()
+            except Exception as team_err:
+                logger.warning(f"Team status update failed (mission still saved): {team_err}")
+
+        # Update incident status to Responding
+        try:
+            supabase.table("incidents").update({"status": "Responding"}).eq("id", data["incident_id"]).execute()
+        except Exception as inc_err:
+            logger.warning(f"Incident status update failed (mission still saved): {inc_err}")
+
+        # Log action
+        try:
+            supabase.table("incident_logs").insert({
+                "incident_id": data["incident_id"],
+                "actor_name_snapshot": "EOC Rescue Coordinator",
+                "actor_role_snapshot": "Rescue Coordinator",
+                "actor_agency_snapshot": "NADMA EOC",
+                "action": "Mission Created",
+                "detail": f"Mission {mission.get('display_id', mission_id)} — {data.get('title', '')} assigned to {len(team_ids)} team(s)",
+                "logged_at": now_dt.isoformat(),
+            }).execute()
+        except Exception as log_error:
+            logger.warning(f"Mission dispatch log failed: {log_error}")
+
+        clear_cache()
+        logger.info(f"Dispatched mission {mission_id} with teams {team_ids}")
+        enriched = _enrich_missions_with_teams_and_incident(supabase, [mission])
+        return enriched[0] if enriched else mission
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Supabase mission create error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+def _release_teams_if_idle(supabase: Any, team_ids: List[str], mission_id_to_exclude: Optional[str] = None) -> None:
+    """Check if rescue teams have any remaining active missions; if not, reset status to Available."""
+    if not team_ids:
+        return
+    for tid in team_ids:
+        try:
+            query = (
+                supabase.table("mission_assignments")
+                .select("id, status, mission_id")
+                .eq("team_id", tid)
+            )
+            if mission_id_to_exclude:
+                query = query.neq("mission_id", mission_id_to_exclude)
+            res = query.execute()
+
+            logger.info(f"Checking active assignments for team {tid}")
+            active_assignments = [
+                a for a in (res.data or [])
+                if str(a.get("status", "")).strip().lower() in ("assigned", "accepted", "en route", "on scene", "in progress")
+            ]
+            if not active_assignments:
+                supabase.table("rescue_teams").update({
+                    "status": "Available"
+                }).eq("id", tid).execute()
+                logger.info(f"Released rescue team {tid} back to Available status")
+        except Exception as e:
+            logger.warning(f"Could not release rescue team {tid}: {e}")
+
+
+def update_mission_status(
+    mission_id: str, new_status: str, current_user: Optional[Dict[str, Any]] = None
+) -> Dict[str, Any]:
+    """Update mission progress status (Pending, In Progress, Completed, Aborted)."""
+    supabase = require_supabase()
+    existing = _find_mission_row(supabase, mission_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
+    real_id = existing["id"]
+    if new_status not in _VALID_MISSION_STATUSES:
+        raise HTTPException(status_code=422, detail=f"Unsupported mission status: {new_status}")
+
+    now_iso = get_myr_now_iso()
+    update_data: Dict[str, Any] = {"status": new_status, "updated_at": now_iso}
+    if str(new_status).strip().lower() == "completed":
+        update_data["actual_completion"] = now_iso
+
+    try:
+        res = supabase.table("missions").update(update_data).eq("id", real_id).execute()
+        if not res.data:
+            raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
+
+        # Fetch assigned teams for this mission
+        assign_res = supabase.table("mission_assignments").select("team_id").eq("mission_id", real_id).execute()
+        assigned_team_ids = [a["team_id"] for a in (assign_res.data or []) if a.get("team_id")]
+
+        # Update assignment statuses
+        if str(new_status).strip().lower() in ("completed", "resolved"):
+            supabase.table("mission_assignments").update({"status": "Completed"}).eq("mission_id", real_id).execute()
+            _release_teams_if_idle(supabase, assigned_team_ids, mission_id_to_exclude=real_id)
+        elif str(new_status).strip().lower() in ("aborted", "cancelled"):
+            supabase.table("mission_assignments").update({"status": "Withdrawn"}).eq("mission_id", real_id).execute()
+            _release_teams_if_idle(supabase, assigned_team_ids, mission_id_to_exclude=real_id)
+        elif str(new_status).strip().lower() == "in progress":
+            supabase.table("mission_assignments").update({"status": "On Scene"}).eq("mission_id", real_id).execute()
+
+        # Log to incident
+        if existing.get("incident_id"):
+            try:
+                supabase.table("incident_logs").insert({
+                    "incident_id": existing["incident_id"],
+                    "actor_user_id": (current_user or {}).get("id") if (current_user or {}).get("auth_source") != "dev_fallback" else None,
+                    "actor_name_snapshot": (current_user or {}).get("name") or "EOC Rescue Coordinator",
+                    "actor_role_snapshot": (current_user or {}).get("role") or "Rescue Coordinator",
+                    "actor_agency_snapshot": (current_user or {}).get("agency") or "NADMA EOC",
+                    "action": "Mission Status Updated",
+                    "detail": f"{existing.get('display_id') or existing.get('title', 'Mission')} status changed to {new_status}",
+                    "logged_at": now_iso,
+                }).execute()
+            except Exception as log_err:
+                logger.warning(f"Mission status log error: {log_err}")
+
+        clear_cache()
+        enriched = _enrich_missions_with_teams_and_incident(supabase, res.data)
+        return enriched[0] if enriched else res.data[0]
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Supabase mission status update error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+def update_mission(mission_id: str, payload: MissionUpdate) -> Dict[str, Any]:
+    """Update details or status of a tactical mission."""
+    supabase = require_supabase()
+    existing = _find_mission_row(supabase, mission_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
+    real_id = existing["id"]
+
+    data = {k: v for k, v in payload.model_dump(by_alias=True).items() if v is not None}
+    team_ids: Optional[List[str]] = data.pop("team_ids", None)
+    legacy_team_id = data.pop("assigned_team_id", None)
+    if legacy_team_id and (team_ids is None or legacy_team_id not in team_ids):
+        if team_ids is None:
+            team_ids = [legacy_team_id]
+        else:
+            team_ids.append(legacy_team_id)
+    if team_ids is not None:
+        team_ids = list(dict.fromkeys(team_ids))
+
+    data.pop("teams", None)
+    data.pop("team_name", None)
+    data.pop("agency", None)
+    data.pop("incident_title", None)
+    data.pop("incident_location", None)
+
+    try:
+        previous_assignments = (
+            supabase.table("mission_assignments")
+            .select("team_id")
+            .eq("mission_id", real_id)
+            .execute()
+        )
+        previous_team_ids = [
+            assignment["team_id"]
+            for assignment in (previous_assignments.data or [])
+            if assignment.get("team_id")
+        ]
+        if team_ids:
+            teams_res = supabase.table("rescue_teams").select("id").in_("id", team_ids).execute()
+            found_team_ids = {str(team["id"]) for team in (teams_res.data or [])}
+            missing_team_ids = [team_id for team_id in team_ids if str(team_id) not in found_team_ids]
+            if missing_team_ids:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Rescue team(s) not found: {', '.join(missing_team_ids)}",
+                )
+        data["updated_at"] = get_myr_now_iso()
+        res = supabase.table("missions").update(data).eq("id", real_id).execute()
+        if not res.data:
+            raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
+
+        # Update teams if provided. Diff against the current assignments so a team
+        # that stays on the mission keeps its row (and its original assigned_at,
+        # which response-time analytics are measured from).
+        if team_ids is not None:
+            wanted = list(dict.fromkeys(str(t) for t in team_ids))
+            prev = {str(t) for t in previous_team_ids}
+            removed = [t for t in prev if t not in wanted]
+            added = [t for t in wanted if t not in prev]
+            if removed:
+                supabase.table("mission_assignments").delete().eq("mission_id", real_id).in_("team_id", removed).execute()
+            if added:
+                logger.info(f"Adding assignments for mission {mission_id}: {added}")
+                supabase.table("mission_assignments").insert(
+                    [{"mission_id": real_id, "team_id": tid, "status": "Assigned"} for tid in added]
+                ).execute()
+                supabase.table("rescue_teams").update({"status": "Deployed"}).in_("id", added).execute()
+            if removed:
+                _release_teams_if_idle(supabase, removed, mission_id_to_exclude=real_id)
+
+        if data.get("status") in ("Completed", "Aborted"):
+            assignment_status = "Completed" if data["status"] == "Completed" else "Withdrawn"
+            supabase.table("mission_assignments").update({"status": assignment_status}).eq("mission_id", real_id).execute()
+            assign_res = supabase.table("mission_assignments").select("team_id").eq("mission_id", real_id).execute()
+            assigned_team_ids = [a["team_id"] for a in (assign_res.data or []) if a.get("team_id")]
+            _release_teams_if_idle(supabase, assigned_team_ids, mission_id_to_exclude=real_id)
+
+        clear_cache()
+        enriched = _enrich_missions_with_teams_and_incident(supabase, res.data)
+        return enriched[0] if enriched else res.data[0]
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Supabase mission update error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+def delete_mission(mission_id: str) -> None:
+    """Abort or delete a mission and release assigned teams."""
+    supabase = require_supabase()
+    existing = _find_mission_row(supabase, mission_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
+    real_id = existing["id"]
+
+    try:
+        assign_res = supabase.table("mission_assignments").select("team_id").eq("mission_id", real_id).execute()
+        assigned_team_ids = [a["team_id"] for a in (assign_res.data or []) if a.get("team_id")]
+
+        supabase.table("missions").delete().eq("id", real_id).execute()
+        _release_teams_if_idle(supabase, assigned_team_ids, mission_id_to_exclude=real_id)
+        clear_cache()
+        logger.info(f"Deleted mission {mission_id} ({real_id}) and released teams {assigned_team_ids}")
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Supabase mission delete error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))

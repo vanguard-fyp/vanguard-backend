@@ -37,6 +37,12 @@ class Settings(BaseSettings):
     SUPABASE_KEY: str = Field(default="")
     SUPABASE_SERVICE_ROLE_KEY: str = Field(default="")
 
+    # Emerging-hazard prediction scan (writes hazard_predictions, never incidents).
+    # 0 disables the in-process scheduler.
+    PREDICTION_SCAN_INTERVAL_MINUTES: int = 60
+    # Show the "run prediction scan now" test control in non-production builds.
+    ALLOW_MANUAL_PREDICTION_SCAN: bool = True
+
     @property
     def cors_origins_list(self) -> List[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]

@@ -43,7 +43,7 @@ non_empty_str = st.text(min_size=1, max_size=100)
 coordinate_strategy = st.tuples(
     st.floats(min_value=-90.0, max_value=90.0, allow_nan=False, allow_infinity=False),
     st.floats(min_value=-180.0, max_value=180.0, allow_nan=False, allow_infinity=False),
-)
+).filter(lambda c: c != (0.0, 0.0))  # (0, 0) is rejected as a placeholder location
 
 # A strategy for a complete valid IncidentBase payload (with display_id)
 @st.composite

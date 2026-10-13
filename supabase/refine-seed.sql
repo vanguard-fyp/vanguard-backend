@@ -11,9 +11,16 @@
 -- 00000009 rescue_teams | 0000000a missions | 0000000c announcements
 -- Tables whose id is never referenced elsewhere (warehouse_inventory,
 -- resource_requests, mission_assignments, assistance_requests,
--- evacuation_routes, device_tokens, notifications, incident_logs,
--- ai_recommendations) just use the DEFAULT gen_random_uuid() — no need to
--- hand-carry an id nobody looks up.
+-- evacuation_routes, device_tokens, notifications, incident_logs) just use
+-- the DEFAULT gen_random_uuid() — no need to hand-carry an id nobody looks up.
+--
+-- AI OUTPUT: each incident gets ONE seeded incident_assessments run (3c),
+-- computed offline by the real pipeline code from the seeded facts — the
+-- deterministic risk score and factor breakdown only. Live stages (weather,
+-- district population, routing, team ranking, LLM) are marked unavailable in
+-- the row, so nothing is invented. incidents.ai_priority_score mirrors it.
+-- Press "Re-assess" (or "Analyse unassessed") for a full live run.
+-- hazard_predictions are not seeded.
 --
 -- SCOPE NOTE: kept all 5 "2026 active" incidents from your old seed, but
 -- trimmed the 12 historical 2025 incidents down to 5 representative ones
@@ -23,7 +30,8 @@
 -- as your old file did — that's mobile-app runtime state, not reference data.
 -- =============================================================================
 TRUNCATE TABLE notifications,
-ai_recommendations,
+hazard_predictions,
+incident_assessments,
 incident_logs,
 device_tokens,
 evacuation_routes,
@@ -42,66 +50,91 @@ disaster_types,
 user_availability,
 matching_queue,
 voice_rooms,
-users,
 incident_impact_snapshots CASCADE;
-
 -- ============================================================
 -- 1. users
 -- ============================================================
-INSERT INTO users (
-        id,
-        name,
-        email,
-        phone_number,
-        agency,
-        role,
-        status
-    )
-VALUES (
-        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
-        'Dato'' Ir. Ahmad Rosli',
-        'rosli@nadma.gov.my',
-        '+60312345001',
-        'NADMA Malaysia',
-        'NADMA Lead Officer',
-        'Active'
-    ),
-    (
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
-        'Col. Ahmad Razif',
-        'ahmad.razif@nadma.gov.my',
-        '+60312345002',
-        'NADMA EOC Command',
-        'Disaster Management Officer',
-        'Active'
-    ),
-    (
-        'de740415-9f7d-4774-a41a-a736c22d4671',
-        'TEST ADMIN',
-        'testadmin@gmail.com',
-        '+60152647531',
-        'NADMA EOC Command',
-        'Disaster Management Officer',
-        'Active'
-    ),
-    (
-        '00000001-0000-4000-8000-000000000006',
-        'Siti Aminah (Citizen)',
-        'siti.aminah@rakyat.my',
-        '+60198887766',
-        'Public Citizen',
-        'Citizen Reporter',
-        'Active'
-    ),
-    (
-        '00000001-0000-4000-8000-000000000007',
-        'Vanguard Metrology Engine',
-        'bot@vanguard.gov.my',
-        NULL,
-        'JPS & MetMalaysia IoT',
-        'System / Sensor Bot',
-        'Active'
-    );
+-- INSERT INTO users (
+--         id,
+--         name,
+--         email,
+--         phone_number,
+--         agency,
+--         role,
+--         status
+--     )
+-- VALUES (
+--         '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
+--         'Dato'' Ir. Ahmad Rosli',
+--         'rosli@nadma.gov.my',
+--         '+60312345001',
+--         'NADMA Malaysia',
+--         'NADMA Lead Officer',
+--         'Active'
+--     ),
+--     (
+--         '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+--         'Col. Ahmad Razif',
+--         'ahmad.razif@nadma.gov.my',
+--         '+60312345002',
+--         'NADMA EOC Command',
+--         'Disaster Management Officer',
+--         'Active'
+--     ),
+--     (
+--         'de740415-9f7d-4774-a41a-a736c22d4671',
+--         'TEST ADMIN',
+--         'testadmin@gmail.com',
+--         '+60152647531',
+--         'NADMA EOC Command',
+--         'Disaster Management Officer',
+--         'Active'
+--     ),
+--     (
+--         '00000001-0000-4000-8000-000000000006',
+--         'Siti Aminah (Citizen)',
+--         'siti.aminah@rakyat.my',
+--         '+60198887766',
+--         'Public Citizen',
+--         'Citizen Reporter',
+--         'Active'
+--     ),
+--     (
+--         '7e4a1584-79f3-4a29-81f8-c3d8a709f35c',
+--         'TEST USER EDIT',
+--         'test@gmail.com',
+--         '+60156629492',
+--         'Public Citizen',
+--         'Citizen Reporter',
+--         'Active'
+--     ),
+--     (
+--         'c12e2519-e554-4d09-be51-e0ecfcae73e6',
+--         'JY Kok',
+--         'kokjy4549@gmail.com',
+--         '+60-10-516 6611',
+--         'Public Citizen',
+--         'Citizen Reporter',
+--         'Active'
+--     ),
+--     (
+--         '65154baf-d348-4ee2-93d1-6ee8f6d322d1',
+--         'Work Kok',
+--         'kokjy86@gmail.com',
+--         '+60-8-683 7383',
+--         'Public Citizen',
+--         'Citizen Reporter',
+--         'Active'
+--     ),
+--     (
+--         '00000001-0000-4000-8000-000000000007',
+--         'Vanguard Metrology Engine',
+--         'bot@vanguard.gov.my',
+--         NULL,
+--         'JPS & MetMalaysia IoT',
+--         'System / Sensor Bot',
+--         'Active'
+--     );
 -- ============================================================
 -- 2. disaster_types — full reference list, all 11 allowed values
 -- ============================================================
@@ -192,7 +225,8 @@ INSERT INTO incidents (
         verified_at,
         resolved_at,
         resolved_by_user_id,
-        ai_priority_score
+        ai_priority_score,
+        administrative_area_id
     )
 VALUES -- 2026 active
     (
@@ -224,7 +258,8 @@ VALUES -- 2026 active
         '2026-08-01 21:22:00+08',
         NULL,
         NULL,
-        94.5
+        76,
+        '2a4f7e76-5603-466f-8236-ff8628589862'
     ),
     (
         '00000003-0000-4000-8000-000000000002',
@@ -255,7 +290,8 @@ VALUES -- 2026 active
         '2026-08-01 19:55:00+08',
         NULL,
         NULL,
-        82.0
+        56,
+        '88997f40-fe27-4cc4-9305-81cc6cd302d7'
     ),
     (
         '00000003-0000-4000-8000-000000000003',
@@ -286,7 +322,8 @@ VALUES -- 2026 active
         '2026-08-01 22:20:00+08',
         NULL,
         NULL,
-        88.5
+        62,
+        '063b5fe8-a324-4a4b-ab72-7eaebc43cfbf'
     ),
     (
         '00000003-0000-4000-8000-000000000004',
@@ -317,7 +354,8 @@ VALUES -- 2026 active
         '2026-08-01 18:45:00+08',
         NULL,
         NULL,
-        61.2
+        39,
+        '00ff140d-431e-44d3-a48f-1e3d8ffab396'
     ),
     (
         '00000003-0000-4000-8000-000000000005',
@@ -348,7 +386,8 @@ VALUES -- 2026 active
         NULL,
         NULL,
         NULL,
-        54.0
+        36,
+        'e9979c77-3882-4cce-a497-a2448de3617c'
     ),
     -- 2025 historical (representative subset — all Resolved)
     (
@@ -380,7 +419,8 @@ VALUES -- 2026 active
         '2025-01-12 10:00:00+08',
         '2025-01-17 12:00:00+08',
         '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
-        76.0
+        57,
+        '2a4f7e76-5603-466f-8236-ff8628589862'
     ),
     (
         '00000003-0000-4000-8000-000000000007',
@@ -411,7 +451,8 @@ VALUES -- 2026 active
         '2025-03-24 13:30:00+08',
         '2025-03-30 10:00:00+08',
         '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
-        79.5
+        52,
+        'e125f336-b68f-47ff-879e-17876d386d76'
     ),
     (
         '00000003-0000-4000-8000-000000000008',
@@ -442,7 +483,8 @@ VALUES -- 2026 active
         '2025-04-14 18:30:00+08',
         '2025-04-15 09:00:00+08',
         '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
-        52.0
+        36,
+        'c66615a4-e152-428c-b04b-24a8dd947fe7'
     ),
     (
         '00000003-0000-4000-8000-000000000009',
@@ -473,7 +515,8 @@ VALUES -- 2026 active
         '2025-10-28 09:00:00+08',
         '2025-10-30 17:00:00+08',
         '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
-        77.0
+        53,
+        'f62c0959-8029-408b-a3f2-d43d2cb915e1'
     ),
     (
         '00000003-0000-4000-8000-00000000000a',
@@ -504,7 +547,8 @@ VALUES -- 2026 active
         '2025-12-18 11:00:00+08',
         '2025-12-26 15:00:00+08',
         '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
-        96.0
+        74,
+        '1e882483-3ffc-4a9b-8f49-4cc69687c193'
     );
 -- ============================================================
 -- 3b. incident_impact_snapshots
@@ -711,6 +755,294 @@ VALUES -- INC-2026-001 Kota Bharu flood
         28500,
         1,
         '2025-12-22 09:00:00+08'
+    );
+-- ============================================================
+-- 3c. incident_assessments — one seeded run per incident.
+-- Computed OFFLINE by the real pipeline code (deterministic risk model) from
+-- the facts above; live stages (weather, district population, routing, team
+-- ranking, LLM) are marked unavailable in each row. trg_assessment_priority_mirror
+-- copies priority_score into incidents.ai_priority_score. Re-assess replaces
+-- these with a live run (version 2).
+-- Regenerate: python <scratchpad>/seed_assess.py (from vanguard-backend)
+-- ============================================================
+INSERT INTO incident_assessments (
+        incident_id, version, status, trigger,
+        priority_score, confidence_score, estimated_affected_population, forecast_horizon_hours,
+        scoring, population, forecast, access_constraints, impact_analysis,
+        decision_recommendation, rescue_recommendation, evidence, assumptions,
+        uncertainty, validation_flags, stage_status, model_metadata,
+        created_at, started_at, completed_at, updated_at
+    )
+VALUES
+    (
+        '00000003-0000-4000-8000-000000000001',
+        1,
+        'partial',
+        'incident_created',
+        '76',
+        '100',
+        NULL,
+        NULL,
+        '{"priority_score":76,"priority_scale":"0-100 (higher = more urgent); weighted linear model, agent/nodes/risk/compute_priority.py","confidence_score":100,"confidence_meaning":"Input-completeness confidence 0-100: starts at 100 and is reduced for every scoring input that had to be defaulted and for low-clarity inputs. It is NOT a probability that the incident is severe.","inputs_used":{"severity":"Critical","casualties_count":2,"infrastructure_damage":"Severe","accessibility_score":35,"affected_population":34500,"urgency":"Critical","weather_condition":"Heavy Monsoon Rain (85mm/hr)"},"input_sources":{"severity":"reported","casualties_count":"reported","infrastructure_damage":"reported","accessibility_score":"reported","affected_population":"reported","urgency":"reported","weather_condition":"reported"},"substitutions":[],"factors":[{"key":"severity","label":"Severity","input":"Critical","factor":1.0,"weight":0.25,"points":25.0,"source":"reported"},{"key":"urgency","label":"Urgency","input":"Critical","factor":1.0,"weight":0.2,"points":20.0,"source":"reported"},{"key":"casualties","label":"Casualties","input":2,"factor":0.177,"weight":0.2,"points":3.5,"source":"reported"},{"key":"population","label":"Affected population","input":34500,"factor":0.756,"weight":0.15,"points":11.3,"source":"reported"},{"key":"infrastructure","label":"Infrastructure damage","input":"Severe","factor":1.0,"weight":0.1,"points":10.0,"source":"reported"},{"key":"access","label":"Access difficulty","input":35,"factor":0.65,"weight":0.05,"points":3.2,"source":"reported"},{"key":"weather","label":"Weather","input":"Heavy Monsoon Rain (85mm/hr)","factor":0.6,"weight":0.05,"points":3.0,"source":"reported"}]}'::jsonb,
+        '{"status":"insufficient_evidence","reported_affected_population":34500,"reported_casualties":2,"estimated_exposed_population":null,"method":null,"district_population":null,"district_population_year":null,"district_area_km2":null,"impact_radius_km":3.0,"administrative_area_id":null,"district":null,"state":null,"resolution":"not_resolved_offline","note":"Incident location could not be matched to a canonical administrative area."}'::jsonb,
+        '{"status":"unavailable","model":"exposure-v1","metric":"estimated_exposed_population","metric_unit":"people (modelled, not observed)","time_axis":"hours after assessment generation (Asia/Kuala_Lumpur)","driver":"Open-Meteo hourly precipitation","baseline_population":34500,"baseline_source":"reported","horizon_hours":null,"requested_horizons":[0,3,6,12,24,48,72],"unavailable_horizons":[0,3,6,12,24,48,72],"points":[],"reference_rainfall_mm":60.0,"note":"Weather forecast could not be retrieved."}'::jsonb,
+        '{"status":"ok","reported_accessibility_score":35,"reported_infrastructure_damage":"Severe","teams_route_checked":0,"teams_routable":0,"nearest_road_distance_km":null,"nearest_road_duration_min":null,"constraints":[{"code":"LOW_REPORTED_ACCESSIBILITY","severity":"moderate","description":"Officer-reported accessibility is low.","source":"reported","evidence":"accessibility_score=35/100 (threshold 40)"},{"code":"INFRASTRUCTURE_DAMAGE","severity":"severe","description":"Severe infrastructure damage reported.","source":"reported","evidence":"infrastructure_damage=Severe"}]}'::jsonb,
+        '{"status":"unavailable","source":"llm","summary":null,"key_impacts":[],"access_considerations":[],"uncertainties":[],"missing_evidence":[],"model":"gemini-3.5-flash-lite","prompt_version":"impact-reasoning-v1","reason":"LLM not configured (GEMINI_API_KEY and FALLBACK_LLM_API_KEY are empty)."}'::jsonb,
+        '{"status":"unavailable","source":"llm","recommended_action":null,"rationale":null,"urgency":null,"advisory_only":true,"note":"AI recommendation only. Requires review and approval by an authorised officer."}'::jsonb,
+        '{"status":"insufficient_evidence","required_personnel":21,"required_personnel_basis":"staffing-v1: base 20 for severity ''Critical'' + 1 for 2 reported casualties + 0 for unknown estimated exposed people","suggested_teams":[],"covered_personnel":0,"shortfall_personnel":21,"excluded":[],"mission_title":null,"mission_objective":null,"advisory_only":true,"reason":"Team ranking needs live rescue capacity; press Re-assess for a live run."}'::jsonb,
+        '[{"key":"incident","label":"Incident record (officer-reported facts)","source":"vanguard.incidents","status":"available","retrieved_at":"2026-10-11T03:31:17.778637+00:00","coverage":null,"detail":"display_id=INC-2026-001, status=Responding"},{"key":"administrative_area","label":"Canonical administrative area (DOSM population, PLANMalaysia boundary)","source":"vanguard.administrative_areas","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.778637+00:00","coverage":null,"detail":"resolution=not_resolved_offline"},{"key":"weather_forecast","label":"Hourly precipitation forecast","source":"Open-Meteo forecast API","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.778637+00:00","coverage":null,"detail":null},{"key":"rescue_capacity","label":"Deployable rescue teams and available personnel","source":"vanguard.rescue_teams + mission_assignments (capacity_service)","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.778637+00:00","coverage":null,"detail":"0 eligible team(s) with spare personnel"}]'::jsonb,
+        '["exposure-v1: impact radius 3.0 km for hazard ''Flood'' at severity ''Critical'' (planning assumption).","urgency ''Critical'' derived from declared disaster level ''Level 3: Federal''.","staffing-v1: base 20 for severity ''Critical'' + 1 for 2 reported casualties + 0 for unknown estimated exposed people"]'::jsonb,
+        '["Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis.","Weather forecast unavailable; trajectory and weather factor not computed from forecast.","Incident location could not be matched to a canonical administrative area."]'::jsonb,
+        '[]'::jsonb,
+        '{"administrative_area":"insufficient_evidence","weather":"unavailable","population":"insufficient_evidence","forecast":"unavailable","scoring":"ok","access":"ok","rescue":"insufficient_evidence","reasoning":"unavailable"}'::jsonb,
+        '{"pipeline":"incident-intel-v1","exposure_model":"exposure-v1","staffing_rule":"staffing-v1","risk_model":"agent.nodes.risk (weighted linear, fixed weights)","rescue_ranking":"agent.agents.rescue_agent (deterministic composite score)","llm_model":null,"llm_prompt":"impact-reasoning-v1","llm_configured":false,"seeded":true,"note":"Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis."}'::jsonb,
+        '2026-08-01T21:24:00+08:00',
+        '2026-08-01T21:24:00+08:00',
+        '2026-08-01T21:24:40+08:00',
+        '2026-08-01T21:24:40+08:00'
+    ),
+    (
+        '00000003-0000-4000-8000-000000000002',
+        1,
+        'partial',
+        'incident_created',
+        '56',
+        '100',
+        NULL,
+        NULL,
+        '{"priority_score":56,"priority_scale":"0-100 (higher = more urgent); weighted linear model, agent/nodes/risk/compute_priority.py","confidence_score":100,"confidence_meaning":"Input-completeness confidence 0-100: starts at 100 and is reduced for every scoring input that had to be defaulted and for low-clarity inputs. It is NOT a probability that the incident is severe.","inputs_used":{"severity":"High","casualties_count":0,"infrastructure_damage":"Moderate","accessibility_score":58,"affected_population":14200,"urgency":"High","weather_condition":"Continuous Moderate Rain"},"input_sources":{"severity":"reported","casualties_count":"reported","infrastructure_damage":"reported","accessibility_score":"reported","affected_population":"reported","urgency":"reported","weather_condition":"reported"},"substitutions":[],"factors":[{"key":"severity","label":"Severity","input":"High","factor":0.75,"weight":0.25,"points":18.8,"source":"reported"},{"key":"urgency","label":"Urgency","input":"High","factor":0.75,"weight":0.2,"points":15.0,"source":"reported"},{"key":"casualties","label":"Casualties","input":0,"factor":0.0,"weight":0.2,"points":0.0,"source":"reported"},{"key":"population","label":"Affected population","input":14200,"factor":0.692,"weight":0.15,"points":10.4,"source":"reported"},{"key":"infrastructure","label":"Infrastructure damage","input":"Moderate","factor":0.66,"weight":0.1,"points":6.6,"source":"reported"},{"key":"access","label":"Access difficulty","input":58,"factor":0.42,"weight":0.05,"points":2.1,"source":"reported"},{"key":"weather","label":"Weather","input":"Continuous Moderate Rain","factor":0.6,"weight":0.05,"points":3.0,"source":"reported"}]}'::jsonb,
+        '{"status":"insufficient_evidence","reported_affected_population":14200,"reported_casualties":0,"estimated_exposed_population":null,"method":null,"district_population":null,"district_population_year":null,"district_area_km2":null,"impact_radius_km":1.5,"administrative_area_id":null,"district":null,"state":null,"resolution":"not_resolved_offline","note":"Incident location could not be matched to a canonical administrative area."}'::jsonb,
+        '{"status":"unavailable","model":"exposure-v1","metric":"estimated_exposed_population","metric_unit":"people (modelled, not observed)","time_axis":"hours after assessment generation (Asia/Kuala_Lumpur)","driver":"Open-Meteo hourly precipitation","baseline_population":14200,"baseline_source":"reported","horizon_hours":null,"requested_horizons":[0,3,6,12,24,48,72],"unavailable_horizons":[0,3,6,12,24,48,72],"points":[],"reference_rainfall_mm":60.0,"note":"Weather forecast could not be retrieved."}'::jsonb,
+        '{"status":"ok","reported_accessibility_score":58,"reported_infrastructure_damage":"Moderate","teams_route_checked":0,"teams_routable":0,"nearest_road_distance_km":null,"nearest_road_duration_min":null,"constraints":[{"code":"INFRASTRUCTURE_DAMAGE","severity":"moderate","description":"Moderate infrastructure damage reported.","source":"reported","evidence":"infrastructure_damage=Moderate"}]}'::jsonb,
+        '{"status":"unavailable","source":"llm","summary":null,"key_impacts":[],"access_considerations":[],"uncertainties":[],"missing_evidence":[],"model":"gemini-3.5-flash-lite","prompt_version":"impact-reasoning-v1","reason":"LLM not configured (GEMINI_API_KEY and FALLBACK_LLM_API_KEY are empty)."}'::jsonb,
+        '{"status":"unavailable","source":"llm","recommended_action":null,"rationale":null,"urgency":null,"advisory_only":true,"note":"AI recommendation only. Requires review and approval by an authorised officer."}'::jsonb,
+        '{"status":"insufficient_evidence","required_personnel":12,"required_personnel_basis":"staffing-v1: base 12 for severity ''High'' + 0 for 0 reported casualties + 0 for unknown estimated exposed people","suggested_teams":[],"covered_personnel":0,"shortfall_personnel":12,"excluded":[],"mission_title":null,"mission_objective":null,"advisory_only":true,"reason":"Team ranking needs live rescue capacity; press Re-assess for a live run."}'::jsonb,
+        '[{"key":"incident","label":"Incident record (officer-reported facts)","source":"vanguard.incidents","status":"available","retrieved_at":"2026-10-11T03:31:17.798542+00:00","coverage":null,"detail":"display_id=INC-2026-002, status=Verified"},{"key":"administrative_area","label":"Canonical administrative area (DOSM population, PLANMalaysia boundary)","source":"vanguard.administrative_areas","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.798542+00:00","coverage":null,"detail":"resolution=not_resolved_offline"},{"key":"weather_forecast","label":"Hourly precipitation forecast","source":"Open-Meteo forecast API","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.798542+00:00","coverage":null,"detail":null},{"key":"rescue_capacity","label":"Deployable rescue teams and available personnel","source":"vanguard.rescue_teams + mission_assignments (capacity_service)","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.798542+00:00","coverage":null,"detail":"0 eligible team(s) with spare personnel"}]'::jsonb,
+        '["exposure-v1: impact radius 1.5 km for hazard ''Flash Flood'' at severity ''High'' (planning assumption).","urgency ''High'' derived from declared disaster level ''Level 2: State''.","staffing-v1: base 12 for severity ''High'' + 0 for 0 reported casualties + 0 for unknown estimated exposed people"]'::jsonb,
+        '["Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis.","Weather forecast unavailable; trajectory and weather factor not computed from forecast.","Incident location could not be matched to a canonical administrative area."]'::jsonb,
+        '[]'::jsonb,
+        '{"administrative_area":"insufficient_evidence","weather":"unavailable","population":"insufficient_evidence","forecast":"unavailable","scoring":"ok","access":"ok","rescue":"insufficient_evidence","reasoning":"unavailable"}'::jsonb,
+        '{"pipeline":"incident-intel-v1","exposure_model":"exposure-v1","staffing_rule":"staffing-v1","risk_model":"agent.nodes.risk (weighted linear, fixed weights)","rescue_ranking":"agent.agents.rescue_agent (deterministic composite score)","llm_model":null,"llm_prompt":"impact-reasoning-v1","llm_configured":false,"seeded":true,"note":"Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis."}'::jsonb,
+        '2026-08-01T19:57:00+08:00',
+        '2026-08-01T19:57:00+08:00',
+        '2026-08-01T19:57:40+08:00',
+        '2026-08-01T19:57:40+08:00'
+    ),
+    (
+        '00000003-0000-4000-8000-000000000003',
+        1,
+        'partial',
+        'incident_created',
+        '62',
+        '100',
+        NULL,
+        NULL,
+        '{"priority_score":62,"priority_scale":"0-100 (higher = more urgent); weighted linear model, agent/nodes/risk/compute_priority.py","confidence_score":100,"confidence_meaning":"Input-completeness confidence 0-100: starts at 100 and is reduced for every scoring input that had to be defaulted and for low-clarity inputs. It is NOT a probability that the incident is severe.","inputs_used":{"severity":"High","casualties_count":1,"infrastructure_damage":"Severe","accessibility_score":20,"affected_population":680,"urgency":"High","weather_condition":"Thunderstorm & Gusts"},"input_sources":{"severity":"reported","casualties_count":"reported","infrastructure_damage":"reported","accessibility_score":"reported","affected_population":"reported","urgency":"reported","weather_condition":"reported"},"substitutions":[],"factors":[{"key":"severity","label":"Severity","input":"High","factor":0.75,"weight":0.25,"points":18.8,"source":"reported"},{"key":"urgency","label":"Urgency","input":"High","factor":0.75,"weight":0.2,"points":15.0,"source":"reported"},{"key":"casualties","label":"Casualties","input":1,"factor":0.111,"weight":0.2,"points":2.2,"source":"reported"},{"key":"population","label":"Affected population","input":680,"factor":0.472,"weight":0.15,"points":7.1,"source":"reported"},{"key":"infrastructure","label":"Infrastructure damage","input":"Severe","factor":1.0,"weight":0.1,"points":10.0,"source":"reported"},{"key":"access","label":"Access difficulty","input":20,"factor":0.8,"weight":0.05,"points":4.0,"source":"reported"},{"key":"weather","label":"Weather","input":"Thunderstorm & Gusts","factor":1.0,"weight":0.05,"points":5.0,"source":"reported"}]}'::jsonb,
+        '{"status":"insufficient_evidence","reported_affected_population":680,"reported_casualties":1,"estimated_exposed_population":null,"method":null,"district_population":null,"district_population_year":null,"district_area_km2":null,"impact_radius_km":0.5,"administrative_area_id":null,"district":null,"state":null,"resolution":"not_resolved_offline","note":"Incident location could not be matched to a canonical administrative area."}'::jsonb,
+        '{"status":"unavailable","model":"exposure-v1","metric":"estimated_exposed_population","metric_unit":"people (modelled, not observed)","time_axis":"hours after assessment generation (Asia/Kuala_Lumpur)","driver":"Open-Meteo hourly precipitation","baseline_population":680,"baseline_source":"reported","horizon_hours":null,"requested_horizons":[0,3,6,12,24,48,72],"unavailable_horizons":[0,3,6,12,24,48,72],"points":[],"reference_rainfall_mm":60.0,"note":"Weather forecast could not be retrieved."}'::jsonb,
+        '{"status":"ok","reported_accessibility_score":20,"reported_infrastructure_damage":"Severe","teams_route_checked":0,"teams_routable":0,"nearest_road_distance_km":null,"nearest_road_duration_min":null,"constraints":[{"code":"LOW_REPORTED_ACCESSIBILITY","severity":"moderate","description":"Officer-reported accessibility is low.","source":"reported","evidence":"accessibility_score=20/100 (threshold 40)"},{"code":"INFRASTRUCTURE_DAMAGE","severity":"severe","description":"Severe infrastructure damage reported.","source":"reported","evidence":"infrastructure_damage=Severe"}]}'::jsonb,
+        '{"status":"unavailable","source":"llm","summary":null,"key_impacts":[],"access_considerations":[],"uncertainties":[],"missing_evidence":[],"model":"gemini-3.5-flash-lite","prompt_version":"impact-reasoning-v1","reason":"LLM not configured (GEMINI_API_KEY and FALLBACK_LLM_API_KEY are empty)."}'::jsonb,
+        '{"status":"unavailable","source":"llm","recommended_action":null,"rationale":null,"urgency":null,"advisory_only":true,"note":"AI recommendation only. Requires review and approval by an authorised officer."}'::jsonb,
+        '{"status":"insufficient_evidence","required_personnel":13,"required_personnel_basis":"staffing-v1: base 12 for severity ''High'' + 1 for 1 reported casualties + 0 for unknown estimated exposed people","suggested_teams":[],"covered_personnel":0,"shortfall_personnel":13,"excluded":[],"mission_title":null,"mission_objective":null,"advisory_only":true,"reason":"Team ranking needs live rescue capacity; press Re-assess for a live run."}'::jsonb,
+        '[{"key":"incident","label":"Incident record (officer-reported facts)","source":"vanguard.incidents","status":"available","retrieved_at":"2026-10-11T03:31:17.807860+00:00","coverage":null,"detail":"display_id=INC-2026-003, status=Responding"},{"key":"administrative_area","label":"Canonical administrative area (DOSM population, PLANMalaysia boundary)","source":"vanguard.administrative_areas","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.807860+00:00","coverage":null,"detail":"resolution=not_resolved_offline"},{"key":"weather_forecast","label":"Hourly precipitation forecast","source":"Open-Meteo forecast API","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.807860+00:00","coverage":null,"detail":null},{"key":"rescue_capacity","label":"Deployable rescue teams and available personnel","source":"vanguard.rescue_teams + mission_assignments (capacity_service)","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.807860+00:00","coverage":null,"detail":"0 eligible team(s) with spare personnel"}]'::jsonb,
+        '["exposure-v1: impact radius 0.5 km for hazard ''Landslide'' at severity ''High'' (planning assumption).","urgency ''High'' derived from declared disaster level ''Level 2: State''.","staffing-v1: base 12 for severity ''High'' + 1 for 1 reported casualties + 0 for unknown estimated exposed people"]'::jsonb,
+        '["Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis.","Weather forecast unavailable; trajectory and weather factor not computed from forecast.","Incident location could not be matched to a canonical administrative area."]'::jsonb,
+        '[]'::jsonb,
+        '{"administrative_area":"insufficient_evidence","weather":"unavailable","population":"insufficient_evidence","forecast":"unavailable","scoring":"ok","access":"ok","rescue":"insufficient_evidence","reasoning":"unavailable"}'::jsonb,
+        '{"pipeline":"incident-intel-v1","exposure_model":"exposure-v1","staffing_rule":"staffing-v1","risk_model":"agent.nodes.risk (weighted linear, fixed weights)","rescue_ranking":"agent.agents.rescue_agent (deterministic composite score)","llm_model":null,"llm_prompt":"impact-reasoning-v1","llm_configured":false,"seeded":true,"note":"Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis."}'::jsonb,
+        '2026-08-01T22:22:00+08:00',
+        '2026-08-01T22:22:00+08:00',
+        '2026-08-01T22:22:40+08:00',
+        '2026-08-01T22:22:40+08:00'
+    ),
+    (
+        '00000003-0000-4000-8000-000000000004',
+        1,
+        'partial',
+        'incident_created',
+        '39',
+        '100',
+        NULL,
+        NULL,
+        '{"priority_score":39,"priority_scale":"0-100 (higher = more urgent); weighted linear model, agent/nodes/risk/compute_priority.py","confidence_score":100,"confidence_meaning":"Input-completeness confidence 0-100: starts at 100 and is reduced for every scoring input that had to be defaulted and for low-clarity inputs. It is NOT a probability that the incident is severe.","inputs_used":{"severity":"Medium","casualties_count":0,"infrastructure_damage":"Minor","accessibility_score":75,"affected_population":4100,"urgency":"Medium","weather_condition":"Light Rain"},"input_sources":{"severity":"reported","casualties_count":"reported","infrastructure_damage":"reported","accessibility_score":"reported","affected_population":"reported","urgency":"reported","weather_condition":"reported"},"substitutions":[],"factors":[{"key":"severity","label":"Severity","input":"Medium","factor":0.5,"weight":0.25,"points":12.5,"source":"reported"},{"key":"urgency","label":"Urgency","input":"Medium","factor":0.5,"weight":0.2,"points":10.0,"source":"reported"},{"key":"casualties","label":"Casualties","input":0,"factor":0.0,"weight":0.2,"points":0.0,"source":"reported"},{"key":"population","label":"Affected population","input":4100,"factor":0.602,"weight":0.15,"points":9.0,"source":"reported"},{"key":"infrastructure","label":"Infrastructure damage","input":"Minor","factor":0.33,"weight":0.1,"points":3.3,"source":"reported"},{"key":"access","label":"Access difficulty","input":75,"factor":0.25,"weight":0.05,"points":1.2,"source":"reported"},{"key":"weather","label":"Weather","input":"Light Rain","factor":0.6,"weight":0.05,"points":3.0,"source":"reported"}]}'::jsonb,
+        '{"status":"insufficient_evidence","reported_affected_population":4100,"reported_casualties":0,"estimated_exposed_population":null,"method":null,"district_population":null,"district_population_year":null,"district_area_km2":null,"impact_radius_km":1.4,"administrative_area_id":null,"district":null,"state":null,"resolution":"not_resolved_offline","note":"Incident location could not be matched to a canonical administrative area."}'::jsonb,
+        '{"status":"unavailable","model":"exposure-v1","metric":"estimated_exposed_population","metric_unit":"people (modelled, not observed)","time_axis":"hours after assessment generation (Asia/Kuala_Lumpur)","driver":"Open-Meteo hourly precipitation","baseline_population":4100,"baseline_source":"reported","horizon_hours":null,"requested_horizons":[0,3,6,12,24,48,72],"unavailable_horizons":[0,3,6,12,24,48,72],"points":[],"reference_rainfall_mm":60.0,"note":"Weather forecast could not be retrieved."}'::jsonb,
+        '{"status":"ok","reported_accessibility_score":75,"reported_infrastructure_damage":"Minor","teams_route_checked":0,"teams_routable":0,"nearest_road_distance_km":null,"nearest_road_duration_min":null,"constraints":[]}'::jsonb,
+        '{"status":"unavailable","source":"llm","summary":null,"key_impacts":[],"access_considerations":[],"uncertainties":[],"missing_evidence":[],"model":"gemini-3.5-flash-lite","prompt_version":"impact-reasoning-v1","reason":"LLM not configured (GEMINI_API_KEY and FALLBACK_LLM_API_KEY are empty)."}'::jsonb,
+        '{"status":"unavailable","source":"llm","recommended_action":null,"rationale":null,"urgency":null,"advisory_only":true,"note":"AI recommendation only. Requires review and approval by an authorised officer."}'::jsonb,
+        '{"status":"insufficient_evidence","required_personnel":8,"required_personnel_basis":"staffing-v1: base 8 for severity ''Medium'' + 0 for 0 reported casualties + 0 for unknown estimated exposed people","suggested_teams":[],"covered_personnel":0,"shortfall_personnel":8,"excluded":[],"mission_title":null,"mission_objective":null,"advisory_only":true,"reason":"Team ranking needs live rescue capacity; press Re-assess for a live run."}'::jsonb,
+        '[{"key":"incident","label":"Incident record (officer-reported facts)","source":"vanguard.incidents","status":"available","retrieved_at":"2026-10-11T03:31:17.817249+00:00","coverage":null,"detail":"display_id=INC-2026-004, status=Verified"},{"key":"administrative_area","label":"Canonical administrative area (DOSM population, PLANMalaysia boundary)","source":"vanguard.administrative_areas","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.817249+00:00","coverage":null,"detail":"resolution=not_resolved_offline"},{"key":"weather_forecast","label":"Hourly precipitation forecast","source":"Open-Meteo forecast API","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.817249+00:00","coverage":null,"detail":null},{"key":"rescue_capacity","label":"Deployable rescue teams and available personnel","source":"vanguard.rescue_teams + mission_assignments (capacity_service)","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.817249+00:00","coverage":null,"detail":"0 eligible team(s) with spare personnel"}]'::jsonb,
+        '["exposure-v1: impact radius 1.4 km for hazard ''Flood'' at severity ''Medium'' (planning assumption).","urgency ''Medium'' derived from declared disaster level ''Level 1: District''.","staffing-v1: base 8 for severity ''Medium'' + 0 for 0 reported casualties + 0 for unknown estimated exposed people"]'::jsonb,
+        '["Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis.","Weather forecast unavailable; trajectory and weather factor not computed from forecast.","Incident location could not be matched to a canonical administrative area."]'::jsonb,
+        '[]'::jsonb,
+        '{"administrative_area":"insufficient_evidence","weather":"unavailable","population":"insufficient_evidence","forecast":"unavailable","scoring":"ok","access":"ok","rescue":"insufficient_evidence","reasoning":"unavailable"}'::jsonb,
+        '{"pipeline":"incident-intel-v1","exposure_model":"exposure-v1","staffing_rule":"staffing-v1","risk_model":"agent.nodes.risk (weighted linear, fixed weights)","rescue_ranking":"agent.agents.rescue_agent (deterministic composite score)","llm_model":null,"llm_prompt":"impact-reasoning-v1","llm_configured":false,"seeded":true,"note":"Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis."}'::jsonb,
+        '2026-08-01T18:47:00+08:00',
+        '2026-08-01T18:47:00+08:00',
+        '2026-08-01T18:47:40+08:00',
+        '2026-08-01T18:47:40+08:00'
+    ),
+    (
+        '00000003-0000-4000-8000-000000000005',
+        1,
+        'partial',
+        'incident_created',
+        '36',
+        '100',
+        NULL,
+        NULL,
+        '{"priority_score":36,"priority_scale":"0-100 (higher = more urgent); weighted linear model, agent/nodes/risk/compute_priority.py","confidence_score":100,"confidence_meaning":"Input-completeness confidence 0-100: starts at 100 and is reduced for every scoring input that had to be defaulted and for low-clarity inputs. It is NOT a probability that the incident is severe.","inputs_used":{"severity":"Medium","casualties_count":0,"infrastructure_damage":"Minor","accessibility_score":65,"affected_population":320,"urgency":"Medium","weather_condition":"Misty Cloud & Light Drizzle"},"input_sources":{"severity":"reported","casualties_count":"reported","infrastructure_damage":"reported","accessibility_score":"reported","affected_population":"reported","urgency":"reported","weather_condition":"reported"},"substitutions":[],"factors":[{"key":"severity","label":"Severity","input":"Medium","factor":0.5,"weight":0.25,"points":12.5,"source":"reported"},{"key":"urgency","label":"Urgency","input":"Medium","factor":0.5,"weight":0.2,"points":10.0,"source":"reported"},{"key":"casualties","label":"Casualties","input":0,"factor":0.0,"weight":0.2,"points":0.0,"source":"reported"},{"key":"population","label":"Affected population","input":320,"factor":0.418,"weight":0.15,"points":6.3,"source":"reported"},{"key":"infrastructure","label":"Infrastructure damage","input":"Minor","factor":0.33,"weight":0.1,"points":3.3,"source":"reported"},{"key":"access","label":"Access difficulty","input":65,"factor":0.35,"weight":0.05,"points":1.8,"source":"reported"},{"key":"weather","label":"Weather","input":"Misty Cloud & Light Drizzle","factor":0.35,"weight":0.05,"points":1.8,"source":"reported"}]}'::jsonb,
+        '{"status":"insufficient_evidence","reported_affected_population":320,"reported_casualties":0,"estimated_exposed_population":null,"method":null,"district_population":null,"district_population_year":null,"district_area_km2":null,"impact_radius_km":0.35,"administrative_area_id":null,"district":null,"state":null,"resolution":"not_resolved_offline","note":"Incident location could not be matched to a canonical administrative area."}'::jsonb,
+        '{"status":"unavailable","model":"exposure-v1","metric":"estimated_exposed_population","metric_unit":"people (modelled, not observed)","time_axis":"hours after assessment generation (Asia/Kuala_Lumpur)","driver":"Open-Meteo hourly precipitation","baseline_population":320,"baseline_source":"reported","horizon_hours":null,"requested_horizons":[0,3,6,12,24,48,72],"unavailable_horizons":[0,3,6,12,24,48,72],"points":[],"reference_rainfall_mm":60.0,"note":"Weather forecast could not be retrieved."}'::jsonb,
+        '{"status":"ok","reported_accessibility_score":65,"reported_infrastructure_damage":"Minor","teams_route_checked":0,"teams_routable":0,"nearest_road_distance_km":null,"nearest_road_duration_min":null,"constraints":[]}'::jsonb,
+        '{"status":"unavailable","source":"llm","summary":null,"key_impacts":[],"access_considerations":[],"uncertainties":[],"missing_evidence":[],"model":"gemini-3.5-flash-lite","prompt_version":"impact-reasoning-v1","reason":"LLM not configured (GEMINI_API_KEY and FALLBACK_LLM_API_KEY are empty)."}'::jsonb,
+        '{"status":"unavailable","source":"llm","recommended_action":null,"rationale":null,"urgency":null,"advisory_only":true,"note":"AI recommendation only. Requires review and approval by an authorised officer."}'::jsonb,
+        '{"status":"insufficient_evidence","required_personnel":8,"required_personnel_basis":"staffing-v1: base 8 for severity ''Medium'' + 0 for 0 reported casualties + 0 for unknown estimated exposed people","suggested_teams":[],"covered_personnel":0,"shortfall_personnel":8,"excluded":[],"mission_title":null,"mission_objective":null,"advisory_only":true,"reason":"Team ranking needs live rescue capacity; press Re-assess for a live run."}'::jsonb,
+        '[{"key":"incident","label":"Incident record (officer-reported facts)","source":"vanguard.incidents","status":"available","retrieved_at":"2026-10-11T03:31:17.827780+00:00","coverage":null,"detail":"display_id=INC-2026-005, status=Unverified"},{"key":"administrative_area","label":"Canonical administrative area (DOSM population, PLANMalaysia boundary)","source":"vanguard.administrative_areas","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.827780+00:00","coverage":null,"detail":"resolution=not_resolved_offline"},{"key":"weather_forecast","label":"Hourly precipitation forecast","source":"Open-Meteo forecast API","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.827780+00:00","coverage":null,"detail":null},{"key":"rescue_capacity","label":"Deployable rescue teams and available personnel","source":"vanguard.rescue_teams + mission_assignments (capacity_service)","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.827780+00:00","coverage":null,"detail":"0 eligible team(s) with spare personnel"}]'::jsonb,
+        '["exposure-v1: impact radius 0.35 km for hazard ''Landslide'' at severity ''Medium'' (planning assumption).","urgency ''Medium'' derived from declared disaster level ''Level 1: District''.","staffing-v1: base 8 for severity ''Medium'' + 0 for 0 reported casualties + 0 for unknown estimated exposed people"]'::jsonb,
+        '["Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis.","Weather forecast unavailable; trajectory and weather factor not computed from forecast.","Incident location could not be matched to a canonical administrative area."]'::jsonb,
+        '[]'::jsonb,
+        '{"administrative_area":"insufficient_evidence","weather":"unavailable","population":"insufficient_evidence","forecast":"unavailable","scoring":"ok","access":"ok","rescue":"insufficient_evidence","reasoning":"unavailable"}'::jsonb,
+        '{"pipeline":"incident-intel-v1","exposure_model":"exposure-v1","staffing_rule":"staffing-v1","risk_model":"agent.nodes.risk (weighted linear, fixed weights)","rescue_ranking":"agent.agents.rescue_agent (deterministic composite score)","llm_model":null,"llm_prompt":"impact-reasoning-v1","llm_configured":false,"seeded":true,"note":"Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis."}'::jsonb,
+        '2026-08-01T15:12:00+08:00',
+        '2026-08-01T15:12:00+08:00',
+        '2026-08-01T15:12:40+08:00',
+        '2026-08-01T15:12:40+08:00'
+    ),
+    (
+        '00000003-0000-4000-8000-000000000006',
+        1,
+        'partial',
+        'incident_created',
+        '57',
+        '100',
+        NULL,
+        NULL,
+        '{"priority_score":57,"priority_scale":"0-100 (higher = more urgent); weighted linear model, agent/nodes/risk/compute_priority.py","confidence_score":100,"confidence_meaning":"Input-completeness confidence 0-100: starts at 100 and is reduced for every scoring input that had to be defaulted and for low-clarity inputs. It is NOT a probability that the incident is severe.","inputs_used":{"severity":"High","casualties_count":0,"infrastructure_damage":"Moderate","accessibility_score":60,"affected_population":18200,"urgency":"High","weather_condition":"Heavy Rain"},"input_sources":{"severity":"reported","casualties_count":"reported","infrastructure_damage":"reported","accessibility_score":"reported","affected_population":"reported","urgency":"reported","weather_condition":"reported"},"substitutions":[],"factors":[{"key":"severity","label":"Severity","input":"High","factor":0.75,"weight":0.25,"points":18.8,"source":"reported"},{"key":"urgency","label":"Urgency","input":"High","factor":0.75,"weight":0.2,"points":15.0,"source":"reported"},{"key":"casualties","label":"Casualties","input":0,"factor":0.0,"weight":0.2,"points":0.0,"source":"reported"},{"key":"population","label":"Affected population","input":18200,"factor":0.71,"weight":0.15,"points":10.7,"source":"reported"},{"key":"infrastructure","label":"Infrastructure damage","input":"Moderate","factor":0.66,"weight":0.1,"points":6.6,"source":"reported"},{"key":"access","label":"Access difficulty","input":60,"factor":0.4,"weight":0.05,"points":2.0,"source":"reported"},{"key":"weather","label":"Weather","input":"Heavy Rain","factor":0.8,"weight":0.05,"points":4.0,"source":"reported"}]}'::jsonb,
+        '{"status":"insufficient_evidence","reported_affected_population":18200,"reported_casualties":0,"estimated_exposed_population":null,"method":null,"district_population":null,"district_population_year":null,"district_area_km2":null,"impact_radius_km":2.0,"administrative_area_id":null,"district":null,"state":null,"resolution":"not_resolved_offline","note":"Incident location could not be matched to a canonical administrative area."}'::jsonb,
+        '{"status":"unavailable","model":"exposure-v1","metric":"estimated_exposed_population","metric_unit":"people (modelled, not observed)","time_axis":"hours after assessment generation (Asia/Kuala_Lumpur)","driver":"Open-Meteo hourly precipitation","baseline_population":18200,"baseline_source":"reported","horizon_hours":null,"requested_horizons":[0,3,6,12,24,48,72],"unavailable_horizons":[0,3,6,12,24,48,72],"points":[],"reference_rainfall_mm":60.0,"note":"Weather forecast could not be retrieved."}'::jsonb,
+        '{"status":"ok","reported_accessibility_score":60,"reported_infrastructure_damage":"Moderate","teams_route_checked":0,"teams_routable":0,"nearest_road_distance_km":null,"nearest_road_duration_min":null,"constraints":[{"code":"INFRASTRUCTURE_DAMAGE","severity":"moderate","description":"Moderate infrastructure damage reported.","source":"reported","evidence":"infrastructure_damage=Moderate"}]}'::jsonb,
+        '{"status":"unavailable","source":"llm","summary":null,"key_impacts":[],"access_considerations":[],"uncertainties":[],"missing_evidence":[],"model":"gemini-3.5-flash-lite","prompt_version":"impact-reasoning-v1","reason":"LLM not configured (GEMINI_API_KEY and FALLBACK_LLM_API_KEY are empty)."}'::jsonb,
+        '{"status":"unavailable","source":"llm","recommended_action":null,"rationale":null,"urgency":null,"advisory_only":true,"note":"AI recommendation only. Requires review and approval by an authorised officer."}'::jsonb,
+        '{"status":"insufficient_evidence","required_personnel":12,"required_personnel_basis":"staffing-v1: base 12 for severity ''High'' + 0 for 0 reported casualties + 0 for unknown estimated exposed people","suggested_teams":[],"covered_personnel":0,"shortfall_personnel":12,"excluded":[],"mission_title":null,"mission_objective":null,"advisory_only":true,"reason":"Team ranking needs live rescue capacity; press Re-assess for a live run."}'::jsonb,
+        '[{"key":"incident","label":"Incident record (officer-reported facts)","source":"vanguard.incidents","status":"available","retrieved_at":"2026-10-11T03:31:17.837010+00:00","coverage":null,"detail":"display_id=INC-2025-001, status=Resolved"},{"key":"administrative_area","label":"Canonical administrative area (DOSM population, PLANMalaysia boundary)","source":"vanguard.administrative_areas","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.837010+00:00","coverage":null,"detail":"resolution=not_resolved_offline"},{"key":"weather_forecast","label":"Hourly precipitation forecast","source":"Open-Meteo forecast API","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.837010+00:00","coverage":null,"detail":null},{"key":"rescue_capacity","label":"Deployable rescue teams and available personnel","source":"vanguard.rescue_teams + mission_assignments (capacity_service)","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.837010+00:00","coverage":null,"detail":"0 eligible team(s) with spare personnel"}]'::jsonb,
+        '["exposure-v1: impact radius 2.0 km for hazard ''Flood'' at severity ''High'' (planning assumption).","urgency ''High'' derived from declared disaster level ''Level 2: State''.","staffing-v1: base 12 for severity ''High'' + 0 for 0 reported casualties + 0 for unknown estimated exposed people"]'::jsonb,
+        '["Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis.","Weather forecast unavailable; trajectory and weather factor not computed from forecast.","Incident location could not be matched to a canonical administrative area."]'::jsonb,
+        '[]'::jsonb,
+        '{"administrative_area":"insufficient_evidence","weather":"unavailable","population":"insufficient_evidence","forecast":"unavailable","scoring":"ok","access":"ok","rescue":"insufficient_evidence","reasoning":"unavailable"}'::jsonb,
+        '{"pipeline":"incident-intel-v1","exposure_model":"exposure-v1","staffing_rule":"staffing-v1","risk_model":"agent.nodes.risk (weighted linear, fixed weights)","rescue_ranking":"agent.agents.rescue_agent (deterministic composite score)","llm_model":null,"llm_prompt":"impact-reasoning-v1","llm_configured":false,"seeded":true,"note":"Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis."}'::jsonb,
+        '2025-01-12T10:02:00+08:00',
+        '2025-01-12T10:02:00+08:00',
+        '2025-01-12T10:02:40+08:00',
+        '2025-01-12T10:02:40+08:00'
+    ),
+    (
+        '00000003-0000-4000-8000-000000000007',
+        1,
+        'partial',
+        'incident_created',
+        '52',
+        '100',
+        NULL,
+        NULL,
+        '{"priority_score":52,"priority_scale":"0-100 (higher = more urgent); weighted linear model, agent/nodes/risk/compute_priority.py","confidence_score":100,"confidence_meaning":"Input-completeness confidence 0-100: starts at 100 and is reduced for every scoring input that had to be defaulted and for low-clarity inputs. It is NOT a probability that the incident is severe.","inputs_used":{"severity":"High","casualties_count":0,"infrastructure_damage":"Moderate","accessibility_score":70,"affected_population":1200,"urgency":"High","weather_condition":"Dry & Hot 36C"},"input_sources":{"severity":"reported","casualties_count":"reported","infrastructure_damage":"reported","accessibility_score":"reported","affected_population":"reported","urgency":"reported","weather_condition":"reported"},"substitutions":[],"factors":[{"key":"severity","label":"Severity","input":"High","factor":0.75,"weight":0.25,"points":18.8,"source":"reported"},{"key":"urgency","label":"Urgency","input":"High","factor":0.75,"weight":0.2,"points":15.0,"source":"reported"},{"key":"casualties","label":"Casualties","input":0,"factor":0.0,"weight":0.2,"points":0.0,"source":"reported"},{"key":"population","label":"Affected population","input":1200,"factor":0.513,"weight":0.15,"points":7.7,"source":"reported"},{"key":"infrastructure","label":"Infrastructure damage","input":"Moderate","factor":0.66,"weight":0.1,"points":6.6,"source":"reported"},{"key":"access","label":"Access difficulty","input":70,"factor":0.3,"weight":0.05,"points":1.5,"source":"reported"},{"key":"weather","label":"Weather","input":"Dry & Hot 36C","factor":0.5,"weight":0.05,"points":2.5,"source":"reported"}]}'::jsonb,
+        '{"status":"insufficient_evidence","reported_affected_population":1200,"reported_casualties":0,"estimated_exposed_population":null,"method":null,"district_population":null,"district_population_year":null,"district_area_km2":null,"impact_radius_km":2.0,"administrative_area_id":null,"district":null,"state":null,"resolution":"not_resolved_offline","note":"Incident location could not be matched to a canonical administrative area."}'::jsonb,
+        '{"status":"unavailable","model":"exposure-v1","metric":"estimated_exposed_population","metric_unit":"people (modelled, not observed)","time_axis":"hours after assessment generation (Asia/Kuala_Lumpur)","driver":null,"baseline_population":1200,"baseline_source":"reported","horizon_hours":null,"requested_horizons":[0,3,6,12,24,48,72],"unavailable_horizons":[0,3,6,12,24,48,72],"points":[],"reference_rainfall_mm":null,"note":"No forecast driver is available for hazard type ''Forest Fire''."}'::jsonb,
+        '{"status":"ok","reported_accessibility_score":70,"reported_infrastructure_damage":"Moderate","teams_route_checked":0,"teams_routable":0,"nearest_road_distance_km":null,"nearest_road_duration_min":null,"constraints":[{"code":"INFRASTRUCTURE_DAMAGE","severity":"moderate","description":"Moderate infrastructure damage reported.","source":"reported","evidence":"infrastructure_damage=Moderate"}]}'::jsonb,
+        '{"status":"unavailable","source":"llm","summary":null,"key_impacts":[],"access_considerations":[],"uncertainties":[],"missing_evidence":[],"model":"gemini-3.5-flash-lite","prompt_version":"impact-reasoning-v1","reason":"LLM not configured (GEMINI_API_KEY and FALLBACK_LLM_API_KEY are empty)."}'::jsonb,
+        '{"status":"unavailable","source":"llm","recommended_action":null,"rationale":null,"urgency":null,"advisory_only":true,"note":"AI recommendation only. Requires review and approval by an authorised officer."}'::jsonb,
+        '{"status":"insufficient_evidence","required_personnel":12,"required_personnel_basis":"staffing-v1: base 12 for severity ''High'' + 0 for 0 reported casualties + 0 for unknown estimated exposed people","suggested_teams":[],"covered_personnel":0,"shortfall_personnel":12,"excluded":[],"mission_title":null,"mission_objective":null,"advisory_only":true,"reason":"Team ranking needs live rescue capacity; press Re-assess for a live run."}'::jsonb,
+        '[{"key":"incident","label":"Incident record (officer-reported facts)","source":"vanguard.incidents","status":"available","retrieved_at":"2026-10-11T03:31:17.845956+00:00","coverage":null,"detail":"display_id=INC-2025-003, status=Resolved"},{"key":"administrative_area","label":"Canonical administrative area (DOSM population, PLANMalaysia boundary)","source":"vanguard.administrative_areas","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.845956+00:00","coverage":null,"detail":"resolution=not_resolved_offline"},{"key":"weather_forecast","label":"Hourly precipitation forecast","source":"Open-Meteo forecast API","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.845956+00:00","coverage":null,"detail":null},{"key":"rescue_capacity","label":"Deployable rescue teams and available personnel","source":"vanguard.rescue_teams + mission_assignments (capacity_service)","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.845956+00:00","coverage":null,"detail":"0 eligible team(s) with spare personnel"}]'::jsonb,
+        '["exposure-v1: impact radius 2.0 km for hazard ''Forest Fire'' at severity ''High'' (planning assumption).","urgency ''High'' derived from declared disaster level ''Level 2: State''.","staffing-v1: base 12 for severity ''High'' + 0 for 0 reported casualties + 0 for unknown estimated exposed people"]'::jsonb,
+        '["Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis.","Weather forecast unavailable; trajectory and weather factor not computed from forecast.","Incident location could not be matched to a canonical administrative area."]'::jsonb,
+        '[]'::jsonb,
+        '{"administrative_area":"insufficient_evidence","weather":"unavailable","population":"insufficient_evidence","forecast":"skipped","scoring":"ok","access":"ok","rescue":"insufficient_evidence","reasoning":"unavailable"}'::jsonb,
+        '{"pipeline":"incident-intel-v1","exposure_model":"exposure-v1","staffing_rule":"staffing-v1","risk_model":"agent.nodes.risk (weighted linear, fixed weights)","rescue_ranking":"agent.agents.rescue_agent (deterministic composite score)","llm_model":null,"llm_prompt":"impact-reasoning-v1","llm_configured":false,"seeded":true,"note":"Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis."}'::jsonb,
+        '2025-03-24T13:32:00+08:00',
+        '2025-03-24T13:32:00+08:00',
+        '2025-03-24T13:32:40+08:00',
+        '2025-03-24T13:32:40+08:00'
+    ),
+    (
+        '00000003-0000-4000-8000-000000000008',
+        1,
+        'partial',
+        'incident_created',
+        '36',
+        '100',
+        NULL,
+        NULL,
+        '{"priority_score":36,"priority_scale":"0-100 (higher = more urgent); weighted linear model, agent/nodes/risk/compute_priority.py","confidence_score":100,"confidence_meaning":"Input-completeness confidence 0-100: starts at 100 and is reduced for every scoring input that had to be defaulted and for low-clarity inputs. It is NOT a probability that the incident is severe.","inputs_used":{"severity":"Medium","casualties_count":0,"infrastructure_damage":"Minor","accessibility_score":85,"affected_population":850,"urgency":"Medium","weather_condition":"Squall Line Gusts 75km/h"},"input_sources":{"severity":"reported","casualties_count":"reported","infrastructure_damage":"reported","accessibility_score":"reported","affected_population":"reported","urgency":"reported","weather_condition":"reported"},"substitutions":[],"factors":[{"key":"severity","label":"Severity","input":"Medium","factor":0.5,"weight":0.25,"points":12.5,"source":"reported"},{"key":"urgency","label":"Urgency","input":"Medium","factor":0.5,"weight":0.2,"points":10.0,"source":"reported"},{"key":"casualties","label":"Casualties","input":0,"factor":0.0,"weight":0.2,"points":0.0,"source":"reported"},{"key":"population","label":"Affected population","input":850,"factor":0.488,"weight":0.15,"points":7.3,"source":"reported"},{"key":"infrastructure","label":"Infrastructure damage","input":"Minor","factor":0.33,"weight":0.1,"points":3.3,"source":"reported"},{"key":"access","label":"Access difficulty","input":85,"factor":0.15,"weight":0.05,"points":0.8,"source":"reported"},{"key":"weather","label":"Weather","input":"Squall Line Gusts 75km/h","factor":0.5,"weight":0.05,"points":2.5,"source":"reported"}]}'::jsonb,
+        '{"status":"insufficient_evidence","reported_affected_population":850,"reported_casualties":0,"estimated_exposed_population":null,"method":null,"district_population":null,"district_population_year":null,"district_area_km2":null,"impact_radius_km":2.1,"administrative_area_id":null,"district":null,"state":null,"resolution":"not_resolved_offline","note":"Incident location could not be matched to a canonical administrative area."}'::jsonb,
+        '{"status":"unavailable","model":"exposure-v1","metric":"estimated_exposed_population","metric_unit":"people (modelled, not observed)","time_axis":"hours after assessment generation (Asia/Kuala_Lumpur)","driver":"Open-Meteo hourly precipitation","baseline_population":850,"baseline_source":"reported","horizon_hours":null,"requested_horizons":[0,3,6,12,24,48,72],"unavailable_horizons":[0,3,6,12,24,48,72],"points":[],"reference_rainfall_mm":60.0,"note":"Weather forecast could not be retrieved."}'::jsonb,
+        '{"status":"ok","reported_accessibility_score":85,"reported_infrastructure_damage":"Minor","teams_route_checked":0,"teams_routable":0,"nearest_road_distance_km":null,"nearest_road_duration_min":null,"constraints":[]}'::jsonb,
+        '{"status":"unavailable","source":"llm","summary":null,"key_impacts":[],"access_considerations":[],"uncertainties":[],"missing_evidence":[],"model":"gemini-3.5-flash-lite","prompt_version":"impact-reasoning-v1","reason":"LLM not configured (GEMINI_API_KEY and FALLBACK_LLM_API_KEY are empty)."}'::jsonb,
+        '{"status":"unavailable","source":"llm","recommended_action":null,"rationale":null,"urgency":null,"advisory_only":true,"note":"AI recommendation only. Requires review and approval by an authorised officer."}'::jsonb,
+        '{"status":"insufficient_evidence","required_personnel":8,"required_personnel_basis":"staffing-v1: base 8 for severity ''Medium'' + 0 for 0 reported casualties + 0 for unknown estimated exposed people","suggested_teams":[],"covered_personnel":0,"shortfall_personnel":8,"excluded":[],"mission_title":null,"mission_objective":null,"advisory_only":true,"reason":"Team ranking needs live rescue capacity; press Re-assess for a live run."}'::jsonb,
+        '[{"key":"incident","label":"Incident record (officer-reported facts)","source":"vanguard.incidents","status":"available","retrieved_at":"2026-10-11T03:31:17.855873+00:00","coverage":null,"detail":"display_id=INC-2025-004, status=Resolved"},{"key":"administrative_area","label":"Canonical administrative area (DOSM population, PLANMalaysia boundary)","source":"vanguard.administrative_areas","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.855873+00:00","coverage":null,"detail":"resolution=not_resolved_offline"},{"key":"weather_forecast","label":"Hourly precipitation forecast","source":"Open-Meteo forecast API","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.855873+00:00","coverage":null,"detail":null},{"key":"rescue_capacity","label":"Deployable rescue teams and available personnel","source":"vanguard.rescue_teams + mission_assignments (capacity_service)","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.855873+00:00","coverage":null,"detail":"0 eligible team(s) with spare personnel"}]'::jsonb,
+        '["exposure-v1: impact radius 2.1 km for hazard ''Severe Storm'' at severity ''Medium'' (planning assumption).","urgency ''Medium'' derived from declared disaster level ''Level 1: District''.","staffing-v1: base 8 for severity ''Medium'' + 0 for 0 reported casualties + 0 for unknown estimated exposed people"]'::jsonb,
+        '["Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis.","Weather forecast unavailable; trajectory and weather factor not computed from forecast.","Incident location could not be matched to a canonical administrative area."]'::jsonb,
+        '[]'::jsonb,
+        '{"administrative_area":"insufficient_evidence","weather":"unavailable","population":"insufficient_evidence","forecast":"unavailable","scoring":"ok","access":"ok","rescue":"insufficient_evidence","reasoning":"unavailable"}'::jsonb,
+        '{"pipeline":"incident-intel-v1","exposure_model":"exposure-v1","staffing_rule":"staffing-v1","risk_model":"agent.nodes.risk (weighted linear, fixed weights)","rescue_ranking":"agent.agents.rescue_agent (deterministic composite score)","llm_model":null,"llm_prompt":"impact-reasoning-v1","llm_configured":false,"seeded":true,"note":"Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis."}'::jsonb,
+        '2025-04-14T18:32:00+08:00',
+        '2025-04-14T18:32:00+08:00',
+        '2025-04-14T18:32:40+08:00',
+        '2025-04-14T18:32:40+08:00'
+    ),
+    (
+        '00000003-0000-4000-8000-000000000009',
+        1,
+        'partial',
+        'incident_created',
+        '53',
+        '100',
+        NULL,
+        NULL,
+        '{"priority_score":53,"priority_scale":"0-100 (higher = more urgent); weighted linear model, agent/nodes/risk/compute_priority.py","confidence_score":100,"confidence_meaning":"Input-completeness confidence 0-100: starts at 100 and is reduced for every scoring input that had to be defaulted and for low-clarity inputs. It is NOT a probability that the incident is severe.","inputs_used":{"severity":"High","casualties_count":0,"infrastructure_damage":"Moderate","accessibility_score":55,"affected_population":950,"urgency":"High","weather_condition":"Prolonged Rainfall"},"input_sources":{"severity":"reported","casualties_count":"reported","infrastructure_damage":"reported","accessibility_score":"reported","affected_population":"reported","urgency":"reported","weather_condition":"reported"},"substitutions":[],"factors":[{"key":"severity","label":"Severity","input":"High","factor":0.75,"weight":0.25,"points":18.8,"source":"reported"},{"key":"urgency","label":"Urgency","input":"High","factor":0.75,"weight":0.2,"points":15.0,"source":"reported"},{"key":"casualties","label":"Casualties","input":0,"factor":0.0,"weight":0.2,"points":0.0,"source":"reported"},{"key":"population","label":"Affected population","input":950,"factor":0.496,"weight":0.15,"points":7.4,"source":"reported"},{"key":"infrastructure","label":"Infrastructure damage","input":"Moderate","factor":0.66,"weight":0.1,"points":6.6,"source":"reported"},{"key":"access","label":"Access difficulty","input":55,"factor":0.45,"weight":0.05,"points":2.2,"source":"reported"},{"key":"weather","label":"Weather","input":"Prolonged Rainfall","factor":0.6,"weight":0.05,"points":3.0,"source":"reported"}]}'::jsonb,
+        '{"status":"insufficient_evidence","reported_affected_population":950,"reported_casualties":0,"estimated_exposed_population":null,"method":null,"district_population":null,"district_population_year":null,"district_area_km2":null,"impact_radius_km":0.5,"administrative_area_id":null,"district":null,"state":null,"resolution":"not_resolved_offline","note":"Incident location could not be matched to a canonical administrative area."}'::jsonb,
+        '{"status":"unavailable","model":"exposure-v1","metric":"estimated_exposed_population","metric_unit":"people (modelled, not observed)","time_axis":"hours after assessment generation (Asia/Kuala_Lumpur)","driver":"Open-Meteo hourly precipitation","baseline_population":950,"baseline_source":"reported","horizon_hours":null,"requested_horizons":[0,3,6,12,24,48,72],"unavailable_horizons":[0,3,6,12,24,48,72],"points":[],"reference_rainfall_mm":60.0,"note":"Weather forecast could not be retrieved."}'::jsonb,
+        '{"status":"ok","reported_accessibility_score":55,"reported_infrastructure_damage":"Moderate","teams_route_checked":0,"teams_routable":0,"nearest_road_distance_km":null,"nearest_road_duration_min":null,"constraints":[{"code":"INFRASTRUCTURE_DAMAGE","severity":"moderate","description":"Moderate infrastructure damage reported.","source":"reported","evidence":"infrastructure_damage=Moderate"}]}'::jsonb,
+        '{"status":"unavailable","source":"llm","summary":null,"key_impacts":[],"access_considerations":[],"uncertainties":[],"missing_evidence":[],"model":"gemini-3.5-flash-lite","prompt_version":"impact-reasoning-v1","reason":"LLM not configured (GEMINI_API_KEY and FALLBACK_LLM_API_KEY are empty)."}'::jsonb,
+        '{"status":"unavailable","source":"llm","recommended_action":null,"rationale":null,"urgency":null,"advisory_only":true,"note":"AI recommendation only. Requires review and approval by an authorised officer."}'::jsonb,
+        '{"status":"insufficient_evidence","required_personnel":12,"required_personnel_basis":"staffing-v1: base 12 for severity ''High'' + 0 for 0 reported casualties + 0 for unknown estimated exposed people","suggested_teams":[],"covered_personnel":0,"shortfall_personnel":12,"excluded":[],"mission_title":null,"mission_objective":null,"advisory_only":true,"reason":"Team ranking needs live rescue capacity; press Re-assess for a live run."}'::jsonb,
+        '[{"key":"incident","label":"Incident record (officer-reported facts)","source":"vanguard.incidents","status":"available","retrieved_at":"2026-10-11T03:31:17.865283+00:00","coverage":null,"detail":"display_id=INC-2025-010, status=Resolved"},{"key":"administrative_area","label":"Canonical administrative area (DOSM population, PLANMalaysia boundary)","source":"vanguard.administrative_areas","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.865283+00:00","coverage":null,"detail":"resolution=not_resolved_offline"},{"key":"weather_forecast","label":"Hourly precipitation forecast","source":"Open-Meteo forecast API","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.865283+00:00","coverage":null,"detail":null},{"key":"rescue_capacity","label":"Deployable rescue teams and available personnel","source":"vanguard.rescue_teams + mission_assignments (capacity_service)","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.865283+00:00","coverage":null,"detail":"0 eligible team(s) with spare personnel"}]'::jsonb,
+        '["exposure-v1: impact radius 0.5 km for hazard ''Landslide'' at severity ''High'' (planning assumption).","urgency ''High'' derived from declared disaster level ''Level 2: State''.","staffing-v1: base 12 for severity ''High'' + 0 for 0 reported casualties + 0 for unknown estimated exposed people"]'::jsonb,
+        '["Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis.","Weather forecast unavailable; trajectory and weather factor not computed from forecast.","Incident location could not be matched to a canonical administrative area."]'::jsonb,
+        '[]'::jsonb,
+        '{"administrative_area":"insufficient_evidence","weather":"unavailable","population":"insufficient_evidence","forecast":"unavailable","scoring":"ok","access":"ok","rescue":"insufficient_evidence","reasoning":"unavailable"}'::jsonb,
+        '{"pipeline":"incident-intel-v1","exposure_model":"exposure-v1","staffing_rule":"staffing-v1","risk_model":"agent.nodes.risk (weighted linear, fixed weights)","rescue_ranking":"agent.agents.rescue_agent (deterministic composite score)","llm_model":null,"llm_prompt":"impact-reasoning-v1","llm_configured":false,"seeded":true,"note":"Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis."}'::jsonb,
+        '2025-10-28T09:02:00+08:00',
+        '2025-10-28T09:02:00+08:00',
+        '2025-10-28T09:02:40+08:00',
+        '2025-10-28T09:02:40+08:00'
+    ),
+    (
+        '00000003-0000-4000-8000-00000000000a',
+        1,
+        'partial',
+        'incident_created',
+        '74',
+        '100',
+        NULL,
+        NULL,
+        '{"priority_score":74,"priority_scale":"0-100 (higher = more urgent); weighted linear model, agent/nodes/risk/compute_priority.py","confidence_score":100,"confidence_meaning":"Input-completeness confidence 0-100: starts at 100 and is reduced for every scoring input that had to be defaulted and for low-clarity inputs. It is NOT a probability that the incident is severe.","inputs_used":{"severity":"Critical","casualties_count":1,"infrastructure_damage":"Severe","accessibility_score":30,"affected_population":28500,"urgency":"Critical","weather_condition":"Monsoon Surge (120mm/day)"},"input_sources":{"severity":"reported","casualties_count":"reported","infrastructure_damage":"reported","accessibility_score":"reported","affected_population":"reported","urgency":"reported","weather_condition":"reported"},"substitutions":[],"factors":[{"key":"severity","label":"Severity","input":"Critical","factor":1.0,"weight":0.25,"points":25.0,"source":"reported"},{"key":"urgency","label":"Urgency","input":"Critical","factor":1.0,"weight":0.2,"points":20.0,"source":"reported"},{"key":"casualties","label":"Casualties","input":1,"factor":0.111,"weight":0.2,"points":2.2,"source":"reported"},{"key":"population","label":"Affected population","input":28500,"factor":0.742,"weight":0.15,"points":11.1,"source":"reported"},{"key":"infrastructure","label":"Infrastructure damage","input":"Severe","factor":1.0,"weight":0.1,"points":10.0,"source":"reported"},{"key":"access","label":"Access difficulty","input":30,"factor":0.7,"weight":0.05,"points":3.5,"source":"reported"},{"key":"weather","label":"Weather","input":"Monsoon Surge (120mm/day)","factor":0.5,"weight":0.05,"points":2.5,"source":"reported"}]}'::jsonb,
+        '{"status":"insufficient_evidence","reported_affected_population":28500,"reported_casualties":1,"estimated_exposed_population":null,"method":null,"district_population":null,"district_population_year":null,"district_area_km2":null,"impact_radius_km":3.0,"administrative_area_id":null,"district":null,"state":null,"resolution":"not_resolved_offline","note":"Incident location could not be matched to a canonical administrative area."}'::jsonb,
+        '{"status":"unavailable","model":"exposure-v1","metric":"estimated_exposed_population","metric_unit":"people (modelled, not observed)","time_axis":"hours after assessment generation (Asia/Kuala_Lumpur)","driver":"Open-Meteo hourly precipitation","baseline_population":28500,"baseline_source":"reported","horizon_hours":null,"requested_horizons":[0,3,6,12,24,48,72],"unavailable_horizons":[0,3,6,12,24,48,72],"points":[],"reference_rainfall_mm":60.0,"note":"Weather forecast could not be retrieved."}'::jsonb,
+        '{"status":"ok","reported_accessibility_score":30,"reported_infrastructure_damage":"Severe","teams_route_checked":0,"teams_routable":0,"nearest_road_distance_km":null,"nearest_road_duration_min":null,"constraints":[{"code":"LOW_REPORTED_ACCESSIBILITY","severity":"moderate","description":"Officer-reported accessibility is low.","source":"reported","evidence":"accessibility_score=30/100 (threshold 40)"},{"code":"INFRASTRUCTURE_DAMAGE","severity":"severe","description":"Severe infrastructure damage reported.","source":"reported","evidence":"infrastructure_damage=Severe"}]}'::jsonb,
+        '{"status":"unavailable","source":"llm","summary":null,"key_impacts":[],"access_considerations":[],"uncertainties":[],"missing_evidence":[],"model":"gemini-3.5-flash-lite","prompt_version":"impact-reasoning-v1","reason":"LLM not configured (GEMINI_API_KEY and FALLBACK_LLM_API_KEY are empty)."}'::jsonb,
+        '{"status":"unavailable","source":"llm","recommended_action":null,"rationale":null,"urgency":null,"advisory_only":true,"note":"AI recommendation only. Requires review and approval by an authorised officer."}'::jsonb,
+        '{"status":"insufficient_evidence","required_personnel":21,"required_personnel_basis":"staffing-v1: base 20 for severity ''Critical'' + 1 for 1 reported casualties + 0 for unknown estimated exposed people","suggested_teams":[],"covered_personnel":0,"shortfall_personnel":21,"excluded":[],"mission_title":null,"mission_objective":null,"advisory_only":true,"reason":"Team ranking needs live rescue capacity; press Re-assess for a live run."}'::jsonb,
+        '[{"key":"incident","label":"Incident record (officer-reported facts)","source":"vanguard.incidents","status":"available","retrieved_at":"2026-10-11T03:31:17.874412+00:00","coverage":null,"detail":"display_id=INC-2025-012, status=Resolved"},{"key":"administrative_area","label":"Canonical administrative area (DOSM population, PLANMalaysia boundary)","source":"vanguard.administrative_areas","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.874412+00:00","coverage":null,"detail":"resolution=not_resolved_offline"},{"key":"weather_forecast","label":"Hourly precipitation forecast","source":"Open-Meteo forecast API","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.874412+00:00","coverage":null,"detail":null},{"key":"rescue_capacity","label":"Deployable rescue teams and available personnel","source":"vanguard.rescue_teams + mission_assignments (capacity_service)","status":"unavailable","retrieved_at":"2026-10-11T03:31:17.874412+00:00","coverage":null,"detail":"0 eligible team(s) with spare personnel"}]'::jsonb,
+        '["exposure-v1: impact radius 3.0 km for hazard ''Flood'' at severity ''Critical'' (planning assumption).","urgency ''Critical'' derived from declared disaster level ''Level 3: Federal''.","staffing-v1: base 20 for severity ''Critical'' + 1 for 1 reported casualties + 0 for unknown estimated exposed people"]'::jsonb,
+        '["Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis.","Weather forecast unavailable; trajectory and weather factor not computed from forecast.","Incident location could not be matched to a canonical administrative area."]'::jsonb,
+        '[]'::jsonb,
+        '{"administrative_area":"insufficient_evidence","weather":"unavailable","population":"insufficient_evidence","forecast":"unavailable","scoring":"ok","access":"ok","rescue":"insufficient_evidence","reasoning":"unavailable"}'::jsonb,
+        '{"pipeline":"incident-intel-v1","exposure_model":"exposure-v1","staffing_rule":"staffing-v1","risk_model":"agent.nodes.risk (weighted linear, fixed weights)","rescue_ranking":"agent.agents.rescue_agent (deterministic composite score)","llm_model":null,"llm_prompt":"impact-reasoning-v1","llm_configured":false,"seeded":true,"note":"Seed row: computed offline from the seeded incident facts by the deterministic risk model. Weather, district population, road routing, team ranking and the LLM stage were not run — press Re-assess for a live analysis."}'::jsonb,
+        '2025-12-18T11:02:00+08:00',
+        '2025-12-18T11:02:00+08:00',
+        '2025-12-18T11:02:40+08:00',
+        '2025-12-18T11:02:40+08:00'
     );
 -- ============================================================
 -- 4. map_pois
@@ -1069,6 +1401,10 @@ VALUES (
 -- 9. missions
 -- team assignment now lives in mission_assignments, not a column here.
 -- ============================================================
+-- recommended_personnel (Req 3.9) is seeded conservatively: each value is
+-- <= the smallest personnel_count among the mission's assigned teams
+-- (MIS-001 -> TEAM-001 (35) + TEAM-004 (50); MIS-002 -> TEAM-005 (120);
+-- MIS-003 -> TEAM-002 (24)).
 INSERT INTO missions (
         id,
         display_id,
@@ -1077,7 +1413,8 @@ INSERT INTO missions (
         priority,
         status,
         estimated_completion,
-        objective
+        objective,
+        recommended_personnel
     )
 VALUES (
         '0000000a-0000-4000-8000-000000000001',
@@ -1087,7 +1424,8 @@ VALUES (
         'Critical',
         'In Progress',
         '2026-08-02 04:00:00+08',
-        'Evacuate 350 stranded villagers via boats to Dewan Jubli Perak shelter.'
+        'Evacuate 350 stranded villagers via boats to Dewan Jubli Perak shelter.',
+        20
     ),
     (
         '0000000a-0000-4000-8000-000000000002',
@@ -1097,7 +1435,8 @@ VALUES (
         'High',
         'In Progress',
         '2026-08-02 06:00:00+08',
-        'Clear landslide debris, locate trapped vehicles, and secure slope perimeter.'
+        'Clear landslide debris, locate trapped vehicles, and secure slope perimeter.',
+        60
     ),
     (
         '0000000a-0000-4000-8000-000000000003',
@@ -1107,38 +1446,79 @@ VALUES (
         'High',
         'In Progress',
         '2026-08-02 02:00:00+08',
-        'Assist JKM in relocating elderly citizens and monitor flood barrier stability.'
+        'Assist JKM in relocating elderly citizens and monitor flood barrier stability.',
+        15
+    ),
+    (
+        '0000000a-0000-4000-8000-000000000004',
+        'MIS-2026-004',
+        'Segamat Low-Lying Farm Evacuation',
+        '00000003-0000-4000-8000-000000000004',
+        'Medium',
+        'Completed',
+        '2026-08-02 01:00:00+08',
+        'Move 450 residents from inundated farmland to SK Kampung Jawa shelter.',
+        40
     );
+UPDATE missions SET actual_completion = '2026-08-02 00:40:00+08', created_at = '2026-08-01 18:45:00+08'
+WHERE id = '0000000a-0000-4000-8000-000000000004';
 -- ============================================================
 -- 10. mission_assignments
 -- MIS-2026-001 gets two teams (SMART + PDRM were both tied to INC-2026-001
 -- in your old data) — exactly the case the old direct rescue_teams FK
 -- couldn't represent.
 -- ============================================================
-INSERT INTO mission_assignments (mission_id, team_id, assigned_at, status)
+-- assigned_personnel = the whole team for these seeded deployments (the
+-- same figure the capacity rule assumes for legacy rows), so TEAM-001/002/
+-- 004/005 show 0 available and TEAM-003 stays fully available.
+INSERT INTO mission_assignments (
+        mission_id,
+        team_id,
+        assigned_at,
+        status,
+        assigned_personnel,
+        selection_source
+    )
 VALUES (
         '0000000a-0000-4000-8000-000000000001',
         '00000009-0000-4000-8000-000000000001',
         '2026-08-01 21:45:00+08',
-        'On Scene'
+        'On Scene',
+        35,
+        'officer'
     ),
     (
         '0000000a-0000-4000-8000-000000000001',
         '00000009-0000-4000-8000-000000000004',
         '2026-08-01 21:50:00+08',
-        'En Route'
+        'En Route',
+        50,
+        'officer'
     ),
     (
         '0000000a-0000-4000-8000-000000000002',
         '00000009-0000-4000-8000-000000000005',
         '2026-08-01 22:30:00+08',
-        'On Scene'
+        'On Scene',
+        120,
+        'officer'
     ),
     (
         '0000000a-0000-4000-8000-000000000003',
         '00000009-0000-4000-8000-000000000002',
         '2026-08-01 20:15:00+08',
-        'En Route'
+        'En Route',
+        24,
+        'officer'
+    ),
+    -- MIS-2026-004 (completed): APM Segamat team, 30 min after INC-2026-004
+    (
+        '0000000a-0000-4000-8000-000000000004',
+        '00000009-0000-4000-8000-000000000003',
+        '2026-08-01 18:50:00+08',
+        'Completed',
+        40,
+        'officer'
     );
 -- ============================================================
 -- 11. resource_requests
@@ -1167,7 +1547,7 @@ VALUES (
         'JKM Kelantan',
         'Kota Bharu',
         '00000006-0000-4000-8000-000000000001',
-        NULL,
+        '00000005-0000-4000-8000-000000000001',
         1500,
         'Critical',
         'Pending Approval',
@@ -1204,6 +1584,46 @@ VALUES (
         'Staging point emergency clinic setup near landslide site.',
         '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
         '2026-08-01 21:00:00+08'
+    );
+-- Step times for the requests that are already past approval (migrations
+-- 20261013 + 20261014 add these columns).
+UPDATE resource_requests SET approved_at = '2026-08-01 21:05:00+08' WHERE display_id = 'REQ-2026-002';
+UPDATE resource_requests
+SET approved_at = '2026-08-01 21:20:00+08', dispatched_at = '2026-08-01 21:45:00+08'
+WHERE display_id = 'REQ-2026-003';
+-- Depot replenishment (supplier -> warehouse): no incident; stock is added when
+-- the delivery is marked received.
+INSERT INTO resource_requests (
+        display_id,
+        requested_by_user_id,
+        incident_id,
+        agency,
+        district,
+        resource_type_id,
+        warehouse_id,
+        quantity_requested,
+        urgency,
+        status,
+        justification,
+        request_type,
+        supplier,
+        requested_at
+    )
+VALUES (
+        'REQ-2026-004',
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        NULL,
+        'NADMA',
+        'Kota Bharu',
+        '00000006-0000-4000-8000-000000000001',
+        '00000005-0000-4000-8000-000000000001',
+        2000,
+        'High',
+        'Pending Approval',
+        'Restock food packs at the Kota Bharu depot after REQ-2026-001 draws it down.',
+        'replenishment',
+        'NADMA Federal Logistics Hub',
+        '2026-08-01 22:15:00+08'
     );
 -- ============================================================
 -- 12. announcements
@@ -1618,61 +2038,4 @@ VALUES (
         'Incident Updated',
         'Citizen report received and logged. JKR Geotechnical team alerted for preliminary site assessment. Status remains Unverified pending field confirmation.',
         '2026-08-01 15:45:00+08'
-    );
--- ============================================================
--- 18. ai_recommendations
--- REVISED: stream_status = 'complete' now requires completed_at to be set
--- (chk_recommendation_completion) — your old seed never set it.
--- ============================================================
-INSERT INTO ai_recommendations (
-        entity_type,
-        entity_id,
-        action_text,
-        rationale,
-        confidence,
-        risk_level,
-        stream_status,
-        model_used,
-        generated_at,
-        completed_at,
-        is_active
-    )
-VALUES (
-        'team',
-        '00000009-0000-4000-8000-000000000001',
-        'Deploy specialized shallow-draft swiftwater craft to Section 4B. Prioritize rooftop extractions before nightfall.',
-        'Water levels at Pasir Mas are cresting at +0.15m/hr. Current team composition (35 personnel) matches hydrological risk profile.',
-        94,
-        'Critical',
-        'complete',
-        'rule-based-v1',
-        '2026-08-01 21:30:00+08',
-        '2026-08-01 21:30:05+08',
-        TRUE
-    ),
-    (
-        'team',
-        '00000009-0000-4000-8000-000000000002',
-        'Establish boat staging point at Jalan Tengku Ismail. Coordinate with APM for civilian shuttle to SK Temerloh.',
-        'Access via main bridge is cut off; downstream current velocity is moderate (1.8m/s). Team has 6 inflatable rescue vessels.',
-        88,
-        'High',
-        'complete',
-        'rule-based-v1',
-        '2026-08-01 20:15:00+08',
-        '2026-08-01 20:15:04+08',
-        TRUE
-    ),
-    (
-        'team',
-        '00000009-0000-4000-8000-000000000003',
-        'Maintain rapid response posture at Segamat sub-base. Pre-stage 4WD convoy along secondary bypass route.',
-        'Primary access viable for lightweight high-clearance vehicles. Standby for immediate deployment upon flood escalation.',
-        82,
-        'Medium',
-        'complete',
-        'rule-based-v1',
-        '2026-08-01 20:40:00+08',
-        '2026-08-01 20:40:03+08',
-        TRUE
     );

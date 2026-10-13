@@ -1,3 +1,4 @@
+import asyncio
 import time
 import uuid
 from typing import Callable
@@ -24,8 +25,31 @@ async def lifespan(app: FastAPI):
         logger.info("Supabase client initialized successfully.")
     else:
         logger.info("Operating in standalone mock data mode.")
+    scan_task = None
+    interval = int(settings.PREDICTION_SCAN_INTERVAL_MINUTES or 0)
+    if supabase and interval > 0 and settings.ENV.lower() not in {"test", "testing"}:
+        scan_task = asyncio.create_task(_prediction_scheduler(interval))
+        logger.info(f"Emerging-hazard prediction scan scheduled every {interval} min.")
     yield
+    if scan_task:
+        scan_task.cancel()
     logger.info(f"Shutting down {settings.PROJECT_NAME}...")
+
+
+async def _prediction_scheduler(interval_minutes: int) -> None:
+    """Run the prediction scan periodically in a worker thread (never blocks the loop)."""
+    from app.services.intelligence.prediction_service import run_scan
+
+    await asyncio.sleep(30)  # let the app finish starting
+    while True:
+        try:
+            result = await asyncio.to_thread(run_scan)
+            logger.info(f"Scheduled prediction scan: {result}")
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"Scheduled prediction scan error: {exc}")
+        await asyncio.sleep(interval_minutes * 60)
 
 
 def create_application() -> FastAPI:

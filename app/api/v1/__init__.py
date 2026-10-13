@@ -1,19 +1,5 @@
-from app.api.v1 import (
-    analytics,
-    announcements,
-    auth,
-    incidents,
-    missions,
-    resources,
-    users,
-)
+"""API v1 routers, grouped into domain subpackages.
 
-__all__ = [
-    "analytics",
-    "announcements",
-    "auth",
-    "incidents",
-    "missions",
-    "resources",
-    "users",
-]
+Router modules live under app/api/v1/<domain>/<name>.py; app/api/router.py
+imports and mounts each one.
+"""

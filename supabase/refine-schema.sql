@@ -3,6 +3,13 @@
 -- Supabase PostgreSQL Schema — DDL (Production Grade)
 -- Industry Standard: Internal UUID PKs + Public Display IDs
 -- Run this FIRST in the Supabase SQL Editor before seed.sql
+--
+-- Consolidated through migrations/20261011_drop_ai_recommendations.sql:
+-- includes the AI pipeline / dispatch / media changes of
+-- 20261010_ai_pipeline_dispatch_media.sql (incident_assessments,
+-- hazard_predictions, incidents.field_verification, assignment personnel and
+-- approval trail, dispatch_mission(), private 'incident_media' bucket) and the
+-- removal of the unused ai_recommendations table.
 -- =============================================================================
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 CREATE OR REPLACE FUNCTION set_updated_at() RETURNS TRIGGER AS $$ BEGIN NEW.updated_at = NOW();
@@ -55,6 +62,58 @@ CREATE TABLE IF NOT EXISTS disaster_types (
     description TEXT,
     CONSTRAINT uq_disaster_type_name UNIQUE (name)
 );
+
+-- ============================================================
+-- Table: administrative_areas
+-- Canonical Malaysian administrative districts (state + district) with
+-- population and geometry, used for early-warning prediction and population
+-- exposure estimates. Reference data synced from:
+--   - DOSM population_district (population, population_year)
+--   - PLANMalaysia Sempadan Daerah FeatureServer (centroid, geometry, codes)
+-- Column names are kept English for clarity: state_code / district_code map
+-- to PLANMalaysia's kod_negeri / kod_daerah respectively.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS administrative_areas (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    state VARCHAR(50) NOT NULL,
+    district VARCHAR(50) NOT NULL,
+    state_code VARCHAR(4),
+    -- PLANMalaysia kod_negeri (e.g. '03')
+    district_code VARCHAR(6),
+    -- PLANMalaysia kod_daerah (e.g. '0302')
+    population INT CHECK (population IS NULL OR population >= 0),
+    population_year INT CHECK (
+        population_year IS NULL
+        OR population_year BETWEEN 1900 AND 2100
+    ),
+    centroid_lat NUMERIC(10, 6) CHECK (
+        centroid_lat IS NULL
+        OR centroid_lat BETWEEN -90 AND 90
+    ),
+    centroid_lng NUMERIC(10, 6) CHECK (
+        centroid_lng IS NULL
+        OR centroid_lng BETWEEN -180 AND 180
+    ),
+    -- District boundary polygon as GeoJSON (WGS84). Used for point-in-area
+    -- resolution; nullable because the seed subset may carry centroid only.
+    geometry JSONB,
+    -- Optional bounding box [min_lng, min_lat, max_lng, max_lat] for fast
+    -- pre-filtering before a full point-in-polygon test.
+    bbox JSONB,
+    source TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_admin_area_state_district UNIQUE (state, district),
+    CONSTRAINT chk_admin_area_geometry CHECK (
+        geometry IS NULL
+        OR jsonb_typeof(geometry) = 'object'
+    ),
+    CONSTRAINT chk_admin_area_bbox CHECK (
+        bbox IS NULL
+        OR jsonb_typeof(bbox) = 'array'
+    )
+);
+
 -- ============================================================
 -- Table: incidents
 -- Public display ID format: INC-YYYY-NNN (e.g. INC-2026-001)
@@ -66,10 +125,13 @@ CREATE TABLE IF NOT EXISTS incidents (
     disaster_type_id UUID NOT NULL REFERENCES disaster_types(id) ON DELETE RESTRICT,
     location TEXT NOT NULL,
     state VARCHAR(50) NOT NULL,
+    -- most precise place name (e.g. Mentakab); the canonical district is
+    -- administrative_area_id, resolved by the backend from lat/lng
     district VARCHAR(50) NOT NULL,
     postcode VARCHAR(10),
     lat NUMERIC(10, 6) NOT NULL,
     lng NUMERIC(10, 6) NOT NULL,
+    administrative_area_id UUID REFERENCES administrative_areas(id) ON DELETE SET NULL,
     severity VARCHAR(15) CHECK (
         severity IN ('Critical', 'High', 'Medium', 'Low')
     ),
@@ -127,8 +189,15 @@ CREATE TABLE IF NOT EXISTS incidents (
         ),
         outcome_notes TEXT,
         media_urls TEXT [] NOT NULL DEFAULT '{}',
+        -- Provenance of officer-entered facts:
+        -- { "<field>": "reported" | "verified" | "disputed" | "unknown" }.
+        -- Fields absent from the map are treated as "reported" (legacy rows).
+        field_verification JSONB NOT NULL DEFAULT '{}'::jsonb,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CONSTRAINT chk_incident_field_verification CHECK (
+            jsonb_typeof(field_verification) = 'object'
+        )
 );
 -- =============================================================================
 -- Table: Incident impact history
@@ -140,6 +209,91 @@ CREATE TABLE IF NOT EXISTS incident_impact_snapshots (
     casualties_count INT NOT NULL CHECK (casualties_count >= 0),
     recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+-- ============================================================
+-- Table: incident_assessments
+-- One row per analysis run of the canonical AI pipeline (versioned history).
+-- Factual incident columns are never overwritten by the pipeline; AI output
+-- lives here and is the source of truth. incidents.ai_priority_score is a
+-- read cache of the latest usable run, kept in step by
+-- trg_assessment_priority_mirror (same transaction as the assessment write).
+-- ============================================================
+CREATE TABLE IF NOT EXISTS incident_assessments (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    incident_id UUID NOT NULL REFERENCES incidents(id) ON DELETE CASCADE,
+    version INT NOT NULL CHECK (version >= 1),
+    status VARCHAR(25) NOT NULL DEFAULT 'queued' CHECK (
+        status IN ('queued', 'processing', 'completed', 'partial',
+                   'insufficient_evidence', 'failed', 'superseded')
+    ),
+    trigger VARCHAR(25) NOT NULL DEFAULT 'incident_created' CHECK (
+        trigger IN ('incident_created', 'manual_reassess', 'incident_updated', 'scheduled')
+    ),
+    requested_by_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    idempotency_key TEXT,
+    input_fingerprint TEXT,
+    -- Deterministic outputs
+    priority_score NUMERIC(5, 2) CHECK (priority_score IS NULL OR priority_score BETWEEN 0 AND 100),
+    confidence_score INT CHECK (confidence_score IS NULL OR confidence_score BETWEEN 0 AND 100),
+    estimated_affected_population INT CHECK (
+        estimated_affected_population IS NULL OR estimated_affected_population >= 0
+    ),
+    forecast_horizon_hours INT CHECK (forecast_horizon_hours IS NULL OR forecast_horizon_hours >= 0),
+    -- Structured payloads (validated by the API before write)
+    scoring JSONB NOT NULL DEFAULT '{}'::jsonb,
+    population JSONB NOT NULL DEFAULT '{}'::jsonb,
+    forecast JSONB NOT NULL DEFAULT '{}'::jsonb,
+    access_constraints JSONB NOT NULL DEFAULT '{}'::jsonb,
+    impact_analysis JSONB NOT NULL DEFAULT '{}'::jsonb,
+    decision_recommendation JSONB NOT NULL DEFAULT '{}'::jsonb,
+    rescue_recommendation JSONB NOT NULL DEFAULT '{}'::jsonb,
+    evidence JSONB NOT NULL DEFAULT '[]'::jsonb,
+    assumptions JSONB NOT NULL DEFAULT '[]'::jsonb,
+    uncertainty JSONB NOT NULL DEFAULT '[]'::jsonb,
+    validation_flags JSONB NOT NULL DEFAULT '[]'::jsonb,
+    stage_status JSONB NOT NULL DEFAULT '{}'::jsonb,
+    model_metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    error TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    started_at TIMESTAMPTZ,
+    completed_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_assessment_incident_version UNIQUE (incident_id, version)
+);
+-- ============================================================
+-- Table: hazard_predictions
+-- AI-predicted emerging hazards. Kept OUT of incidents: nothing here has been
+-- reported or verified. A new version row is written only when a prediction
+-- materially changes; exactly one row per prediction_key is current.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS hazard_predictions (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    prediction_key TEXT NOT NULL, -- stable key, e.g. gdacs:<event>:<district_code>
+    version INT NOT NULL CHECK (version >= 1),
+    is_current BOOLEAN NOT NULL DEFAULT TRUE,
+    hazard_type TEXT,
+    state VARCHAR(50),
+    district VARCHAR(50),
+    administrative_area_id UUID REFERENCES administrative_areas(id) ON DELETE SET NULL,
+    lat NUMERIC(10, 6),
+    lng NUMERIC(10, 6),
+    hazard_score INT CHECK (hazard_score IS NULL OR hazard_score BETWEEN 0 AND 100),
+    confidence INT CHECK (confidence IS NULL OR confidence BETWEEN 0 AND 100),
+    projected_within_hours NUMERIC(6, 1),
+    exposed_population INT CHECK (exposed_population IS NULL OR exposed_population >= 0),
+    signals JSONB NOT NULL DEFAULT '{}'::jsonb,
+    evidence JSONB NOT NULL DEFAULT '[]'::jsonb,
+    uncertainty JSONB NOT NULL DEFAULT '[]'::jsonb,
+    advisory TEXT,
+    advisory_source VARCHAR(20) CHECK (advisory_source IN ('llm', 'rule_fallback')),
+    status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (
+        status IN ('active', 'expired', 'promoted', 'dismissed')
+    ),
+    promoted_incident_id UUID REFERENCES incidents(id) ON DELETE SET NULL,
+    reviewed_by_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_prediction_key_version UNIQUE (prediction_key, version)
+);
+
 -- ============================================================
 -- Table: map_pois
 -- ============================================================
@@ -203,6 +357,7 @@ CREATE TABLE IF NOT EXISTS warehouses (
     full_address TEXT NOT NULL,
     lat NUMERIC(10, 6) NOT NULL,
     lng NUMERIC(10, 6) NOT NULL,
+    administrative_area_id UUID REFERENCES administrative_areas(id) ON DELETE SET NULL,
     contact_number VARCHAR(30) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -278,11 +433,19 @@ CREATE TABLE IF NOT EXISTS resource_requests (
             )
         ),
         justification TEXT NOT NULL,
+        -- requisition = depot -> one incident (stock reserved on approval);
+        -- replenishment = supplier -> depot (stock added when Delivered/received)
+        request_type VARCHAR(15) NOT NULL DEFAULT 'requisition',
+        supplier TEXT,
         approved_by_user_id UUID REFERENCES users(id) ON DELETE
     SET NULL,
         rejection_reason TEXT,
         requested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        approved_at TIMESTAMPTZ,
+        dispatched_at TIMESTAMPTZ,
+        delivered_at TIMESTAMPTZ,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        CONSTRAINT chk_resource_request_type CHECK (request_type IN ('requisition', 'replenishment'))
 );
 -- ============================================================
 -- Table: rescue_teams
@@ -335,6 +498,16 @@ CREATE TABLE IF NOT EXISTS missions (
     estimated_completion TIMESTAMPTZ NOT NULL,
     objective TEXT NOT NULL,
     actual_completion TIMESTAMPTZ,
+    -- Recommended personnel-to-deploy count produced by the Rescue
+    -- Coordination Agent (nullable; populated on recommendation). Req 3.9.
+    recommended_personnel INT CHECK (
+        recommended_personnel IS NULL OR recommended_personnel >= 0
+    ),
+    -- Human dispatch approval (approver taken from the JWT, never the body).
+    approved_by_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    approved_at TIMESTAMPTZ,
+    dispatch_idempotency_key TEXT,
+    source_assessment_id UUID REFERENCES incident_assessments(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -358,6 +531,15 @@ CREATE TABLE IF NOT EXISTS mission_assignments (
         )
     ),
     notes TEXT,
+    -- Personnel committed by this assignment. NULL = legacy row, counted as the
+    -- whole team by the capacity rule (never over-commits).
+    assigned_personnel INT CHECK (assigned_personnel IS NULL OR assigned_personnel > 0),
+    selection_source VARCHAR(10) CHECK (
+        selection_source IS NULL OR selection_source IN ('ai', 'officer')
+    ),
+    approved_by_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+    approved_at TIMESTAMPTZ,
+    released_at TIMESTAMPTZ,
     UNIQUE (mission_id, team_id)
 );
 -- ============================================================
@@ -655,36 +837,12 @@ CREATE TABLE IF NOT EXISTS incident_logs (
         logged_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 -- ============================================================
--- Table: ai_recommendations
+-- Removed: ai_recommendations
+-- Nothing read it. Rescue advice is persisted in incident_assessments
+-- (rescue_recommendation); resource advice is recomputed on request.
+-- Dropped here so re-running this file on an existing database cleans it up.
 -- ============================================================
-CREATE TABLE IF NOT EXISTS ai_recommendations (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    entity_type VARCHAR(20) NOT NULL CHECK (entity_type IN ('team', 'resource', 'incident')),
-    entity_id UUID NOT NULL,
-    action_text TEXT NOT NULL DEFAULT '',
-    rationale TEXT NOT NULL DEFAULT '',
-    confidence INT NOT NULL DEFAULT 0 CHECK (
-        confidence BETWEEN 0 AND 100
-    ),
-    risk_level VARCHAR(15) NOT NULL DEFAULT 'Medium' CHECK (
-        risk_level IN ('Low', 'Medium', 'High', 'Critical')
-    ),
-    stream_status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (
-        stream_status IN ('pending', 'streaming', 'complete', 'error')
-    ),
-    model_used TEXT NOT NULL DEFAULT 'rule-based-v1',
-    generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    completed_at TIMESTAMPTZ,
-    is_active BOOLEAN NOT NULL DEFAULT TRUE,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT chk_recommendation_completion CHECK (
-        (
-            stream_status = 'complete'
-            AND completed_at IS NOT NULL
-        )
-        OR (stream_status <> 'complete')
-    )
-);
+DROP TABLE IF EXISTS ai_recommendations;
 -- ============================================================
 -- Indexes
 -- REVISED: several of the old indexes pointed at columns that no longer
@@ -703,7 +861,13 @@ CREATE INDEX IF NOT EXISTS idx_incidents_disaster_type ON incidents(disaster_typ
 CREATE INDEX IF NOT EXISTS idx_incidents_occurred_at ON incidents(occurred_at);
 CREATE INDEX IF NOT EXISTS idx_incidents_display_id ON incidents(display_id);
 CREATE INDEX IF NOT EXISTS idx_incidents_reported_by ON incidents(reported_by_user_id);
+CREATE INDEX IF NOT EXISTS idx_incidents_admin_area ON incidents(administrative_area_id);
 CREATE INDEX IF NOT EXISTS idx_impact_snapshots_incident_time ON incident_impact_snapshots(incident_id, recorded_at);
+CREATE INDEX IF NOT EXISTS idx_admin_areas_state ON administrative_areas(state);
+CREATE INDEX IF NOT EXISTS idx_admin_areas_district ON administrative_areas(district);
+CREATE INDEX IF NOT EXISTS idx_admin_areas_state_code ON administrative_areas(state_code);
+CREATE INDEX IF NOT EXISTS idx_admin_areas_district_code ON administrative_areas(district_code);
+CREATE INDEX IF NOT EXISTS idx_warehouses_admin_area ON warehouses(administrative_area_id);
 CREATE INDEX IF NOT EXISTS idx_rescue_teams_status ON rescue_teams(status);
 CREATE INDEX IF NOT EXISTS idx_rescue_teams_agency ON rescue_teams(agency);
 CREATE INDEX IF NOT EXISTS idx_rescue_teams_display_id ON rescue_teams(display_id);
@@ -723,6 +887,7 @@ CREATE INDEX IF NOT EXISTS idx_resource_req_urgency ON resource_requests(urgency
 CREATE INDEX IF NOT EXISTS idx_resource_req_district ON resource_requests(district);
 CREATE INDEX IF NOT EXISTS idx_resource_req_incident ON resource_requests(incident_id);
 CREATE INDEX IF NOT EXISTS idx_resource_req_resource_type ON resource_requests(resource_type_id);
+CREATE INDEX IF NOT EXISTS idx_resource_req_type ON resource_requests(request_type);
 CREATE INDEX IF NOT EXISTS idx_resource_req_requested_by ON resource_requests(requested_by_user_id);
 CREATE INDEX IF NOT EXISTS idx_resource_req_approved_by ON resource_requests(approved_by_user_id);
 CREATE INDEX IF NOT EXISTS idx_resource_req_warehouse ON resource_requests(warehouse_id);
@@ -736,8 +901,20 @@ CREATE INDEX IF NOT EXISTS idx_map_pois_status ON map_pois(status);
 CREATE INDEX IF NOT EXISTS idx_incident_logs_incident ON incident_logs(incident_id);
 CREATE INDEX IF NOT EXISTS idx_incident_logs_logged_at ON incident_logs(logged_at DESC);
 CREATE INDEX IF NOT EXISTS idx_incident_logs_actor ON incident_logs(actor_user_id);
-CREATE INDEX IF NOT EXISTS idx_ai_rec_entity ON ai_recommendations(entity_type, entity_id);
-CREATE INDEX IF NOT EXISTS idx_ai_rec_active ON ai_recommendations(is_active);
+CREATE INDEX IF NOT EXISTS idx_assessments_incident_created ON incident_assessments(incident_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_assessments_status ON incident_assessments(status);
+-- At most ONE queued/processing run per incident: duplicate submissions and
+-- double-clicked "reassess" cannot start parallel analyses.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_assessment_one_active_per_incident ON incident_assessments(incident_id)
+WHERE status IN ('queued', 'processing');
+-- Client-supplied idempotency keys are unique per incident.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_assessment_idempotency ON incident_assessments(incident_id, idempotency_key)
+WHERE idempotency_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_predictions_current ON hazard_predictions(is_current, status);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_prediction_one_current ON hazard_predictions(prediction_key)
+WHERE is_current;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_missions_dispatch_idempotency ON missions(dispatch_idempotency_key)
+WHERE dispatch_idempotency_key IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_assistance_status ON assistance_requests(status);
 CREATE INDEX IF NOT EXISTS idx_assistance_type ON assistance_requests(request_type);
 CREATE INDEX IF NOT EXISTS idx_assistance_disaster_type ON assistance_requests(disaster_type_id);
@@ -765,16 +942,17 @@ CREATE INDEX IF NOT EXISTS idx_voice_rooms_helper ON voice_rooms(helper_id);
 -- Only tables that actually have an updated_at column go here — adding a
 -- table without one just throws when the trigger fires, so this list is
 -- kept in sync with your current table set (disaster_types, mission_assignments,
--- notifications, incident_logs, user_availability, matching_queue and
--- voice_rooms are intentionally excluded — none of them have the column).
+-- notifications, incident_logs, user_availability, matching_queue,
+-- voice_rooms and hazard_predictions are intentionally excluded — none of
+-- them have the column).
 -- ============================================================
 DO $$
 DECLARE t TEXT;
 BEGIN FOREACH t IN ARRAY ARRAY [
-        'users', 'incidents', 'map_pois', 'warehouses', 'resource_types',
-        'warehouse_inventory', 'resource_requests', 'rescue_teams', 'missions',
-        'announcements', 'assistance_requests', 'evacuation_routes',
-        'device_tokens', 'ai_recommendations'
+        'users', 'incidents', 'administrative_areas', 'map_pois', 'warehouses',
+        'resource_types', 'warehouse_inventory', 'resource_requests',
+        'rescue_teams', 'missions', 'announcements', 'assistance_requests',
+        'evacuation_routes', 'device_tokens', 'incident_assessments'
     ] LOOP EXECUTE format(
     'DROP TRIGGER IF EXISTS trg_set_updated_at ON %I;',
     t
@@ -807,12 +985,12 @@ GRANT SELECT ON TABLES TO anon;
 DO $$
 DECLARE t TEXT;
 BEGIN FOREACH t IN ARRAY ARRAY [
-        'users', 'disaster_types', 'incidents', 'map_pois', 'warehouses',
-        'resource_types', 'warehouse_inventory', 'resource_requests',
-        'rescue_teams', 'missions', 'mission_assignments', 'announcements',
-        'assistance_requests', 'evacuation_routes', 'device_tokens',
-        'notifications', 'user_availability', 'matching_queue', 'voice_rooms',
-        'incident_logs', 'ai_recommendations'
+        'users', 'disaster_types', 'incidents', 'administrative_areas',
+        'map_pois', 'warehouses', 'resource_types', 'warehouse_inventory',
+        'resource_requests', 'rescue_teams', 'missions', 'mission_assignments',
+        'announcements', 'assistance_requests', 'evacuation_routes',
+        'device_tokens', 'notifications', 'user_availability', 'matching_queue',
+        'voice_rooms', 'incident_logs'
     ] LOOP EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY;', t);
 -- service_role bypass
 EXECUTE format(
@@ -837,7 +1015,29 @@ EXECUTE format(
 );
 END LOOP;
 END $$;
+-- ============================================================
+-- AI pipeline tables are backend-only: service_role (which bypasses RLS) is
+-- the only reader/writer. They are deliberately NOT in the loop above, and the
+-- blanket GRANTs above are revoked here so anon/authenticated get nothing.
+-- The backend MUST run with SUPABASE_SERVICE_ROLE_KEY.
+-- ============================================================
+DO $$
+DECLARE t TEXT;
+BEGIN FOREACH t IN ARRAY ARRAY ['incident_assessments', 'hazard_predictions'] LOOP
+EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY;', t);
+EXECUTE format('REVOKE ALL ON %I FROM anon, authenticated;', t);
+EXECUTE format('DROP POLICY IF EXISTS "service_role_all_%1$s" ON %1$I;', t);
+EXECUTE format(
+    'CREATE POLICY "service_role_all_%1$s" ON %1$I FOR ALL TO service_role USING (true) WITH CHECK (true);', t
+);
+END LOOP;
+END $$;
+-- Confirmed impact snapshots only: skipped while affected_population is marked
+-- unknown (its 0 is a schema default, not an observation).
 CREATE OR REPLACE FUNCTION record_incident_impact() RETURNS TRIGGER AS $$ BEGIN
+IF COALESCE(NEW.field_verification ->> 'affected_population', '') = 'unknown' THEN
+    RETURN NULL;
+END IF;
 INSERT INTO incident_impact_snapshots (
         incident_id,
         affected_population,
@@ -852,6 +1052,9 @@ RETURN NULL;
 END;
 $$ LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = public;
+
+-- Snapshot triggers. The update trigger also fires when the affected population
+-- changes from unknown to reported.
 DROP TRIGGER IF EXISTS trg_impact_snapshot_insert ON incidents;
 CREATE TRIGGER trg_impact_snapshot_insert
 AFTER
@@ -860,13 +1063,43 @@ DROP TRIGGER IF EXISTS trg_impact_snapshot_update ON incidents;
 CREATE TRIGGER trg_impact_snapshot_update
 AFTER
 UPDATE OF affected_population,
-    casualties_count ON incidents FOR EACH ROW
+    casualties_count,
+    field_verification ON incidents FOR EACH ROW
     WHEN (
-        OLD.affected_population IS DISTINCT
-        FROM NEW.affected_population
-            OR OLD.casualties_count IS DISTINCT
-        FROM NEW.casualties_count
+        OLD.affected_population IS DISTINCT FROM NEW.affected_population
+        OR OLD.casualties_count IS DISTINCT FROM NEW.casualties_count
+        OR (OLD.field_verification ->> 'affected_population') IS DISTINCT FROM
+           (NEW.field_verification ->> 'affected_population')
     ) EXECUTE FUNCTION record_incident_impact();
+-- incidents.ai_priority_score = latest usable incident_assessments run (cache).
+CREATE OR REPLACE FUNCTION mirror_assessment_priority() RETURNS TRIGGER AS $$
+DECLARE
+    v_score NUMERIC(5, 2);
+BEGIN
+    -- Latest usable run for this incident (by version) decides the cached score.
+    SELECT a.priority_score INTO v_score
+    FROM incident_assessments a
+    WHERE a.incident_id = NEW.incident_id
+      AND a.status IN ('completed', 'partial', 'insufficient_evidence')
+      AND a.priority_score IS NOT NULL
+    ORDER BY a.version DESC
+    LIMIT 1;
+
+    IF FOUND THEN
+        UPDATE incidents SET ai_priority_score = v_score
+        WHERE id = NEW.incident_id AND ai_priority_score IS DISTINCT FROM v_score;
+    END IF;
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = public;
+
+DROP TRIGGER IF EXISTS trg_assessment_priority_mirror ON incident_assessments;
+CREATE TRIGGER trg_assessment_priority_mirror
+AFTER INSERT OR UPDATE OF status, priority_score ON incident_assessments
+FOR EACH ROW
+WHEN (NEW.status IN ('completed', 'partial', 'insufficient_evidence') AND NEW.priority_score IS NOT NULL)
+EXECUTE FUNCTION mirror_assessment_priority();
 -- ============================================================
 -- Permissions: history is append-only. Clients can read it; only the
 -- trigger (and service_role, for manual corrections) can write it.
@@ -932,12 +1165,27 @@ SELECT USING (bucket_id = 'citizen_reports');
 DROP POLICY IF EXISTS "Public Insert citizen_reports" ON storage.objects;
 CREATE POLICY "Public Insert citizen_reports" ON storage.objects FOR
 INSERT WITH CHECK (bucket_id = 'citizen_reports');
+-- ============================================================
+-- Supabase Storage: Private Incident Media Bucket (console uploads)
+-- Separate from citizen_reports because a bucket is either public or private
+-- as a whole. No anon/authenticated policies: only the backend (service role)
+-- reads/writes, and clients get 15-minute signed URLs from
+-- GET /incidents/{id}/media.
+-- ============================================================
+INSERT INTO storage.buckets (id, name, public)
+VALUES ('incident_media', 'incident_media', false) ON CONFLICT (id) DO
+UPDATE
+SET public = false;
 
 -- ============================================================
 -- Supabase Realtime: voice_rooms must be in the publication so
 -- mobile clients receive INSERT events for new matched rooms.
 -- ============================================================
-ALTER PUBLICATION supabase_realtime ADD TABLE voice_rooms;
+-- Guarded so re-running this file does not fail when the table is already
+-- a member of the publication.
+DO $$ BEGIN
+    ALTER PUBLICATION supabase_realtime ADD TABLE voice_rooms;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- ============================================================
 -- Atomic matching function
@@ -1038,10 +1286,232 @@ BEGIN
 END;
 $$;
 
--- Drop the TEXT-typed overload added in an earlier draft (if it exists)
--- so there is only one canonical signature.
-DROP FUNCTION IF EXISTS match_users_atomic(TEXT, TEXT, BIGINT, BIGINT, TEXT);
-
 -- Recreate with the correct signature (above) and grant execute.
 GRANT EXECUTE ON FUNCTION match_users_atomic(TEXT, TEXT, BIGINT, BIGINT, TEXT)
     TO service_role, authenticated, anon;
+
+-- -----------------------------------------------------------------------------
+-- Atomic, capacity-checked mission dispatch
+--
+-- Capacity rule (identical to app/services/mission/capacity_service.py):
+--   committed(team) = SUM(COALESCE(a.assigned_personnel, team.personnel_count))
+--                     over assignments with status IN
+--                     ('Assigned','Accepted','En Route','On Scene')
+--                     whose mission status NOT IN ('Completed','Aborted')
+--   available(team) = 0 when NOT is_active OR status = 'Off Duty'
+--                     else GREATEST(0, personnel_count - committed)
+-- Legacy assignments without assigned_personnel count as the WHOLE team
+-- (conservative: never over-commit).
+--
+-- Teams are locked FOR UPDATE in id order, so concurrent dispatches touching
+-- the same team serialise and the second one re-reads the committed total.
+-- Any failure raises -> the whole transaction (mission + assignments + team
+-- status + log) rolls back; nothing is partially committed.
+-- -----------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION commit_team_assignments(
+    p_mission_id UUID,
+    p_teams JSONB,              -- [{"team_id": uuid, "personnel": int, "source": "ai"|"officer"}]
+    p_approver_id UUID,
+    p_approver_name TEXT,
+    p_approver_role TEXT
+) RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_mission missions%ROWTYPE;
+    v_item JSONB;
+    v_team rescue_teams%ROWTYPE;
+    v_team_id UUID;
+    v_requested INT;
+    v_source TEXT;
+    v_committed INT;
+    v_available INT;
+    v_now TIMESTAMPTZ := NOW();
+    v_inserted JSONB := '[]'::jsonb;
+    v_ids UUID[];
+BEGIN
+    IF p_approver_id IS NULL THEN
+        RAISE EXCEPTION 'DISPATCH_APPROVAL_REQUIRED' USING ERRCODE = 'P0001';
+    END IF;
+    IF p_teams IS NULL OR jsonb_typeof(p_teams) <> 'array' OR jsonb_array_length(p_teams) = 0 THEN
+        RAISE EXCEPTION 'DISPATCH_NO_TEAMS' USING ERRCODE = 'P0001';
+    END IF;
+
+    SELECT * INTO v_mission FROM missions WHERE id = p_mission_id FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'DISPATCH_MISSION_NOT_FOUND' USING ERRCODE = 'P0002';
+    END IF;
+    IF v_mission.status IN ('Completed', 'Aborted') THEN
+        RAISE EXCEPTION 'DISPATCH_MISSION_CLOSED' USING ERRCODE = 'P0001';
+    END IF;
+
+    -- Duplicate team ids in one request are rejected.
+    SELECT array_agg((e->>'team_id')::uuid ORDER BY (e->>'team_id')::uuid)
+      INTO v_ids FROM jsonb_array_elements(p_teams) e;
+    IF (SELECT COUNT(DISTINCT x) FROM unnest(v_ids) x) <> array_length(v_ids, 1) THEN
+        RAISE EXCEPTION 'DISPATCH_DUPLICATE_TEAM' USING ERRCODE = 'P0001';
+    END IF;
+
+    -- Lock all requested teams in a deterministic order (deadlock-safe).
+    PERFORM 1 FROM rescue_teams WHERE id = ANY(v_ids) ORDER BY id FOR UPDATE;
+
+    FOR v_item IN SELECT * FROM jsonb_array_elements(p_teams) LOOP
+        v_team_id := (v_item->>'team_id')::uuid;
+        v_requested := (v_item->>'personnel')::int;
+        v_source := COALESCE(v_item->>'source', 'officer');
+
+        IF v_source NOT IN ('ai', 'officer') THEN
+            RAISE EXCEPTION 'DISPATCH_INVALID_SOURCE:%', v_team_id USING ERRCODE = 'P0001';
+        END IF;
+        IF v_requested IS NULL OR v_requested <= 0 THEN
+            RAISE EXCEPTION 'DISPATCH_INVALID_PERSONNEL:%', v_team_id USING ERRCODE = 'P0001';
+        END IF;
+
+        SELECT * INTO v_team FROM rescue_teams WHERE id = v_team_id;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'DISPATCH_TEAM_NOT_FOUND:%', v_team_id USING ERRCODE = 'P0002';
+        END IF;
+        IF NOT v_team.is_active OR v_team.status = 'Off Duty' THEN
+            RAISE EXCEPTION 'DISPATCH_TEAM_INELIGIBLE:%', v_team_id USING ERRCODE = 'P0001';
+        END IF;
+        IF EXISTS (
+            SELECT 1 FROM mission_assignments
+            WHERE mission_id = p_mission_id AND team_id = v_team_id
+              AND status IN ('Assigned', 'Accepted', 'En Route', 'On Scene')
+        ) THEN
+            RAISE EXCEPTION 'DISPATCH_TEAM_ALREADY_ON_MISSION:%', v_team_id USING ERRCODE = 'P0001';
+        END IF;
+
+        SELECT COALESCE(SUM(COALESCE(a.assigned_personnel, v_team.personnel_count)), 0)
+          INTO v_committed
+          FROM mission_assignments a
+          JOIN missions m ON m.id = a.mission_id
+         WHERE a.team_id = v_team_id
+           AND a.status IN ('Assigned', 'Accepted', 'En Route', 'On Scene')
+           AND m.status NOT IN ('Completed', 'Aborted');
+
+        v_available := GREATEST(0, v_team.personnel_count - v_committed);
+        IF v_requested > v_available THEN
+            RAISE EXCEPTION 'DISPATCH_INSUFFICIENT_CAPACITY:%:%:%', v_team_id, v_requested, v_available
+                USING ERRCODE = 'P0001';
+        END IF;
+
+        -- A previously completed/withdrawn row for the same (mission, team)
+        -- is re-activated rather than violating UNIQUE(mission_id, team_id).
+        INSERT INTO mission_assignments (
+            mission_id, team_id, status, assigned_at, assigned_personnel,
+            selection_source, approved_by_user_id, approved_at, released_at
+        ) VALUES (
+            p_mission_id, v_team_id, 'Assigned', v_now, v_requested,
+            v_source, p_approver_id, v_now, NULL
+        )
+        ON CONFLICT (mission_id, team_id) DO UPDATE SET
+            status = 'Assigned', assigned_at = v_now, assigned_personnel = v_requested,
+            selection_source = v_source, approved_by_user_id = p_approver_id,
+            approved_at = v_now, released_at = NULL;
+
+        UPDATE rescue_teams SET status = 'Deployed' WHERE id = v_team_id;
+
+        v_inserted := v_inserted || jsonb_build_object(
+            'team_id', v_team_id, 'personnel', v_requested, 'source', v_source,
+            'available_before', v_available
+        );
+    END LOOP;
+
+    UPDATE incidents SET status = 'Responding'
+     WHERE id = v_mission.incident_id AND status IN ('Verified', 'Unverified');
+
+    INSERT INTO incident_logs (
+        incident_id, actor_user_id, actor_name_snapshot, actor_role_snapshot,
+        action, detail, logged_at
+    ) VALUES (
+        v_mission.incident_id, p_approver_id, COALESCE(p_approver_name, 'Officer'),
+        p_approver_role, 'Team Assigned',
+        'Approved dispatch for mission ' || v_mission.display_id || ': ' || v_inserted::text,
+        v_now
+    );
+
+    RETURN jsonb_build_object('mission_id', p_mission_id, 'assignments', v_inserted);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION dispatch_mission(p_payload JSONB) RETURNS JSONB
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_key TEXT := NULLIF(p_payload->>'idempotency_key', '');
+    v_existing UUID;
+    v_mission_id UUID;
+    v_incident_status TEXT;
+    v_year INT := EXTRACT(YEAR FROM NOW())::int;
+    v_seq INT;
+    v_display TEXT;
+    v_result JSONB;
+BEGIN
+    IF v_key IS NOT NULL THEN
+        SELECT id INTO v_existing FROM missions WHERE dispatch_idempotency_key = v_key;
+        IF FOUND THEN
+            RETURN jsonb_build_object('mission_id', v_existing, 'replayed', TRUE);
+        END IF;
+    END IF;
+
+    SELECT status INTO v_incident_status FROM incidents
+     WHERE id = (p_payload->>'incident_id')::uuid FOR UPDATE;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'DISPATCH_INCIDENT_NOT_FOUND' USING ERRCODE = 'P0002';
+    END IF;
+    IF v_incident_status IN ('Resolved', 'Rejected', 'Archived') THEN
+        RAISE EXCEPTION 'DISPATCH_INCIDENT_CLOSED' USING ERRCODE = 'P0001';
+    END IF;
+
+    -- Serialise display-id allocation for the year.
+    PERFORM pg_advisory_xact_lock(hashtext('missions_display_id_' || v_year));
+    SELECT COALESCE(MAX(NULLIF(regexp_replace(display_id, '^MIS-\d{4}-', ''), '')::int), 0) + 1
+      INTO v_seq FROM missions
+     WHERE display_id ~ ('^MIS-' || v_year || '-\d+$');
+    v_display := 'MIS-' || v_year || '-' || lpad(v_seq::text, 3, '0');
+
+    INSERT INTO missions (
+        display_id, title, incident_id, priority, status, estimated_completion,
+        objective, recommended_personnel, approved_by_user_id, approved_at,
+        dispatch_idempotency_key, source_assessment_id
+    ) VALUES (
+        v_display,
+        p_payload->>'title',
+        (p_payload->>'incident_id')::uuid,
+        p_payload->>'priority',
+        'Pending',
+        (p_payload->>'estimated_completion')::timestamptz,
+        p_payload->>'objective',
+        NULLIF(p_payload->>'recommended_personnel', '')::int,
+        (p_payload->>'approver_id')::uuid,
+        NOW(),
+        v_key,
+        NULLIF(p_payload->>'source_assessment_id', '')::uuid
+    ) RETURNING id INTO v_mission_id;
+
+    INSERT INTO incident_logs (
+        incident_id, actor_user_id, actor_name_snapshot, actor_role_snapshot,
+        action, detail, logged_at
+    ) VALUES (
+        (p_payload->>'incident_id')::uuid, (p_payload->>'approver_id')::uuid,
+        COALESCE(p_payload->>'approver_name', 'Officer'), p_payload->>'approver_role',
+        'Mission Created', 'Mission ' || v_display || ' approved for dispatch', NOW()
+    );
+
+    v_result := commit_team_assignments(
+        v_mission_id,
+        p_payload->'teams',
+        (p_payload->>'approver_id')::uuid,
+        p_payload->>'approver_name',
+        p_payload->>'approver_role'
+    );
+    RETURN v_result || jsonb_build_object('display_id', v_display, 'replayed', FALSE);
+END;
+$$;
+
+-- Only the backend (service role) may call the dispatch functions.
+REVOKE ALL ON FUNCTION commit_team_assignments(UUID, JSONB, UUID, TEXT, TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION dispatch_mission(JSONB) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION commit_team_assignments(UUID, JSONB, UUID, TEXT, TEXT) TO service_role;
+GRANT EXECUTE ON FUNCTION dispatch_mission(JSONB) TO service_role;

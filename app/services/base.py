@@ -43,6 +43,7 @@ _VIRTUAL_DB_FIELDS: Set[str] = {
     # ── Virtual computed fields ──────────────────────────────────────────────
     "trigger_alert",
     "impact_timeline",
+    "administrative_district",  # enrichment: name of the canonical admin district
     "action_log",
     "coordinates",          # UI tuple; service splits to lat/lng before calling prepare_*
 

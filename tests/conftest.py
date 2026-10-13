@@ -1,0 +1,143 @@
+"""Shared fixtures: a patched in-memory Supabase and deterministic externals."""
+
+from __future__ import annotations
+
+import os
+import sys
+
+import pytest
+
+os.environ.setdefault("ENV", "test")
+
+from tests.fakes import FakeSupabase, assessment_unique_checks  # noqa: E402
+
+INCIDENT_ID = "11111111-1111-4111-8111-111111111111"
+AREA_ID = "22222222-2222-4222-8222-222222222222"
+FLOOD_TYPE_ID = "33333333-3333-4333-8333-333333333333"
+TEAM_A = "44444444-4444-4444-8444-444444444444"
+TEAM_B = "55555555-5555-4555-8555-555555555555"
+OFFICER_ID = "66666666-6666-4666-8666-666666666666"
+
+# A 10 km × ~11 km box around Kota Bharu used as the district boundary.
+AREA_POLYGON = {
+    "type": "Polygon",
+    "coordinates": [[[102.20, 6.08], [102.30, 6.08], [102.30, 6.18], [102.20, 6.18], [102.20, 6.08]]],
+}
+
+
+@pytest.fixture(autouse=True)
+def _no_real_llm_providers(monkeypatch):
+    """Tests never reach a real LLM: keys from .env.development are blanked.
+
+    Tests that need a model stub ``generate_structured``/``generate_text`` (see
+    ``externals``) or set a key explicitly.
+    """
+    from agent.config.settings import agent_settings
+    from agent.models import llm
+
+    monkeypatch.setattr(agent_settings, "GEMINI_API_KEY", "")
+    monkeypatch.setattr(agent_settings, "FALLBACK_LLM_API_KEY", "")
+    llm.reset_cooldowns()
+
+
+def seed(db: FakeSupabase) -> None:
+    db.tables["disaster_types"] = [{"id": FLOOD_TYPE_ID, "name": "Flood"}]
+    db.tables["administrative_areas"] = [
+        {
+            "id": AREA_ID, "state": "Kelantan", "district": "Kota Bharu", "state_code": "03",
+            "district_code": "0302", "population": 568_900, "population_year": 2024,
+            "centroid_lat": 6.13, "centroid_lng": 102.25, "geometry": AREA_POLYGON,
+            "bbox": [102.20, 6.08, 102.30, 6.18],
+        }
+    ]
+    db.tables["users"] = [{"id": OFFICER_ID, "name": "Officer A", "role": "Disaster Management Officer", "agency": "NADMA"}]
+    db.tables["incidents"] = [
+        {
+            "id": INCIDENT_ID, "display_id": "INC-2026-001", "title": "Flood at Kampung Sireh",
+            "disaster_type_id": FLOOD_TYPE_ID, "location": "Kampung Sireh", "state": "Kelantan",
+            "district": "Kota Bharu", "lat": 6.125, "lng": 102.238, "severity": "High",
+            "disaster_level": "Level 2: State", "occurred_at": "2026-10-10T01:00:00+00:00",
+            "source": "APM Patrol", "status": "Verified", "affected_population": 0,
+            "casualties_count": 2, "infrastructure_damage": "Moderate", "accessibility_score": 30,
+            "weather_condition": None, "description": "River overflow into houses.",
+            "ai_priority_score": None, "media_urls": [],
+            "field_verification": {"affected_population": "unknown", "weather_condition": "unknown"},
+        }
+    ]
+    db.tables["rescue_teams"] = [
+        {"id": TEAM_A, "display_id": "TEAM-BOMBA-001", "name": "BOMBA Kota Bharu", "agency": "BOMBA",
+         "personnel_count": 12, "lat": 6.12, "lng": 102.24, "status": "Available", "is_active": True,
+         "specialization": "Flood rescue", "equipment": [], "vehicles": [], "current_location": "KB",
+         "contact_number": "1", "commander": "A"},
+        {"id": TEAM_B, "display_id": "TEAM-APM-002", "name": "APM Kelantan", "agency": "APM",
+         "personnel_count": 10, "lat": 6.20, "lng": 102.30, "status": "Available", "is_active": True,
+         "specialization": None, "equipment": [], "vehicles": [], "current_location": "KB",
+         "contact_number": "2", "commander": "B"},
+    ]
+    db.tables["mission_assignments"] = []
+    db.tables["missions"] = []
+    db.tables["incident_assessments"] = []
+    db.tables["incident_logs"] = []
+    db.tables["incident_impact_snapshots"] = []
+
+
+@pytest.fixture()
+def fake_db(monkeypatch):
+    db = FakeSupabase()
+    seed(db)
+    assessment_unique_checks(db)
+    for name, mod in list(sys.modules.items()):
+        if (name.startswith("app.") or name.startswith("agent.")) and hasattr(mod, "require_supabase"):
+            monkeypatch.setattr(mod, "require_supabase", lambda db=db: db, raising=False)
+    from app.services.geo import administrative_area_service as aas
+
+    aas.clear_area_cache()
+    yield db
+    aas.clear_area_cache()
+
+
+@pytest.fixture()
+def externals(monkeypatch):
+    """Deterministic weather, routing and LLM."""
+    from agent.config.settings import agent_settings
+    from agent.tools.gis import routing
+    from agent.tools.gis.types import RouteData
+    from agent.tools.weather.get_forecast import HourlyPrecipitation
+
+    hourly = HourlyPrecipitation(
+        times=[f"2026-10-10T{h % 24:02d}:00" for h in range(72)],
+        precip_mm=[5.0] * 12 + [1.0] * 60,  # 60 mm in first 12 h, then 1 mm/h
+        timezone="Asia/Kuala_Lumpur", retrieved_at="2026-10-10T03:00:00+00:00",
+        source_url="https://api.open-meteo.com/v1/forecast", latitude=6.125, longitude=102.238,
+    )
+    state = {"hourly": hourly, "llm": None, "llm_error": None}
+    monkeypatch.setattr("agent.tools.weather.get_hourly_precipitation", lambda lat, lng, hours=72: state["hourly"])
+    # Hazard-specific feeds are unavailable unless a test provides them.
+    state.update({"conditions": None, "river": None, "pm25": None})
+    monkeypatch.setattr("agent.tools.weather.get_hourly_conditions", lambda lat, lng, hours=72: state["conditions"])
+    monkeypatch.setattr("agent.tools.weather.get_river_discharge", lambda lat, lng, **_: state["river"])
+    monkeypatch.setattr("agent.tools.weather.get_pm25_series", lambda lat, lng, **_: state["pm25"])
+    monkeypatch.setattr(routing, "get_route", lambda a, b: RouteData(distance_km=3.2, duration_min=7.5, points=[]))
+    monkeypatch.setattr("agent.tools.gis.accessibility.get_route", lambda a, b: RouteData(distance_km=3.2, duration_min=7.5, points=[]))
+    monkeypatch.setattr(agent_settings, "GEMINI_API_KEY", "test-key")
+
+    def fake_structured(prompt, schema, **_):
+        if state["llm_error"]:
+            raise state["llm_error"]
+        return schema.model_validate(state["llm"] or {
+            "impact_summary": "Flooding affects riverside homes; reported casualties need medical support.",
+            "key_impacts": ["Residential flooding"],
+            "access_considerations": ["Moderate infrastructure damage reported"],
+            "recommended_action": "Prepare boat-capable teams and confirm evacuation needs.",
+            "action_rationale": "High reported severity with low accessibility.",
+            "urgency": "Within 6h",
+            "uncertainties": ["Affected population not reported"],
+            "missing_evidence": ["Field count of affected households"],
+        })
+
+    def fake_text(prompt, **_):
+        raise RuntimeError("no llm text in tests")
+
+    monkeypatch.setattr("agent.models.llm.generate_structured", fake_structured)
+    monkeypatch.setattr("agent.models.llm.generate_text", fake_text)
+    return state

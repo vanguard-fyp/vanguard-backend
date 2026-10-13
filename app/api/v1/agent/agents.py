@@ -1,0 +1,313 @@
+"""FastAPI routers for the agent AI system (Req 12.1, 14.4).
+
+This router is the HTTP boundary for the agent layer. It owns all transport,
+JWT authentication and RBAC/user extraction, then delegates to the stable
+``agent.app`` façade. No agent-graph internals are imported here beyond the
+façade entry functions and the authority value objects needed to build a
+human-in-the-loop (HIL) approval for the single gated endpoint
+(``POST /agents/communication/publish``).
+
+Each endpoint:
+* depends on :func:`app.core.security.get_current_user` (so every call is
+  authenticated and the resolved user dict is available), and
+* passes plain Python values into the façade, returning the façade result
+  directly. The façade returns either a validated Pydantic model (serialised by
+  FastAPI) or a structured validation-error dict ``{"ok": False, ...}`` which is
+  returned as-is.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, Field
+
+from agent.app import (
+    end_call,
+    handle_call_turn,
+    publish_advisory,
+    request_handover,
+    run_advisory_draft,
+    run_evacuation_route,
+    run_full_response,
+    run_incident_intelligence,
+    run_rescue,
+    run_resource_allocation,
+    run_risk_assessment,
+    run_scoped_insights,
+)
+from agent.guardrails.authority import HILApproval, SideEffectAction
+from agent.models.schemas import AdvisoryDraftResult
+from app.core.security import get_current_user
+
+router = APIRouter(prefix="/agents", tags=["AI Agents"])
+
+
+# ---------------------------------------------------------------------------
+# Request body models
+# ---------------------------------------------------------------------------
+class IncidentAnalyzeRequest(BaseModel):
+    """Raw incident-report payload for the Incident Intelligence Agent."""
+
+    model_config = {"extra": "allow"}
+
+    payload: dict[str, Any] = Field(
+        default_factory=dict,
+        description="Raw incident-report payload (source, text/description, title, location, media, incident_id).",
+    )
+
+
+class ScopedInsightsRequest(BaseModel):
+    """Incidents + optional scope for the pre-LLM Scoped_Insights filter."""
+
+    incidents: list[dict[str, Any]] = Field(default_factory=list)
+    scope: dict[str, Any] | None = None
+
+
+class RiskAssessRequest(BaseModel):
+    """Scoring inputs for the Risk Assessment Agent."""
+
+    scoring_inputs: dict[str, Any] = Field(default_factory=dict)
+    incident_id: str | None = None
+
+
+class RescueRecommendRequest(BaseModel):
+    """Incident payload for the Rescue Coordination Agent."""
+
+    incident: dict[str, Any] = Field(default_factory=dict)
+
+
+class ResourceAllocateRequest(BaseModel):
+    """Resource request payload for the Resource Management Agent."""
+
+    request: dict[str, Any] = Field(default_factory=dict)
+
+
+class CommunicationDraftRequest(BaseModel):
+    """Incident context for the Public Communication draft step."""
+
+    incident: dict[str, Any] = Field(default_factory=dict)
+
+
+class CommunicationPublishRequest(BaseModel):
+    """Reviewed advisory + HIL approval context for the gated publish step.
+
+    The router builds the :class:`HILApproval` from the request body combined
+    with the acting user (approver id/role resolved from the JWT), so the client
+    only records the human decision (that an approval was made, plus an optional
+    note); it cannot forge the approver identity.
+    """
+
+    draft: AdvisoryDraftResult
+    approved: bool = Field(
+        default=False,
+        description="Whether a human reviewer approved publishing this advisory.",
+    )
+    note: str | None = None
+    target: dict[str, Any] | None = None
+
+
+class EvacuationRouteRequestBody(BaseModel):
+    """Origin + optional context for the AI Evacuation Route Agent."""
+
+    origin: dict[str, Any] = Field(default_factory=dict)
+    area: str | None = None
+    query: str | None = None
+    incident_id: str | None = None
+
+
+class CallTurnRequest(BaseModel):
+    """A single utterance for the AI Emergency Call Agent."""
+
+    utterance: str
+    is_ai: bool = True
+
+
+class CallHandoverRequest(BaseModel):
+    """Human-handover request for an AI call room."""
+
+    requester_id: str | None = None
+    extracted: dict[str, Any] | None = None
+
+
+class CallEndRequest(BaseModel):
+    """End-of-call request for an AI call room."""
+
+    requester_id: str | None = None
+    final_status: str = "completed"
+    extracted: dict[str, Any] | None = None
+
+
+class FullResponseRequestBody(BaseModel):
+    """Verified-incident payload for the full-response supervisor workflow."""
+
+    incident: dict[str, Any] = Field(default_factory=dict)
+
+
+# ---------------------------------------------------------------------------
+# Endpoints
+# ---------------------------------------------------------------------------
+@router.post("/incidents/analyze")
+def analyze_incident(
+    body: IncidentAnalyzeRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Run the Incident Intelligence Agent over a raw incident report (Req 1)."""
+    return run_incident_intelligence(body.payload, user=current_user)
+
+
+@router.post("/incidents/scoped-insights")
+def scoped_insights(
+    body: ScopedInsightsRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Pre-filter incidents to Scoped_Insights before any LLM call (Req 1.13)."""
+    return run_scoped_insights(body.incidents, body.scope)
+
+
+@router.post("/risk/assess")
+def assess_risk(
+    body: RiskAssessRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Run the Risk Assessment Agent over scoring inputs (Req 2)."""
+    return run_risk_assessment(body.scoring_inputs, incident_id=body.incident_id)
+
+
+@router.post("/rescue/recommend")
+def recommend_rescue(
+    body: RescueRecommendRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Run the Rescue Coordination Agent over an incident (Req 3)."""
+    return run_rescue(body.incident)
+
+
+@router.post("/resources/allocate")
+def allocate_resources(
+    body: ResourceAllocateRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Run the Resource Management Agent over a resource request (Req 4)."""
+    return run_resource_allocation(body.request)
+
+
+@router.post("/communication/draft")
+def draft_advisory(
+    body: CommunicationDraftRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Draft a public advisory (never publishes; see /communication/publish) (Req 5)."""
+    return run_advisory_draft(body.incident)
+
+
+@router.post("/communication/publish")
+def publish_advisory_endpoint(
+    body: CommunicationPublishRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Publish a reviewed advisory through the HIL + RBAC authority gate (Req 5, 14.3, 14.4).
+
+    This is the single HIL-gated endpoint. The router resolves the approver
+    identity/role from the authenticated user and only constructs an
+    :class:`HILApproval` when the request records a human approval; a request
+    without ``approved=True`` passes ``approval=None`` so the authority
+    guardrail denies the publish and performs no write.
+    """
+    approval: HILApproval | None = None
+    if body.approved:
+        approval = HILApproval(
+            approver_user_id=str(current_user.get("id", "")),
+            approver_role=str(current_user.get("role", "")),
+            action=SideEffectAction.PUBLISH,
+            note=body.note,
+        )
+    return publish_advisory(
+        body.draft,
+        user_role=str(current_user.get("role", "")),
+        approval=approval,
+        issued_by_user_id=str(current_user.get("id", "")),
+        target=body.target,
+    )
+
+
+@router.post("/evacuation/route")
+def evacuation_route(
+    body: EvacuationRouteRequestBody,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Run the AI Evacuation Route Agent from an origin point (Req 6)."""
+    return run_evacuation_route(
+        body.origin,
+        area=body.area,
+        query=body.query,
+        incident_id=body.incident_id,
+    )
+
+
+@router.post("/calls/{room_id}/turn")
+def call_turn(
+    room_id: str,
+    body: CallTurnRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Run one AI emergency-call turn for a room (Req 7)."""
+    return handle_call_turn(room_id, body.utterance, is_ai=body.is_ai)
+
+
+@router.post("/calls/{room_id}/handover")
+def call_handover(
+    room_id: str,
+    body: CallHandoverRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Request human handover for an AI call room (Req 7.6, 7.7)."""
+    return request_handover(
+        room_id,
+        requester_id=body.requester_id,
+        extracted=body.extracted,
+    )
+
+
+@router.post("/calls/{room_id}/end")
+def call_end(
+    room_id: str,
+    body: CallEndRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """End an AI emergency-call session and write its summary (Req 7.5)."""
+    return end_call(
+        room_id,
+        requester_id=body.requester_id,
+        final_status=body.final_status,
+        extracted=body.extracted,
+    )
+
+
+@router.post("/full-response")
+def full_response(
+    body: FullResponseRequestBody,
+    current_user: dict[str, Any] = Depends(get_current_user),
+) -> Any:
+    """Full response for an incident.
+
+    * With a persisted incident id (``incident.id``) this delegates to the
+      CANONICAL backend pipeline (same as ``POST /incidents/{id}/assessment``),
+      runs it synchronously and returns the persisted assessment. Duplicate
+      requests while a run is in progress return the in-progress run.
+    * Without an id it keeps the legacy behaviour: an ad-hoc, non-persisted
+      supervisor run (risk → rescue [+ resource/advisory]) over the payload.
+    """
+    incident_id = (body.incident or {}).get("id")
+    if incident_id:
+        from app.services.intelligence import pipeline
+
+        model, created = pipeline.request_assessment(
+            str(incident_id), trigger="manual_reassess"
+        )
+        if created:
+            finished = pipeline.run_assessment(model.id)
+            return finished or model
+        return model
+    return run_full_response(body.incident)
