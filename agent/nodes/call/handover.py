@@ -7,15 +7,19 @@ invoked explicitly by the agent entry point.
 On request (Req 7.6)
 ====================
 1. Emit a structured handover signal onto ``state['handover_signal']`` for the
-   human matching flow (the queue consumer picks this up).
-2. Flip ``voice_rooms.is_ai`` to ``false`` for the room via ``require_supabase``
-   while RETAINING ``status = active`` (the room stays open for the human).
+   human matching flow (logged with the extracted call details).
+2. Close the AI room via ``require_supabase`` (``status = completed`` +
+   ``ended_at``). The caller is re-queued by the mobile matching flow, which
+   pairs them with a helper in a NEW human room (``match_users_atomic`` always
+   inserts a fresh row). The AI room is not re-used: flipping ``is_ai`` to
+   ``false`` on it would violate ``chk_room_participants_valid`` (a non-AI room
+   needs a ``helper_id``, and AI rooms usually have none).
 
 The row is matched on the ``room_id`` column (the app-facing Agora channel id
-carried as ``state['room_id']``), and the update payload sets only ``is_ai`` —
-``voice_rooms`` has no ``updated_at`` column (it is excluded from the
-auto-maintain trigger), so the generic ``prepare_for_update`` helper is
-deliberately NOT used here (it would stamp a non-existent column and fail).
+carried as ``state['room_id']``). ``voice_rooms`` has no ``updated_at`` column
+(it is excluded from the auto-maintain trigger), so the generic
+``prepare_for_update`` helper is deliberately NOT used here (it would stamp a
+non-existent column and fail).
 
 Delivery failure (Req 7.7)
 ==========================
@@ -58,8 +62,37 @@ def _build_handover_signal(state: CallState) -> dict[str, Any]:
     }
 
 
+def _transcript(room_id: str) -> list[dict[str, Any]]:
+    """The checkpointed call transcript for ``room_id`` (empty when unavailable)."""
+    try:
+        from agent.graphs.call_graph import build_call_graph
+
+        snapshot = build_call_graph().get_state({"configurable": {"thread_id": str(room_id)}})
+        turns = (snapshot.values or {}).get("utterances") or []
+        return [t for t in turns if isinstance(t, dict)]
+    except Exception as exc:  # noqa: BLE001 - notes are best effort
+        logger.debug("call.handover: transcript unavailable for %s: %s", room_id, exc)
+        return []
+
+
+def _build_ai_context(state: CallState, signal: dict[str, Any]) -> dict[str, Any]:
+    """Handover notes for the human helper (stored on ``voice_rooms.ai_context``)."""
+    # The conversation may continue an earlier AI session (thread_id) in a new room.
+    turns = _transcript(str(state.get("thread_id") or state.get("room_id")))
+    caller = [str(t.get("content", "")).strip() for t in turns if t.get("role") == "caller"]
+    advised = [str(t.get("content", "")).strip() for t in turns if t.get("role") == "assistant"]
+    extracted = signal.get("extracted") or {}
+    return {
+        "location": extracted.get("location"),
+        "hazard_type": extracted.get("hazard_type"),
+        "caller_said": [c for c in caller if c][-3:],
+        "ai_advised": advised[-1] if advised else None,
+        "handed_over_at": signal.get("requested_at"),
+    }
+
+
 def handover(state: CallState) -> CallState:
-    """Emit a handover signal and flip ``is_ai`` on request (Req 7.6, 7.7).
+    """Emit a handover signal and close the AI room on request (Req 7.6, 7.7).
 
     Args:
         state: Call state. Acts only when ``handover_requested`` is truthy.
@@ -86,13 +119,30 @@ def handover(state: CallState) -> CallState:
         state["caller_notice"] = _HANDOVER_UNAVAILABLE_NOTICE
         return state
 
+    ai_context = _build_ai_context(state, signal)
+    state["ai_context"] = ai_context
+
     try:
         client = require_supabase()
-        # Req 7.6: set is_ai false, retain status active (do NOT touch status).
-        # Match on room_id (app-facing channel id); no updated_at column exists.
-        client.table(_VOICE_ROOMS_TABLE).update({"is_ai": False}).eq(
-            "room_id", str(room_id)
-        ).execute()
+
+        def _close(payload: dict[str, Any]) -> None:
+            # Close the AI room; the human call happens in a new matched room.
+            # Match on room_id (app-facing channel id); no updated_at column.
+            client.table(_VOICE_ROOMS_TABLE).update(payload).eq(
+                "room_id", str(room_id)
+            ).eq("status", "active").execute()
+
+        payload = {"status": "completed", "ended_at": get_myr_now_iso(), "ai_context": ai_context}
+        try:
+            _close(payload)
+        except Exception as exc:  # noqa: BLE001
+            # Before migration 20261016_voice_room_ai_context.sql the column is
+            # missing: still close the room, just without the notes.
+            if "ai_context" not in str(exc):
+                raise
+            logger.warning("call.handover: voice_rooms.ai_context missing (apply migration); closing without notes.")
+            payload.pop("ai_context")
+            _close(payload)
     except Exception as exc:  # noqa: BLE001 - degrade gracefully, never raise
         # Req 7.7: keep AI session active, notify caller, log the error.
         logger.error(
@@ -105,12 +155,13 @@ def handover(state: CallState) -> CallState:
         state["caller_notice"] = _HANDOVER_UNAVAILABLE_NOTICE
         return state
 
-    # Delivered: the human matching flow now owns the room, status stays active.
+    # Delivered: the AI session is closed; the caller is re-queued for a human.
     state["is_ai"] = False
     state["handover_delivered"] = True
     logger.info(
-        "call.handover: emitted handover signal and set is_ai=false for room "
-        "%s (status retained active).",
+        "call.handover: emitted handover signal %s and closed AI room %s; "
+        "caller re-queued for a human responder.",
+        signal,
         room_id,
     )
     return state

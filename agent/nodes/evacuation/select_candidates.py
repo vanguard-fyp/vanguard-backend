@@ -1,27 +1,28 @@
 """Evacuation node 2: ``select_candidates`` (deterministic, no LLM).
 
-Selects candidate evacuation destinations near the origin (Req 6.1):
+Selects real-world candidate destinations near the origin (``gis.get_places``:
+Google Places → Geoapify → Overpass): evacuation centres / community halls, hospitals,
+clinics and pharmacies — the same places the citizen sees on the mobile map.
+(The officer-managed ``map_pois`` table is no longer used here.)
 
-- category ∈ {Shelter, Hospital}
-- status is exactly ``Operational``
-- ``capacity_current`` < ``capacity_max`` (spare capacity exists)
+Candidate predicate (``_is_candidate``):
 
-The nearby POIs are fetched through ``gis.get_nearby_shelters`` (resilient — it
-returns ``[]`` on any DB failure and never raises). That tool pre-filters by a
-broader operational-ish status set, so this node re-applies the *strict*
-``status == "Operational"`` and capacity predicate required by Req 6.1 in code,
-making the predicate the single verifiable gate regardless of the tool's own
-filtering.
+- category ∈ {Shelter, Hospital, Clinic, Pharmacy}
+- usable coordinates
+- not known to be full (OSM rarely carries capacity; when it does and a
+  current occupancy is known, a full place is excluded)
 
-When the request supplies a preferred area / map input (``state['area']``, or a
-preferred-area hint on the query), it is passed to the tool and also enforced
-here as a case-insensitive substring match against the POI name/area so the
-candidate set is filtered to that area (Req 6.7).
+OSM has no live open/closed status, so ranking (``rank_options``) and the
+reasons shown to the citizen say so (e.g. "check it is opened as a relief
+centre").
+
+The search starts at ``_RADIUS_KM`` and widens to ``_WIDE_RADIUS_KM`` when too
+few places are found. When the request supplies a preferred area / map input
+(``state['area']``, or a preferred-area hint on the origin), candidates are
+filtered to it by a case-insensitive substring match on name / address (Req 6.7).
 
 Short-circuits to an empty candidate list when an upstream guard (e.g.
 ``validate_origin``) marked the request as no-route.
-
-Pure orchestration code: no LLM. The only I/O is the resilient shelter query.
 """
 
 from __future__ import annotations
@@ -31,11 +32,11 @@ from typing import Any
 from agent.state.evacuation_state import EvacuationState
 from agent.tools import gis
 
-# Default search radius (km) for nearby shelters/hospitals.
-_DEFAULT_RADIUS_KM = 25.0
+_RADIUS_KM = 10.0
+_WIDE_RADIUS_KM = 25.0
+_MIN_CANDIDATES = 3
 
-_ALLOWED_CATEGORIES = frozenset({"Shelter", "Hospital"})
-_REQUIRED_STATUS = "Operational"
+_ALLOWED_CATEGORIES = frozenset({"Shelter", "Hospital", "Clinic", "Pharmacy"})
 
 
 def _as_int(value: Any) -> int | None:
@@ -62,43 +63,36 @@ def _preferred_area(state: EvacuationState) -> str | None:
 
 
 def _matches_area(poi: dict[str, Any], needle: str) -> bool:
-    """Case-insensitive substring match of ``needle`` against POI name/area."""
-    for key in ("name", "area", "district", "address"):
-        field = poi.get(key)
-        if isinstance(field, str) and needle in field.lower():
+    """Case-insensitive substring match of the area on the POI's text fields."""
+    for key in ("name", "address", "district", "area"):
+        value = poi.get(key)
+        if isinstance(value, str) and needle in value.lower():
             return True
     return False
 
 
 def _is_candidate(poi: dict[str, Any]) -> bool:
-    """The Req 6.1 candidate predicate (category + Operational + spare capacity).
-
-    A POI qualifies iff its category is Shelter or Hospital, its status is
-    exactly ``Operational``, and ``capacity_current < capacity_max`` (both
-    present and numeric).
-    """
+    """Usable destination: allowed category, coordinates, and not known-full."""
     if poi.get("category") not in _ALLOWED_CATEGORIES:
         return False
-    if poi.get("status") != _REQUIRED_STATUS:
+    if poi.get("lat") is None or poi.get("lng") is None:
         return False
     current = _as_int(poi.get("capacity_current"))
     maximum = _as_int(poi.get("capacity_max"))
-    if current is None or maximum is None:
+    if current is not None and maximum is not None and current >= maximum:
         return False
-    return current < maximum
+    return True
 
 
 def select_candidates(state: EvacuationState) -> EvacuationState:
-    """Populate ``state['candidates']`` with Req 6.1-qualifying destinations.
-
-    No-ops (clears candidates) when the request was marked no-route upstream.
+    """Populate ``state['candidates']`` with nearby real-world destinations.
 
     Args:
         state: Evacuation state carrying a validated ``origin``.
 
     Returns:
         The same ``state`` with ``candidates`` set to the filtered,
-        nearest-first list of qualifying POIs (empty on no match or tool error).
+        nearest-first list of places (empty on no match or lookup failure).
     """
     if _blocked(state):
         state.setdefault("candidates", [])
@@ -109,16 +103,18 @@ def select_candidates(state: EvacuationState) -> EvacuationState:
     lng = float(origin["lng"])
 
     area = _preferred_area(state)
-    pois = gis.get_nearby_shelters(lat, lng, _DEFAULT_RADIUS_KM, area=area)
-
     needle = area.lower() if area else None
-    candidates: list[dict[str, Any]] = []
-    for poi in pois:
-        if not _is_candidate(poi):
-            continue
-        if needle is not None and not _matches_area(poi, needle):
-            continue
-        candidates.append(dict(poi))
+
+    def _filter(pois: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [
+            dict(p)
+            for p in pois
+            if _is_candidate(p) and (needle is None or _matches_area(p, needle))
+        ]
+
+    candidates = _filter(gis.get_places(lat, lng, _RADIUS_KM))
+    if len(candidates) < _MIN_CANDIDATES:
+        candidates = _filter(gis.get_places(lat, lng, _WIDE_RADIUS_KM))
 
     state["candidates"] = candidates
     return state
@@ -129,4 +125,4 @@ def _blocked(state: EvacuationState) -> bool:
     return bool(state.get("no_route")) or bool(state.get("error"))
 
 
-__all__ = ["select_candidates", "_is_candidate"]
+__all__ = ["select_candidates"]

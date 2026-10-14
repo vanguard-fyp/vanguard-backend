@@ -1,7 +1,7 @@
 """Voice-call agent state (Req 10).
 
 Fields are filled progressively by the per-turn call nodes
-(``receive_utterance`` -> ``generate_guidance`` -> ``extract_details``) plus the
+(``receive_utterance`` -> ``understand_turn`` -> ``find_places`` -> ``record_reply``) plus the
 explicitly-invoked ``handover`` and ``end_session`` steps. ``total=False`` keeps
 partial state valid during graph execution.
 """
@@ -23,8 +23,15 @@ class CallState(CommonState, total=False):
     utterances: list[dict]  # running list of {"role", "content"} turns
     active: bool  # set by receive_utterance guard; False short-circuits the turn
 
-    # --- Guidance (Req 7.1, 7.2) -------------------------------------------
-    steps: list[str]  # <= 3 actionable guidance steps
+    origin: dict  # caller's GPS position {"lat", "lng"} when the phone shared it
+
+    # --- Understanding + reply (Req 7.1, 7.2) ------------------------------
+    intent: str  # find_place | handover | guidance | chat
+    need: str | None  # shelter | medical | medicine | police | fire (find_place only)
+    reply: str  # spoken answer for this turn
+    ai_answered: bool  # False when no model answered and basic routing was used
+    places: list[dict]  # real nearby places suggested this turn (best first)
+    steps: list[str]  # the reply as a one-item list (older clients read this)
 
     # --- Extraction (Req 7.3, 7.4) -----------------------------------------
     extracted: dict  # {location, hazard_type}, null-equivalent when absent
@@ -34,6 +41,7 @@ class CallState(CommonState, total=False):
     handover_signal: dict  # structured signal emitted to the human matching flow
     handover_delivered: bool
     caller_notice: str  # caller-facing marker (e.g. handover unavailable, Req 7.7)
+    ai_context: dict  # handover notes for the human helper (voice_rooms.ai_context)
 
     # --- End session (Req 7.5) ---------------------------------------------
     final_status: str

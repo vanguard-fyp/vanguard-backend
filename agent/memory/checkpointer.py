@@ -43,22 +43,71 @@ def _resolve_dsn() -> str | None:
     return None
 
 
+def _redact_pool_record(record: object) -> bool:
+    """Logging filter: replace psycopg_pool messages with a credential-free one."""
+    msg = getattr(record, "msg", "")
+    if isinstance(msg, str) and ("connect" in msg or "host" in msg):
+        record.msg = "Agent checkpointer pool: database connection problem (details hidden)"  # type: ignore[attr-defined]
+        record.args = ()  # type: ignore[attr-defined]
+    return True
+
+
 def _build_postgres_checkpointer(dsn: str) -> BaseCheckpointSaver:
     """Open and provision a Postgres-backed checkpointer.
 
-    ``PostgresSaver.from_conn_string`` is a context manager yielding a live
-    saver; we enter it and intentionally keep it open for the lifetime of the
-    process (the cached singleton), since the checkpointer must stay connected
-    to serve graph runs. ``setup()`` creates the checkpoint tables if needed.
+    Uses a small connection pool (not one shared connection): FastAPI serves
+    requests on several threads, and two AI calls at once must not share a
+    connection. ``autocommit`` + ``prepare_threshold=0`` are what LangGraph's
+    saver needs and keep it compatible with Supabase's pooler (Supavisor).
+    The pool stays open for the process lifetime (cached singleton);
+    ``setup()`` creates the checkpoint tables if needed.
     """
-    from langgraph.checkpoint.postgres import PostgresSaver
+    import logging
 
-    cm = PostgresSaver.from_conn_string(dsn)
-    saver = cm.__enter__()
-    # Keep a reference to the context manager so it is not garbage-collected and
-    # the connection stays open for the process lifetime.
-    saver._conn_cm = cm  # type: ignore[attr-defined]
+    import psycopg
+    from langgraph.checkpoint.postgres import PostgresSaver
+    from psycopg.rows import dict_row
+    from psycopg_pool import ConnectionPool
+
+    # Fail fast on a bad DSN instead of letting the pool retry in the
+    # background (each retry would log, and delay the first AI request).
+    with psycopg.connect(dsn, connect_timeout=8):
+        pass
+
+    # psycopg_pool logs its own connection errors, which can echo the DSN
+    # (host/user, or a mis-encoded password). Keep its messages generic.
+    logging.getLogger("psycopg.pool").addFilter(_redact_pool_record)
+
+    # The Supabase pooler closes connections that sit idle, and the pool would
+    # otherwise hand that dead connection to the next request ("server closed
+    # the connection unexpectedly"). So: test each connection on checkout
+    # (replaced transparently if dead), send TCP keepalives, and recycle
+    # connections before the pooler drops them.
+    pool = ConnectionPool(
+        conninfo=dsn,
+        min_size=1,
+        max_size=5,
+        kwargs={
+            "autocommit": True,
+            "prepare_threshold": 0,
+            "row_factory": dict_row,
+            "keepalives": 1,
+            "keepalives_idle": 30,
+            "keepalives_interval": 10,
+            "keepalives_count": 3,
+        },
+        check=ConnectionPool.check_connection,
+        max_idle=120,
+        max_lifetime=600,
+        open=True,
+        timeout=15,
+    )
+    saver = PostgresSaver(pool)
     saver.setup()
+    # Close the pool's worker threads cleanly when the process exits.
+    import atexit
+
+    atexit.register(pool.close)
     return saver
 
 
@@ -83,11 +132,15 @@ def get_checkpointer() -> BaseCheckpointSaver:
             )
             return _checkpointer
         except Exception as exc:  # noqa: BLE001 - degrade gracefully, never block
+            # Driver errors can echo parts of the DSN (host, user, even the
+            # password when it was not URL-encoded), so only the type is logged.
             logger.warning(
                 "Agent checkpointer: Postgres DSN configured but PostgresSaver "
-                "could not be provisioned (%s); falling back to in-process "
-                "MemorySaver. Resumability is LOST across process restarts.",
-                exc,
+                "could not be provisioned (%s; check the DSN, and URL-encode "
+                "special characters in the password, e.g. '@' as %%40); falling "
+                "back to in-process MemorySaver. Resumability is LOST across "
+                "process restarts.",
+                type(exc).__name__,
             )
     else:
         logger.warning(

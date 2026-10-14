@@ -235,13 +235,20 @@ def claim_run(supabase: Any, assessment_id: str) -> dict[str, Any] | None:
 def finish_run(supabase: Any, assessment_id: str, payload: dict[str, Any]) -> dict[str, Any] | None:
     body = dict(payload)
     body["completed_at"] = _now().isoformat()
-    res = (
-        supabase.table(TABLE)
-        .update(body)
-        .eq("id", assessment_id)
-        .eq("status", "processing")
-        .execute()
-    )
+
+    def _write(b: dict[str, Any]) -> Any:
+        return supabase.table(TABLE).update(b).eq("id", assessment_id).eq("status", "processing").execute()
+
+    try:
+        res = _write(body)
+    except Exception as exc:  # noqa: BLE001
+        # Until migration 20261015_assessment_credibility.sql is applied the
+        # column does not exist; save everything else rather than fail the run.
+        if "credibility" not in body or "credibility" not in str(exc):
+            raise
+        logger.warning("incident_assessments.credibility column missing (apply migration); saving without it.")
+        body.pop("credibility")
+        res = _write(body)
     rows = res.data or []
     return rows[0] if rows else None
 

@@ -221,6 +221,8 @@ class IncidentAssessment(BaseModel):
     decision_recommendation: dict[str, Any] = Field(default_factory=dict)
     rescue_recommendation: dict[str, Any] = Field(default_factory=dict)
     evidence: list[dict[str, Any]] = Field(default_factory=list)
+    # Advisory "is this report likely real?" check (see intelligence/credibility.py).
+    credibility: dict[str, Any] = Field(default_factory=dict)
     assumptions: list[Any] = Field(default_factory=list)
     uncertainty: list[Any] = Field(default_factory=list)
     validation_flags: list[Any] = Field(default_factory=list)

@@ -20,6 +20,9 @@
 -- district population, routing, team ranking, LLM) are marked unavailable in
 -- the row, so nothing is invented. incidents.ai_priority_score mirrors it.
 -- Press "Re-assess" (or "Analyse unassessed") for a full live run.
+-- The credibility column (AI "is this report real?" check) is left at its
+-- default '{}' here: it needs live evidence (nearby reports, weather, the AI
+-- photo check), so the admin card shows "Not checked yet" until Re-assess.
 -- hazard_predictions are not seeded.
 --
 -- SCOPE NOTE: kept all 5 "2026 active" incidents from your old seed, but
@@ -28,6 +31,7 @@
 -- story, less to maintain. Say the word if you want the rest back in.
 -- user_availability / matching_queue / voice_rooms are left unseeded, same
 -- as your old file did — that's mobile-app runtime state, not reference data.
+-- (voice_rooms.ai_context — AI handover notes — is runtime state too.)
 -- =============================================================================
 TRUNCATE TABLE notifications,
 hazard_predictions,
@@ -1519,6 +1523,39 @@ VALUES (
         'Completed',
         40,
         'officer'
+    );
+-- Dispatch approval (20261010_ai_pipeline_dispatch_media): a real dispatch
+-- always records the approving officer (commit_team_assignments refuses to
+-- run without one), so the seeded deployments carry it too. Approver is
+-- Col. Ahmad Razif, the officer the incident_logs below show assigning these
+-- teams; approval time = the dispatch time. A finished deployment is
+-- released when its mission completes.
+UPDATE mission_assignments
+SET approved_by_user_id = '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+    approved_at = assigned_at
+WHERE mission_id IN (
+        '0000000a-0000-4000-8000-000000000001',
+        '0000000a-0000-4000-8000-000000000002',
+        '0000000a-0000-4000-8000-000000000003',
+        '0000000a-0000-4000-8000-000000000004'
+    );
+UPDATE mission_assignments a
+SET released_at = m.actual_completion
+FROM missions m
+WHERE m.id = a.mission_id
+    AND a.status = 'Completed';
+UPDATE missions m
+SET approved_by_user_id = '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+    approved_at = (
+        SELECT MIN(a.assigned_at)
+        FROM mission_assignments a
+        WHERE a.mission_id = m.id
+    )
+WHERE m.id IN (
+        '0000000a-0000-4000-8000-000000000001',
+        '0000000a-0000-4000-8000-000000000002',
+        '0000000a-0000-4000-8000-000000000003',
+        '0000000a-0000-4000-8000-000000000004'
     );
 -- ============================================================
 -- 11. resource_requests

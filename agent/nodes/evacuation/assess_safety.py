@@ -33,6 +33,15 @@ _SAFE_MAX_KM = 10.0
 _CAUTION_MAX_KM = 25.0
 
 
+def _route_hazard_zones(state: EvacuationState) -> list[str]:
+    """Hazard zones the chosen route crosses (computed by ``rank_options``)."""
+    dest_id = str((state.get("route") or {}).get("destination_poi_id"))
+    for opt in state.get("options") or []:
+        if str(opt.get("destination_ref")) == dest_id:
+            return [str(z) for z in opt.get("hazard_zones") or []]
+    return []
+
+
 def _fallback_safety_level(state: EvacuationState) -> str:
     """Classify safety deterministically from distance and spare capacity.
 
@@ -52,9 +61,11 @@ def _fallback_safety_level(state: EvacuationState) -> str:
     # Destination capacity, if the POI carried it onto the route, nudges the
     # classification: a full destination is never "Safe".
     full = _destination_is_full(route_data)
+    # A route through an active hazard zone is never "Safe".
+    crosses_hazard = bool(_route_hazard_zones(state))
 
     if distance <= _SAFE_MAX_KM:
-        return "Caution" if full else "Safe"
+        return "Caution" if full or crosses_hazard else "Safe"
     if distance <= _CAUTION_MAX_KM:
         return "Avoid" if full else "Caution"
     return "Avoid"
@@ -89,15 +100,18 @@ def _build_prompt(state: EvacuationState) -> str:
     name = route_data.get("destination_name") or "the destination"
     distance = state.get("distance_km")
     eta = state.get("eta_minutes")
+    zones = ", ".join(_route_hazard_zones(state)) or "none"
     return (
         "You are assessing the safety of a single evacuation route for a "
         "disaster-response system. Classify the route into exactly one of: "
         "Safe, Caution, Avoid.\n\n"
         f"Destination: {name}\n"
         f"Route distance (km): {distance}\n"
-        f"Estimated travel time (minutes): {eta}\n\n"
+        f"Estimated travel time (minutes): {eta}\n"
+        f"Active hazard zones the route passes through: {zones}\n\n"
         "Consider route length and travel time (longer routes expose evacuees "
-        "to more risk). Respond with only one word: Safe, Caution, or Avoid."
+        "to more risk). A route through an active hazard zone must not be Safe. "
+        "Respond with only one word: Safe, Caution, or Avoid."
     )
 
 
@@ -119,6 +133,16 @@ def assess_safety(state: EvacuationState) -> EvacuationState:
 
     if not isinstance(state.get("route"), dict):
         return state
+
+    # rank_options already ran the full per-option safety check (hazard zones
+    # crossed and their severity, distance to the nearest zone, capacity, trip
+    # length). Reuse it so the chosen route and its alternatives are judged
+    # the same way.
+    dest_id = str((state.get("route") or {}).get("destination_poi_id"))
+    for opt in state.get("options") or []:
+        if str(opt.get("destination_ref")) == dest_id and opt.get("safety_level") in _VALID_LEVELS:
+            state["safety_level"] = opt["safety_level"]
+            return state
 
     level: str | None = None
     try:
@@ -143,6 +167,8 @@ def assess_safety(state: EvacuationState) -> EvacuationState:
 
     if level is None:
         level = _fallback_safety_level(state)
+    elif level == "Safe" and _route_hazard_zones(state):
+        level = "Caution"  # hard rule: never label a hazard-crossing route Safe
 
     state["safety_level"] = level
     return state

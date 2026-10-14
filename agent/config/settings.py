@@ -36,7 +36,27 @@ class AgentSettings(BaseSettings):
     FALLBACK_LLM_API_KEY: str = Field(default="")
     FALLBACK_LLM_BASE_URL: str = Field(default="https://openrouter.ai/api/v1")
     # Comma-separated; tried in order. Free models are retired often, so list several.
-    FALLBACK_LLM_MODEL: str = Field(default="nvidia/nemotron-3-super-120b-a12b:free,google/gemma-4-31b-it:free")
+    FALLBACK_LLM_MODEL: str = Field(default="nvidia/nemotron-3-super-120b-a12b:free,google/gemma-4-31b-it:free,google/gemma-4-26b-a4b-it:free,dots-studio/dots-3-note-preview:free,thinkingmachines/inkling:free")
+    # Groq (OpenAI-compatible, free tier without a card; limits are per model).
+    # Comma-separated model ids, tried in order. Fast, so tried before OpenRouter.
+    GROQ_API_KEY: str = Field(default="")
+    GROQ_BASE_URL: str = Field(default="https://api.groq.com/openai/v1")
+    GROQ_MODEL: str = Field(default="openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b")
+    # Groq currently lists no image-capable chat model; leave empty unless one appears.
+    GROQ_VISION_MODEL: str = Field(default="")
+    # Order of the OpenAI-compatible providers after Gemini: groq, openrouter
+    # (openrouter = the FALLBACK_LLM_* settings). Providers without a key are skipped.
+    LLM_FALLBACK_ORDER: str = Field(default="groq,openrouter")
+
+    # Real-world places for evacuation planning / shelter evidence, tried in
+    # order (agent/tools/gis/places.py). Providers without a key are skipped.
+    PLACES_PROVIDER_ORDER: str = Field(default="google,geoapify,overpass")
+    GOOGLE_PLACES_API_KEY: str = Field(default="")
+    GEOAPIFY_API_KEY: str = Field(default="")
+
+    # Image-capable models on the same provider, used for photo checks when Gemini
+    # is unavailable (comma-separated, tried in order).
+    FALLBACK_VISION_MODEL: str = Field(default="google/gemma-4-31b-it:free,google/gemma-4-26b-a4b-it:free,dots-studio/dots-3-note-preview:free,thinkingmachines/inkling:free")
 
     # Optional/future-use: default embedding model for agent/models/embeddings.py.
     # Config-overridable (set GEMINI_EMBEDDING_MODEL in the environment to change).

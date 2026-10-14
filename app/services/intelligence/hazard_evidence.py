@@ -159,25 +159,23 @@ def collect(family: str, lat: float | None, lng: float | None, hours: int = 72) 
 
 
 def _nearby_shelters(lat: float, lng: float) -> list[dict[str, Any]] | None:
-    from agent.tools.gis.distance import calculate_distance
-    from app.services import map_poi_service
+    """Real-world refuges and hospitals near the incident (Google Places →
+    Geoapify → Overpass; see agent/tools/gis/places.py), nearest first.
+    ``None`` when no provider answered, so "no data" is not read as "none"."""
+    from agent.tools.gis.places import get_places
 
     try:
-        rows = map_poi_service.list_pois_by_category_status(
-            ["Shelter"], ["Operational", "Near Capacity", "Full", "Damaged", "Active"]
-        )
+        rows = get_places(lat, lng, SHELTER_RADIUS_KM)
     except Exception as exc:  # noqa: BLE001
         logger.warning("shelter lookup failed: %s", exc)
         return None
-    out = []
-    for r in rows:
-        try:
-            d = calculate_distance(lat, lng, float(r["lat"]), float(r["lng"]))
-        except (KeyError, TypeError, ValueError):
-            continue
-        if d <= SHELTER_RADIUS_KM:
-            out.append({**r, "distance_km": round(d, 1)})
-    return sorted(out, key=lambda r: r["distance_km"])
+    if not rows:
+        return None
+    return [
+        {**r, "distance_km": round(float(r["distance_km"]), 1)}
+        for r in rows
+        if r.get("category") in ("Shelter", "Hospital")
+    ]
 
 
 def _relevant_stock(family: str) -> list[dict[str, Any]] | None:
@@ -408,14 +406,20 @@ def observations(family: str, inputs: HazardInputs, now_key: str | None = None) 
                 "note": "CAMS model forecast, not DOE APIMS station readings.",
             }
     if inputs.shelters is not None:
-        known = [s for s in inputs.shelters if s.get("capacity_max")]
+        refuges = [s for s in inputs.shelters if s.get("category") == "Shelter"]
+        hospitals = [s for s in inputs.shelters if s.get("category") == "Hospital"]
         obs["shelters_within_20km"] = {
-            "count": len(inputs.shelters),
-            "operational": sum(1 for s in inputs.shelters if s.get("status") in ("Operational", "Active")),
-            "near_capacity_or_full": sum(1 for s in inputs.shelters if s.get("status") in ("Near Capacity", "Full")),
-            "damaged": sum(1 for s in inputs.shelters if s.get("status") == "Damaged"),
-            "spare_places_where_known": sum(int(s["capacity_max"]) - int(s.get("capacity_current") or 0) for s in known) if known else None,
-            "nearest": [{"name": s.get("name"), "km": s.get("distance_km"), "status": s.get("status")} for s in inputs.shelters[:3]],
+            "count": len(refuges),
+            "evacuation_centres": sum(1 for s in refuges if s.get("kind") == "Evacuation centre"),
+            "community_halls": sum(1 for s in refuges if s.get("kind") != "Evacuation centre"),
+            "hospitals": len(hospitals),
+            "nearest": [{"name": s.get("name"), "km": s.get("distance_km"), "kind": s.get("kind")} for s in refuges[:3]],
+            "nearest_hospital": (
+                {"name": hospitals[0].get("name"), "km": hospitals[0].get("distance_km")} if hospitals else None
+            ),
+            "source": refuges[0].get("source") if refuges else (hospitals[0].get("source") if hospitals else None),
+            "note": "Real-world places (map data). Open/closed status and capacity are not known; "
+                    "community halls may or may not be activated as relief centres (PPS).",
         }
     if inputs.stock is not None and family in STOCK_KEYWORDS:
         obs["relevant_stock"] = inputs.stock
@@ -473,13 +477,17 @@ def evidence_items(family: str, inputs: HazardInputs, obs: dict[str, Any], retri
         ))
     sh = obs.get("shelters_within_20km")
     items.append(EvidenceItem(
-        key="shelters", label=f"Relief shelters within {SHELTER_RADIUS_KM:.0f} km",
-        source="vanguard.map_pois",
+        key="shelters", label=f"Relief shelters and hospitals within {SHELTER_RADIUS_KM:.0f} km",
+        source=f"{(sh or {}).get('source') or 'Real-world places'} (agent/tools/gis/places.py)",
         status="available" if sh is not None else "unavailable",
         retrieved_at=retrieved,
-        detail=(f"{sh['count']} shelter(s); {sh['near_capacity_or_full']} near capacity or full"
-                + (f"; {sh['spare_places_where_known']} spare places where capacity is recorded" if sh.get("spare_places_where_known") is not None else "")
-                if sh is not None else None),
+        detail=(
+            f"{sh['count']} possible refuge(s) ({sh['evacuation_centres']} mapped evacuation centre(s), "
+            f"{sh['community_halls']} community hall(s)); {sh['hospitals']} hospital(s)"
+            + (f"; nearest hospital {sh['nearest_hospital']['name']} ({sh['nearest_hospital']['km']} km)" if sh.get("nearest_hospital") else "")
+            + ". Open/closed status and capacity not known."
+            if sh is not None else None
+        ),
     ))
     if family in STOCK_KEYWORDS:
         stock = obs.get("relevant_stock")

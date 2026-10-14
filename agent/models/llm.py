@@ -97,7 +97,7 @@ def _max_attempts(retries: int | None) -> int:
 
 def is_configured() -> bool:
     """True when at least one provider has credentials."""
-    return bool(agent_settings.GEMINI_API_KEY or agent_settings.FALLBACK_LLM_API_KEY)
+    return bool(agent_settings.GEMINI_API_KEY or _compat_providers())
 
 
 def last_used_model() -> str | None:
@@ -168,11 +168,13 @@ def _fallback_models() -> list[str]:
     return [m.strip() for m in (agent_settings.FALLBACK_LLM_MODEL or "").split(",") if m.strip()]
 
 
-def _fallback_call(model: str) -> Callable[[str, type[BaseModel] | None, int | None], str]:
+def _fallback_call(
+    model: str, base_url: str | None = None, api_key: str | None = None
+) -> Callable[[str, type[BaseModel] | None, int | None], str]:
     def call(prompt: str, schema: type[BaseModel] | None, timeout: int | None) -> str:
-        base_url = agent_settings.FALLBACK_LLM_BASE_URL.rstrip("/")
+        url = (base_url or agent_settings.FALLBACK_LLM_BASE_URL).rstrip("/")
         headers = {
-            "Authorization": f"Bearer {agent_settings.FALLBACK_LLM_API_KEY}",
+            "Authorization": f"Bearer {api_key or agent_settings.FALLBACK_LLM_API_KEY}",
             "Content-Type": "application/json",
         }
         if schema is not None:
@@ -192,11 +194,11 @@ def _fallback_call(model: str) -> Callable[[str, type[BaseModel] | None, int | N
         if schema is not None:
             payload["response_format"] = {"type": "json_object"}
         with httpx.Client(timeout=_timeout_s(timeout)) as client:
-            resp = client.post(f"{base_url}/chat/completions", headers=headers, json=payload)
+            resp = client.post(f"{url}/chat/completions", headers=headers, json=payload)
             if resp.status_code == 400 and "response_format" in payload:
                 # Some models reject response_format; the schema is in the prompt anyway.
                 payload.pop("response_format")
-                resp = client.post(f"{base_url}/chat/completions", headers=headers, json=payload)
+                resp = client.post(f"{url}/chat/completions", headers=headers, json=payload)
             resp.raise_for_status()
             data = resp.json()
         choices = data.get("choices") or []
@@ -211,18 +213,46 @@ def _fallback_call(model: str) -> Callable[[str, type[BaseModel] | None, int | N
 # ---------------------------------------------------------------------------
 # Chain
 # ---------------------------------------------------------------------------
-def _providers(model: str | None) -> list[_Provider]:
-    chain: list[_Provider] = []
+def _compat_providers() -> list[tuple[str, str, str, list[str], list[str]]]:
+    """OpenAI-compatible providers after Gemini, in ``LLM_FALLBACK_ORDER``.
+
+    Each entry: ``(name, base_url, api_key, text_models, vision_models)``.
+    Providers without an API key are skipped.
+    """
+    split = lambda v: [m.strip() for m in (v or "").split(",") if m.strip()]  # noqa: E731
+    presets = {
+        "groq": ("groq", agent_settings.GROQ_BASE_URL, agent_settings.GROQ_API_KEY,
+                 split(agent_settings.GROQ_MODEL), split(agent_settings.GROQ_VISION_MODEL)),
+        "openrouter": ("fallback", agent_settings.FALLBACK_LLM_BASE_URL, agent_settings.FALLBACK_LLM_API_KEY,
+                       _fallback_models(), split(agent_settings.FALLBACK_VISION_MODEL)),
+    }
+    out = []
+    for name in split(agent_settings.LLM_FALLBACK_ORDER or "groq,openrouter"):
+        entry = presets.get(name.lower())
+        if entry and entry[2]:
+            out.append(entry)
+    return out
+
+
+def _providers(model: str | None, fast: bool = False) -> list[_Provider]:
+    """Gemini first, then the OpenAI-compatible providers.
+
+    ``fast=True`` puts the OpenAI-compatible providers (Groq answers in about a
+    second) ahead of Gemini, for latency-sensitive callers such as the voice call.
+    """
+    gemini: list[_Provider] = []
     if agent_settings.GEMINI_API_KEY:
         seen: set[str] = set()
         for m in (model or agent_settings.GEMINI_MODEL_DEFAULT, agent_settings.GEMINI_MODEL_FALLBACK):
             if m and m not in seen:
                 seen.add(m)
-                chain.append(_Provider(f"gemini:{m}", _gemini_call(m)))
-    if agent_settings.FALLBACK_LLM_API_KEY:
-        for m in _fallback_models():
-            chain.append(_Provider(f"fallback:{m}", _fallback_call(m)))
-    return chain
+                gemini.append(_Provider(f"gemini:{m}", _gemini_call(m)))
+    compat = [
+        _Provider(f"{label}:{m}", _fallback_call(m, url, key))
+        for label, url, key, models, _vision in _compat_providers()
+        for m in models
+    ]
+    return compat + gemini if fast else gemini + compat
 
 
 def _run_chain(
@@ -232,10 +262,11 @@ def _run_chain(
     model: str | None,
     timeout: int | None,
     retries: int | None,
+    fast: bool = False,
 ) -> tuple[str | T, str]:
-    providers = _providers(model)
+    providers = _providers(model, fast)
     if not providers:
-        raise LLMUnavailableError("No LLM provider is configured (GEMINI_API_KEY and FALLBACK_LLM_API_KEY are empty).")
+        raise LLMUnavailableError("No LLM provider is configured (GEMINI_API_KEY, GROQ_API_KEY and FALLBACK_LLM_API_KEY are empty).")
     attempts = _max_attempts(retries)
     failures: list[str] = []
     now = time.monotonic()
@@ -268,10 +299,127 @@ def generate_structured(
     model: str | None = None,
     timeout: int | None = None,
     retries: int | None = None,
+    fast: bool = False,
 ) -> T:
-    """Generate output validated against ``schema`` (first provider that succeeds)."""
-    result, _ = _run_chain(prompt, schema, model=model, timeout=timeout, retries=retries)
+    """Generate output validated against ``schema`` (first provider that succeeds).
+
+    ``fast=True`` tries the quickest providers first (see :func:`_providers`).
+    """
+    result, _ = _run_chain(prompt, schema, model=model, timeout=timeout, retries=retries, fast=fast)
     return result  # type: ignore[return-value]
+
+
+def _gemini_vision_call(model: str) -> Callable[[str, list[tuple[bytes, str]], type[BaseModel], int | None], str]:
+    def call(prompt: str, images: list[tuple[bytes, str]], schema: type[BaseModel], timeout: int | None) -> str:
+        from google.genai import types
+
+        config = types.GenerateContentConfig(
+            http_options=types.HttpOptions(timeout=_timeout_ms(timeout)),
+            response_mime_type="application/json",
+            response_schema=schema,
+        )
+        contents: list = [types.Part.from_bytes(data=data, mime_type=mime) for data, mime in images]
+        contents.append(prompt)
+        client = get_client(timeout=timeout)
+        response = client.models.generate_content(model=model, contents=contents, config=config)
+        parsed = getattr(response, "parsed", None)
+        if isinstance(parsed, schema):
+            return parsed.model_dump_json()
+        if not (response.text or "").strip():
+            raise ValueError("Gemini returned an empty response")
+        return response.text
+
+    return call
+
+
+def _fallback_vision_call(
+    model: str, base_url: str | None = None, api_key: str | None = None
+) -> Callable[[str, list[tuple[bytes, str]], type[BaseModel], int | None], str]:
+    """OpenAI-compatible chat call with ``image_url`` data-URI parts."""
+
+    def call(prompt: str, images: list[tuple[bytes, str]], schema: type[BaseModel], timeout: int | None) -> str:
+        import base64
+
+        url = (base_url or agent_settings.FALLBACK_LLM_BASE_URL).rstrip("/")
+        headers = {
+            "Authorization": f"Bearer {api_key or agent_settings.FALLBACK_LLM_API_KEY}",
+            "Content-Type": "application/json",
+        }
+        system = (
+            "Return ONLY one JSON object, with no prose and no markdown, that validates "
+            "against this JSON Schema:\n" + json.dumps(schema.model_json_schema(), separators=(",", ":"))
+        )
+        content: list[dict] = [{"type": "text", "text": prompt}]
+        for data, mime in images:
+            uri = f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
+            content.append({"type": "image_url", "image_url": {"url": uri}})
+        payload: dict = {
+            "model": model,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
+            "temperature": 0.1,
+            "response_format": {"type": "json_object"},
+        }
+        with httpx.Client(timeout=_timeout_s(timeout)) as client:
+            resp = client.post(f"{url}/chat/completions", headers=headers, json=payload)
+            if resp.status_code == 400:
+                payload.pop("response_format")
+                resp = client.post(f"{url}/chat/completions", headers=headers, json=payload)
+            resp.raise_for_status()
+            data = resp.json()
+        choices = data.get("choices") or []
+        text = (choices[0].get("message") or {}).get("content") if choices else None
+        if not text or not str(text).strip():
+            raise ValueError("Vision fallback returned an empty response")
+        return str(text)
+
+    return call
+
+
+def _vision_providers() -> list[tuple[str, Callable]]:
+    chain: list[tuple[str, Callable]] = []
+    if agent_settings.GEMINI_API_KEY:
+        for m in dict.fromkeys(m for m in (agent_settings.GEMINI_MODEL_DEFAULT, agent_settings.GEMINI_MODEL_FALLBACK) if m):
+            chain.append((f"gemini:{m}", _gemini_vision_call(m)))
+    for label, url, key, _models, vision in _compat_providers():
+        for m in vision:
+            chain.append((f"{label}:{m}", _fallback_vision_call(m, url, key)))
+    return chain
+
+
+def generate_structured_with_images(
+    prompt: str,
+    images: list[tuple[bytes, str]],
+    schema: type[T],
+    *,
+    timeout: int | None = None,
+) -> T:
+    """Structured output from a prompt plus images (``(bytes, mime_type)`` pairs).
+
+    Tries the Gemini models, then the image-capable OpenAI-compatible models in
+    ``FALLBACK_VISION_MODEL``. Quota errors put a provider on cooldown and move
+    on; an answer that does not validate against ``schema`` also moves on.
+    Raises :class:`LLMUnavailableError` when no provider answers.
+    """
+    providers = _vision_providers()
+    if not providers:
+        raise LLMUnavailableError("No image-capable model configured (GEMINI_API_KEY / FALLBACK_VISION_MODEL).")
+    failures: list[str] = []
+    now = time.monotonic()
+    ready = [p for p in providers if _cooldown_until.get(p[0], 0.0) <= now]
+    for label, call in ready or providers:
+        try:
+            raw = call(prompt, images, schema, timeout)
+            result = schema.model_validate_json(_strip_fences(raw))
+            _last_model.set(label)
+            if failures:
+                logger.info("LLM vision answered by %s after: %s", label, "; ".join(failures))
+            return result
+        except Exception as exc:  # noqa: BLE001 — try the next provider
+            if _is_quota_error(exc):
+                _cooldown_until[label] = time.monotonic() + PROVIDER_COOLDOWN_SECONDS
+            failures.append(f"{label}: {type(exc).__name__}")
+            logger.warning("LLM vision %s failed: %s", label, exc)
+    raise LLMUnavailableError("Image analysis unavailable: " + "; ".join(failures))
 
 
 def generate_text(
@@ -280,15 +428,17 @@ def generate_text(
     model: str | None = None,
     timeout: int | None = None,
     retries: int | None = None,
+    fast: bool = False,
 ) -> str:
     """Generate plain text (first provider that succeeds)."""
-    result, _ = _run_chain(prompt, None, model=model, timeout=timeout, retries=retries)
+    result, _ = _run_chain(prompt, None, model=model, timeout=timeout, retries=retries, fast=fast)
     return str(result)
 
 
 __all__ = [
     "LLMUnavailableError",
     "generate_structured",
+    "generate_structured_with_images",
     "generate_text",
     "get_client",
     "is_configured",

@@ -9,6 +9,7 @@ from agent.tools.gis.distance import calculate_distance
 from agent.tools.gis.routing import get_route
 from agent.tools.gis.geocoding import geocode
 from agent.tools.gis.shelters import get_nearby_shelters
+from agent.tools.gis.places import get_places
 from agent.tools.gis.accessibility import check_accessibility
 
 __all__ = [
@@ -19,5 +20,6 @@ __all__ = [
     "get_route",
     "geocode",
     "get_nearby_shelters",
+    "get_places",
     "check_accessibility",
 ]

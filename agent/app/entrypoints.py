@@ -341,6 +341,8 @@ def run_evacuation_route(
     query: str | None = None,
     incident_id: str | None = None,
     thread_id: str | None = None,
+    persist: bool = True,
+    need: str = "shelter",
 ) -> EvacuationRouteResult | dict[str, Any]:
     """Validate then run the AI Evacuation Route Agent (Req 6, 14.1).
 
@@ -356,6 +358,8 @@ def run_evacuation_route(
         query=query,
         incident_id=incident_id,
         thread_id=thread_id,
+        persist=persist,
+        need=need,
     )
 
 
@@ -365,14 +369,16 @@ def handle_call_turn(
     *,
     is_ai: bool = True,
     thread_id: str | None = None,
+    origin: dict | None = None,
 ) -> EmergencyCallTurnResult:
     """Run one AI emergency-call turn (Req 7).
 
     The inputs are plain scalars rather than a request payload, so there is no
-    request schema to gate here; the per-turn graph normalises them. Returns a
-    validated :class:`EmergencyCallTurnResult`.
+    request schema to gate here; the per-turn graph normalises them. ``origin``
+    is the caller's GPS position ``{"lat", "lng"}`` for nearby-place questions.
+    Returns a validated :class:`EmergencyCallTurnResult`.
     """
-    return _handle_call_turn(room_id, utterance, is_ai=is_ai, thread_id=thread_id)
+    return _handle_call_turn(room_id, utterance, is_ai=is_ai, thread_id=thread_id, origin=origin)
 
 
 def request_handover(

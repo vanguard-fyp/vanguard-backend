@@ -18,7 +18,7 @@ Each endpoint:
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
@@ -115,6 +115,15 @@ class EvacuationRouteRequestBody(BaseModel):
     area: str | None = None
     query: str | None = None
     incident_id: str | None = None
+    need: Literal["shelter", "medical", "medicine"] = Field(
+        default="shelter",
+        description="What the citizen needs: a safe place to stay, medical help, or medicine / first aid.",
+    )
+    persist: bool = Field(
+        default=True,
+        description="Save the route to the shared evacuation_routes layer. Mobile "
+        "citizens send false for their personal 'best shelter for me' request.",
+    )
 
 
 class CallTurnRequest(BaseModel):
@@ -122,6 +131,12 @@ class CallTurnRequest(BaseModel):
 
     utterance: str
     is_ai: bool = True
+    thread_id: str | None = Field(
+        default=None,
+        description="Conversation id when it differs from the room (a caller resuming an earlier AI conversation in a new room).",
+    )
+    lat: float | None = Field(default=None, ge=-90, le=90, description="Caller's GPS latitude, for nearby places.")
+    lng: float | None = Field(default=None, ge=-180, le=180, description="Caller's GPS longitude, for nearby places.")
 
 
 class CallHandoverRequest(BaseModel):
@@ -129,6 +144,7 @@ class CallHandoverRequest(BaseModel):
 
     requester_id: str | None = None
     extracted: dict[str, Any] | None = None
+    thread_id: str | None = None
 
 
 class CallEndRequest(BaseModel):
@@ -137,6 +153,7 @@ class CallEndRequest(BaseModel):
     requester_id: str | None = None
     final_status: str = "completed"
     extracted: dict[str, Any] | None = None
+    thread_id: str | None = None
 
 
 class FullResponseRequestBody(BaseModel):
@@ -243,6 +260,8 @@ def evacuation_route(
         area=body.area,
         query=body.query,
         incident_id=body.incident_id,
+        persist=body.persist,
+        need=body.need,
     )
 
 
@@ -253,7 +272,10 @@ def call_turn(
     current_user: dict[str, Any] = Depends(get_current_user),
 ) -> Any:
     """Run one AI emergency-call turn for a room (Req 7)."""
-    return handle_call_turn(room_id, body.utterance, is_ai=body.is_ai)
+    origin = {"lat": body.lat, "lng": body.lng} if body.lat is not None and body.lng is not None else None
+    return handle_call_turn(
+        room_id, body.utterance, is_ai=body.is_ai, thread_id=body.thread_id, origin=origin
+    )
 
 
 @router.post("/calls/{room_id}/handover")
@@ -267,6 +289,7 @@ def call_handover(
         room_id,
         requester_id=body.requester_id,
         extracted=body.extracted,
+        thread_id=body.thread_id,
     )
 
 
@@ -282,6 +305,7 @@ def call_end(
         requester_id=body.requester_id,
         final_status=body.final_status,
         extracted=body.extracted,
+        thread_id=body.thread_id,
     )
 
 

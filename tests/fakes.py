@@ -169,6 +169,11 @@ class FakeBucket:
         self.store[(self.name, path)] = file
         return {"path": path}
 
+    def download(self, path: str) -> bytes:
+        if self.fail or (self.name, path) not in self.store:
+            raise RuntimeError("object not found")
+        return self.store[(self.name, path)]
+
     def create_signed_urls(self, paths: list[str], expires_in: int, options: Any = None) -> list[dict]:
         return [
             {"path": p, "signedURL": f"https://signed.example/{self.name}/{p}?exp={expires_in}"}

@@ -37,7 +37,7 @@ def chain(monkeypatch):
         return call
 
     monkeypatch.setattr(llm, "_gemini_call", lambda model: make(model))
-    monkeypatch.setattr(llm, "_fallback_call", lambda model: make("fallback"))
+    monkeypatch.setattr(llm, "_fallback_call", lambda model, *_a: make("fallback"))
     return calls, behaviour
 
 
@@ -141,7 +141,7 @@ def test_fallback_model_list_and_retired_model_skip(monkeypatch, chain):
     monkeypatch.setattr(agent_settings, "FALLBACK_LLM_MODEL", "gone:free, alive:free")
     seen = []
 
-    def factory(model):
+    def factory(model, *_provider):  # (model, base_url, api_key)
         def call(prompt, schema, timeout):
             seen.append(model)
             if model == "gone:free":

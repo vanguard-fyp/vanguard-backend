@@ -1,11 +1,35 @@
-"""Public emergency facility lookup (Hospital / Shelter) from map_pois."""
+"""Public emergency facilities near a citizen, from real-world place data.
+
+Sourced from the places provider chain (Google Places → Geoapify → Overpass;
+see ``agent/tools/gis/places.py``) instead of the officer-managed ``map_pois``
+table: shelters / community halls, hospitals, clinics, pharmacies, police and
+fire stations. Rows use the field names the mobile ``NearbyContact`` model
+parses (``phone_number``, ``place``, ``distance_km`` …) plus ``source`` for
+attribution.
+"""
 
 from typing import Any, Dict, List, Optional
 
-from fastapi import HTTPException
-
-from app.services.base import require_supabase
 from app.core.logger import logger
+
+_RADIUS_KM = 10.0
+
+
+def _row(p: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "id": p.get("id"),
+        "name": p.get("name"),
+        "category": p.get("category"),
+        "kind": p.get("kind"),
+        "phone_number": p.get("phone") or "",
+        "place": p.get("address") or "",
+        "lat": p.get("lat"),
+        "lng": p.get("lng"),
+        "distance_km": p.get("distance_km"),
+        "opening_hours": p.get("opening_hours"),
+        "website": None,
+        "source": p.get("source"),
+    }
 
 
 def list_nearby_facilities(
@@ -13,38 +37,29 @@ def list_nearby_facilities(
     lng: Optional[float] = None,
     query: Optional[str] = None,
     limit: int = 20,
+    radius_km: float = _RADIUS_KM,
 ) -> List[Dict[str, Any]]:
-    """Return public emergency facilities (Hospital / Shelter) from map_pois,
-    optionally ranked by proximity to the citizen or filtered by a text query.
+    """Nearest public emergency facilities, optionally filtered by name.
+
+    With coordinates, places around that point are returned nearest first.
+    With only ``query``, the text is geocoded (e.g. "Shah Alam") and places
+    around that location are returned. Returns ``[]`` when no location can be
+    resolved or no provider answers.
     """
-    supabase = require_supabase()
-    try:
-        q = supabase.table("map_pois").select("*").in_("category", ["Hospital", "Shelter"])
-        res = q.execute()
-    except Exception as e:
-        logger.error(f"Nearby facilities error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+    from agent.tools import gis
 
-    rows = [r for r in (res.data or []) if isinstance(r, dict)]
+    needle = (query or "").strip().lower() or None
+    if lat is None or lng is None:
+        if not needle:
+            return []
+        hit = gis.geocode(query or "")
+        if hit is None:
+            logger.info("nearby facilities: could not geocode %r", query)
+            return []
+        lat, lng = hit.lat, hit.lng
+        needle = None  # the query named the area, not a facility
 
-    if query:
-        ql = query.lower()
-        rows = [r for r in rows if ql in str(r.get("name", "")).lower() or ql in str(r.get("details", "")).lower()]
-
-    from math import radians, sin, cos, asin, sqrt
-
-    def _dist_km(r: Dict[str, Any]) -> float:
-        if lat is None or lng is None or r.get("lat") is None or r.get("lng") is None:
-            return float("inf")
-        earth = 6371.0
-        d_lat = radians(float(r["lat"]) - lat)
-        d_lng = radians(float(r["lng"]) - lng)
-        a = sin(d_lat / 2) ** 2 + cos(radians(lat)) * cos(radians(float(r["lat"]))) * sin(d_lng / 2) ** 2
-        return 2 * earth * asin(sqrt(a))
-
-    if lat is not None and lng is not None:
-        for r in rows:
-            r["distance_km"] = round(_dist_km(r), 2)
-        rows.sort(key=lambda r: r.get("distance_km", float("inf")))
-
-    return rows[: max(1, limit)]
+    places = gis.get_places(float(lat), float(lng), radius_km, services=True)
+    if needle:
+        places = [p for p in places if needle in str(p.get("name", "")).lower()]
+    return [_row(p) for p in places[: max(1, limit)]]

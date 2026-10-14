@@ -40,6 +40,7 @@ from agent.nodes.evacuation import (
     assess_safety,
     compute_metrics,
     persist,
+    rank_options,
     route,
     select_candidates,
     validate_origin,
@@ -49,6 +50,7 @@ from agent.state.evacuation_state import EvacuationState
 # Node names (also used as the graph edge keys).
 _VALIDATE = "validate_origin"
 _SELECT = "select_candidates"
+_RANK = "rank_options"
 _ROUTE = "route"
 _METRICS = "compute_metrics"
 _SAFETY = "assess_safety"
@@ -66,6 +68,7 @@ def build_evacuation_graph() -> Any:
 
     graph.add_node(_VALIDATE, validate_origin)
     graph.add_node(_SELECT, select_candidates)
+    graph.add_node(_RANK, rank_options)
     graph.add_node(_ROUTE, route)
     graph.add_node(_METRICS, compute_metrics)
     graph.add_node(_SAFETY, assess_safety)
@@ -74,7 +77,8 @@ def build_evacuation_graph() -> Any:
     # Strictly linear wiring: START -> ... -> persist -> END.
     graph.add_edge(START, _VALIDATE)
     graph.add_edge(_VALIDATE, _SELECT)
-    graph.add_edge(_SELECT, _ROUTE)
+    graph.add_edge(_SELECT, _RANK)
+    graph.add_edge(_RANK, _ROUTE)
     graph.add_edge(_ROUTE, _METRICS)
     graph.add_edge(_METRICS, _SAFETY)
     graph.add_edge(_SAFETY, _PERSIST)

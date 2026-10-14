@@ -25,6 +25,14 @@ AREA_POLYGON = {
 }
 
 
+# Tests never use the real Postgres checkpointer (AGENT_CHECKPOINT_DSN from
+# .env.development): call graphs get an in-process MemorySaver instead.
+# Set to "" rather than removed: load_dotenv() never overrides an existing
+# variable, and the checkpointer ignores blank values.
+os.environ["AGENT_CHECKPOINT_DSN"] = ""
+os.environ["DATABASE_URL"] = ""
+
+
 @pytest.fixture(autouse=True)
 def _no_real_llm_providers(monkeypatch):
     """Tests never reach a real LLM: keys from .env.development are blanked.
@@ -37,6 +45,10 @@ def _no_real_llm_providers(monkeypatch):
 
     monkeypatch.setattr(agent_settings, "GEMINI_API_KEY", "")
     monkeypatch.setattr(agent_settings, "FALLBACK_LLM_API_KEY", "")
+    monkeypatch.setattr(agent_settings, "GROQ_API_KEY", "")
+    # Real-world place providers stay offline too (tests stub get_places).
+    monkeypatch.setattr(agent_settings, "GOOGLE_PLACES_API_KEY", "")
+    monkeypatch.setattr(agent_settings, "GEOAPIFY_API_KEY", "")
     llm.reset_cooldowns()
 
 
@@ -120,6 +132,19 @@ def externals(monkeypatch):
     monkeypatch.setattr(routing, "get_route", lambda a, b: RouteData(distance_km=3.2, duration_min=7.5, points=[]))
     monkeypatch.setattr("agent.tools.gis.accessibility.get_route", lambda a, b: RouteData(distance_km=3.2, duration_min=7.5, points=[]))
     monkeypatch.setattr(agent_settings, "GEMINI_API_KEY", "test-key")
+    # Real-world places (shelter evidence) and the photo check stay offline.
+    state["places"] = [
+        {"id": "osm-way-1", "name": "Dewan Test", "category": "Shelter", "kind": "Community hall",
+         "lat": 6.13, "lng": 102.24, "distance_km": 0.8, "source": "OpenStreetMap"},
+        {"id": "osm-way-2", "name": "Hospital Test", "category": "Hospital", "kind": "Hospital",
+         "lat": 6.14, "lng": 102.25, "distance_km": 2.1, "source": "OpenStreetMap"},
+    ]
+    monkeypatch.setattr("agent.tools.gis.places.get_places", lambda lat, lng, radius_km: list(state["places"]))
+
+    def _no_vision(*_a, **_k):
+        raise RuntimeError("vision offline in tests")
+
+    monkeypatch.setattr("agent.models.llm.generate_structured_with_images", _no_vision)
 
     def fake_structured(prompt, schema, **_):
         if state["llm_error"]:

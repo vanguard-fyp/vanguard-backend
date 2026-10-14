@@ -18,3 +18,9 @@ class EvacuationState(CommonState, total=False):
     error: str | None  # structured error (e.g. invalid origin, Req 6.2)
     no_route: bool  # short-circuit flag: no route can/should be produced
     persistence_failed: bool  # set by persist when the DB write fails (Req 6.5)
+    need: str  # 'shelter' | 'medical' | 'medicine' — what the citizen is looking for
+    skip_persist: bool  # personal (citizen) requests are not written to the shared table
+    options: list[dict]  # ranked top destinations with reasons (rank_options)
+    recommendation: str | None  # one-sentence explanation of the top option
+    hazard_zones_checked: bool  # False when the hazard zones could not be read
+    prerouted: dict  # poi_id -> RouteData already fetched by rank_options

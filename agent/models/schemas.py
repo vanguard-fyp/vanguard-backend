@@ -108,6 +108,32 @@ class AdvisoryDraftResult(BaseModel):
     missing_fields: list[str] = Field(default_factory=list)  # Req 5.6
 
 
+class EvacuationOption(BaseModel):
+    """One ranked evacuation destination (best first) with plain-language reasons."""
+
+    destination_poi_id: UUID | None = None
+    destination_ref: str | None = None  # e.g. OSM "osm-way-123"
+    destination_name: str | None = None
+    category: str | None = None  # Shelter | Hospital | Clinic | Pharmacy
+    kind: str | None = None  # e.g. "Evacuation centre", "Community hall"
+    address: str | None = None
+    phone: str | None = None
+    opening_hours: str | None = None
+    source: str | None = None  # data provider, shown as attribution (e.g. "Google")
+    dest_lat: float
+    dest_lng: float
+    distance_km: float = Field(ge=0)
+    eta_minutes: int = Field(ge=0)
+    capacity_left: int | None = None
+    capacity_percent_free: int | None = None
+    hazard_zones: list[str] = Field(default_factory=list)
+    score: int = Field(ge=0, le=100)
+    reasons: list[str] = Field(default_factory=list)
+    safety_level: Literal["Safe", "Caution", "Avoid"] | None = None
+    safety_reasons: list[str] = Field(default_factory=list)
+    points: list[list[float]] = Field(default_factory=list)  # OSRM [lng, lat]
+
+
 class EvacuationRouteResult(BaseModel):
     """Output of the AI Evacuation Route Agent (Req 6.6)."""
 
@@ -118,6 +144,29 @@ class EvacuationRouteResult(BaseModel):
     safety_level: Literal["Safe", "Caution", "Avoid"] | None
     points: list[list[float]] = Field(default_factory=list)
     error: str | None = None  # Req 6.2/6.8
+    # Ranked alternatives (best first) and why the first is recommended.
+    options: list[EvacuationOption] = Field(default_factory=list)
+    recommendation: str | None = None
+    need: str | None = None  # shelter | medical | medicine
+    hazard_zones_checked: bool | None = None  # False: zones could not be read
+    destination_ref: str | None = None
+
+
+class CallPlace(BaseModel):
+    """A real nearby place the call agent suggested (from the places data, not the model)."""
+
+    name: str | None = None
+    category: str | None = None  # Shelter | Hospital | Clinic | Pharmacy | Police | Fire & Rescue
+    kind: str | None = None
+    address: str | None = None
+    phone: str | None = None
+    lat: float
+    lng: float
+    distance_km: float | None = None
+    eta_minutes: int | None = None  # road travel time; None for straight-line results
+    safety_level: Literal["Safe", "Caution", "Avoid"] | None = None
+    safety_note: str | None = None
+    source: str | None = None
 
 
 class EmergencyCallTurnResult(BaseModel):
@@ -127,3 +176,11 @@ class EmergencyCallTurnResult(BaseModel):
     extracted: dict  # {location, hazard_type} null-equivalent (Req 7.3)
     handover_requested: bool = False
     handover_delivered: bool | None = None
+    # Conversational turn: the spoken reply, what the caller wanted, and any
+    # real places found for them. ``handover_suggested`` means the caller asked
+    # for a person, so the app should start the human handover.
+    reply: str | None = None
+    intent: str | None = None
+    places: list[CallPlace] = Field(default_factory=list)
+    handover_suggested: bool = False
+    ai_answered: bool | None = None

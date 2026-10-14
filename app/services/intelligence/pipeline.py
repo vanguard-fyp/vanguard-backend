@@ -258,7 +258,7 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
                 label="Attached photos/videos",
                 source="incident_media storage",
                 status="partial",
-                detail=f"{media_count} attachment(s). Authenticity is not machine-assessed; officer review required.",
+                detail=f"{media_count} attachment(s). Photos are screened by the AI credibility check (advisory); officer review required.",
             )
         )
 
@@ -289,6 +289,12 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
         FORECAST_WINDOW_HOURS,
     )
     hazard_obs = hz.observations(family, hazard_in)
+
+    # --- A3 report credibility (advisory: is this report likely real?) ------
+    from app.services.intelligence.credibility import assess_credibility
+
+    credibility = assess_credibility(supabase, incident, family, hazard_obs)
+    stage["credibility"] = "ok" if credibility.get("status") == "ok" else "skipped"
     hourly = hazard_in.precip
     precip_24h = det.cumulative_precip_at(hourly.precip_mm, 24) if hourly else None
     if "precip" in hazard_in.requested:
@@ -521,6 +527,7 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
         "decision_recommendation": decision.model_dump(),
         "rescue_recommendation": rescue_block.model_dump(),
         "evidence": [e.model_dump() for e in evidence],
+        "credibility": credibility,
         "assumptions": assumptions,
         "uncertainty": uncertainty,
         "validation_flags": flags,

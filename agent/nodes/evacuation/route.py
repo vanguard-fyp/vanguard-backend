@@ -83,12 +83,15 @@ def route(state: EvacuationState) -> EvacuationState:
     if origin_coords is None:
         return _no_reachable(state, "origin coordinates unavailable for routing")
 
+    prerouted = state.get("prerouted") or {}
+
     for poi in candidates:
         dest = _coords(poi)
         if dest is None:
             continue
 
-        route_data = gis.get_route(origin_coords, dest)
+        # Reuse the OSRM route rank_options already fetched for this POI.
+        route_data = prerouted.get(str(poi.get("id"))) or gis.get_route(origin_coords, dest)
         if route_data is None:
             # Unroutable candidate — try the next-nearest one.
             continue
@@ -105,6 +108,9 @@ def route(state: EvacuationState) -> EvacuationState:
             "osrm_distance_km": route_data.distance_km,
             "osrm_duration_min": route_data.duration_min,
             "points": route_data.points,
+            # Carried for assess_safety's capacity check.
+            "capacity_current": poi.get("capacity_current"),
+            "capacity_max": poi.get("capacity_max"),
         }
         return state
 

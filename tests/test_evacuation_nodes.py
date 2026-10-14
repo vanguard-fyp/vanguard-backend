@@ -73,68 +73,71 @@ def test_validate_origin_accepts_all_in_range(lat: float, lng: float) -> None:
 
 
 # ---------------------------------------------------------------------------
-# select_candidates (Req 6.1, 6.7) — monkeypatched gis tool, no DB
+# select_candidates (Req 6.7) — real-world OSM places via a monkeypatched
+# gis.get_places, no network
 # ---------------------------------------------------------------------------
 
 
 def _poi(**overrides: Any) -> dict[str, Any]:
     base = {
-        "id": "poi-1",
-        "name": "Central Shelter",
+        "id": "osm-way-1",
+        "name": "Dewan Orang Ramai",
         "category": "Shelter",
-        "status": "Operational",
-        "capacity_current": 10,
-        "capacity_max": 100,
+        "kind": "Community hall",
+        "capacity_current": None,
+        "capacity_max": None,
         "lat": 3.15,
         "lng": 101.70,
+        "source": "osm",
     }
     base.update(overrides)
     return base
 
 
-def test_select_candidates_filters_by_operational_and_capacity(monkeypatch) -> None:
+def test_select_candidates_keeps_usable_osm_places(monkeypatch) -> None:
     fake_pois = [
-        _poi(id="ok-shelter"),  # kept
-        _poi(id="ok-hospital", category="Hospital"),  # kept
-        _poi(id="not-operational", status="Near Capacity"),  # dropped (status)
-        _poi(id="full", capacity_current=100, capacity_max=100),  # dropped (capacity)
-        _poi(id="wrong-category", category="Fire Station"),  # dropped (category)
+        _poi(id="hall"),  # kept
+        _poi(id="hospital", category="Hospital"),  # kept
+        _poi(id="clinic", category="Clinic"),  # kept
+        _poi(id="pharmacy", category="Pharmacy"),  # kept
+        _poi(id="full", capacity_current=100, capacity_max=100),  # dropped (known full)
+        _poi(id="no-coords", lat=None),  # dropped (cannot route)
+        _poi(id="police", category="Police"),  # dropped (category)
     ]
-
-    def fake_get_nearby_shelters(lat, lng, radius_km, area=None):  # noqa: ANN001
-        return list(fake_pois)
-
-    monkeypatch.setattr(
-        "agent.tools.gis.get_nearby_shelters",
-        fake_get_nearby_shelters,
-    )
+    monkeypatch.setattr("agent.tools.gis.get_places", lambda *a, **k: list(fake_pois))
 
     state: EvacuationState = {"origin": {"lat": 3.14, "lng": 101.68}}
     result = select_candidates(state)
-    kept_ids = {c["id"] for c in result["candidates"]}
 
-    assert kept_ids == {"ok-shelter", "ok-hospital"}
+    assert {c["id"] for c in result["candidates"]} == {"hall", "hospital", "clinic", "pharmacy"}
+
+
+def test_select_candidates_widens_search_when_few_places(monkeypatch) -> None:
+    radii: list[float] = []
+
+    def fake(lat, lng, radius_km):  # noqa: ANN001
+        radii.append(radius_km)
+        return [_poi(id=f"p{i}") for i in range(1 if radius_km < 20 else 4)]
+
+    monkeypatch.setattr("agent.tools.gis.get_places", fake)
+    result = select_candidates({"origin": {"lat": 3.14, "lng": 101.68}})
+
+    assert radii == [10.0, 25.0]
+    assert len(result["candidates"]) == 4
 
 
 def test_select_candidates_applies_area_filter(monkeypatch) -> None:
     fake_pois = [
-        _poi(id="in-area", name="Bangsar Relief Center"),
-        _poi(id="out-area", name="Cheras Shelter"),
+        _poi(id="in-area", name="Dewan Bangsar"),
+        _poi(id="out-area", name="Dewan Cheras", address="Jalan Cheras"),
+        _poi(id="in-address", name="Balai Raya", address="Jalan Bangsar Utama"),
     ]
+    monkeypatch.setattr("agent.tools.gis.get_places", lambda *a, **k: list(fake_pois))
 
-    monkeypatch.setattr(
-        "agent.tools.gis.get_nearby_shelters",
-        lambda *a, **k: list(fake_pois),
-    )
-
-    state: EvacuationState = {
-        "origin": {"lat": 3.14, "lng": 101.68},
-        "area": "Bangsar",
-    }
+    state: EvacuationState = {"origin": {"lat": 3.14, "lng": 101.68}, "area": "Bangsar"}
     result = select_candidates(state)
-    kept_ids = {c["id"] for c in result["candidates"]}
 
-    assert kept_ids == {"in-area"}
+    assert {c["id"] for c in result["candidates"]} == {"in-area", "in-address"}
 
 
 def test_select_candidates_noops_when_blocked(monkeypatch) -> None:
@@ -144,7 +147,7 @@ def test_select_candidates_noops_when_blocked(monkeypatch) -> None:
         called["hit"] = True
         return []
 
-    monkeypatch.setattr("agent.tools.gis.get_nearby_shelters", spy)
+    monkeypatch.setattr("agent.tools.gis.get_places", spy)
 
     state: EvacuationState = {
         "origin": {"lat": 3.14, "lng": 101.68},
@@ -157,29 +160,18 @@ def test_select_candidates_noops_when_blocked(monkeypatch) -> None:
     assert called["hit"] is False
 
 
-# --- Property 13: candidate selection predicate (Req 6.1) ------------------
+# --- Candidate predicate ------------------------------------------------------
 
 
 @given(
-    category=st.sampled_from(["Shelter", "Hospital", "Fire Station", "Depot"]),
-    status=st.sampled_from(["Operational", "Near Capacity", "Full", "Damaged"]),
-    current=st.integers(min_value=0, max_value=200),
-    maximum=st.integers(min_value=0, max_value=200),
+    category=st.sampled_from(["Shelter", "Hospital", "Clinic", "Pharmacy", "Police", "Fire & Rescue"]),
+    current=st.one_of(st.none(), st.integers(min_value=0, max_value=200)),
+    maximum=st.one_of(st.none(), st.integers(min_value=0, max_value=200)),
 )
-def test_is_candidate_predicate_holds(
-    category: str, status: str, current: int, maximum: int
-) -> None:
-    poi = {
-        "category": category,
-        "status": status,
-        "capacity_current": current,
-        "capacity_max": maximum,
-    }
-    expected = (
-        category in {"Shelter", "Hospital"}
-        and status == "Operational"
-        and current < maximum
-    )
+def test_is_candidate_predicate_holds(category: str, current: int | None, maximum: int | None) -> None:
+    poi = {"category": category, "capacity_current": current, "capacity_max": maximum, "lat": 3.1, "lng": 101.6}
+    known_full = current is not None and maximum is not None and current >= maximum
+    expected = category in {"Shelter", "Hospital", "Clinic", "Pharmacy"} and not known_full
     assert _is_candidate(poi) is expected
 
 

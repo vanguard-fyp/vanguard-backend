@@ -1,5 +1,6 @@
 """Evacuation routes and affected-area synthesis for mobile map endpoints."""
 
+import time
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException
@@ -73,17 +74,31 @@ def list_evacuation_routes(
     return routes
 
 
-def list_affected_areas() -> List[Dict[str, Any]]:
-    """Return active disaster impact perimeters and evacuation hazard zones."""
+def list_affected_areas(strict: bool = False) -> List[Dict[str, Any]]:
+    """Return active disaster impact perimeters and evacuation hazard zones.
+
+    With ``strict=True`` a read failure is raised instead of returning ``[]``,
+    so safety checks can tell "no hazard zones" from "zones unknown".
+    """
     supabase = require_supabase()
     try:
-        inc_res = (
-            supabase.table("incidents")
-            .select("*")
-            .not_.is_("lat", "null")
-            .not_.is_("lng", "null")
-            .execute()
-        )
+        def _query() -> Any:
+            return (
+                supabase.table("incidents")
+                .select("*")
+                .not_.is_("lat", "null")
+                .not_.is_("lng", "null")
+                .execute()
+            )
+
+        try:
+            inc_res = _query()
+        except Exception as first:  # noqa: BLE001
+            # Transient gateway errors (e.g. PGRST303 "JWT issued at future"
+            # from Supabase's key-to-JWT exchange) usually clear on retry.
+            logger.warning(f"list_affected_areas: retrying after {first}")
+            time.sleep(0.5)
+            inc_res = _query()
         areas: List[Dict[str, Any]] = []
         for inc in (inc_res.data or []):
             status = (inc.get("status") or "").lower().strip()
@@ -109,4 +124,6 @@ def list_affected_areas() -> List[Dict[str, Any]]:
         return areas
     except Exception as e:
         logger.warning(f"list_affected_areas synthesis error: {e}")
+        if strict:
+            raise
         return []

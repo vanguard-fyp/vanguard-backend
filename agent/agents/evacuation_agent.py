@@ -19,11 +19,13 @@ unset, and ``points`` empty — no evacuation route is reported.
 
 from __future__ import annotations
 
+import threading
+import time
 import uuid
 from typing import Any
 
 from agent.graphs.evacuation_graph import build_evacuation_graph
-from agent.models.schemas import EvacuationRouteResult
+from agent.models.schemas import EvacuationOption, EvacuationRouteResult
 from agent.state.evacuation_state import EvacuationState
 
 
@@ -79,6 +81,26 @@ def _points(route_data: Any) -> list[list[float]]:
     return points
 
 
+# Personal (non-persisted) plans are reused for a few minutes per ~110 m cell
+# and need, so repeated taps / several people at the same spot do not redo the
+# place lookup, routing and LLM work. Location changes beyond the cell miss.
+_PLAN_TTL_S = 300
+_plan_cache: dict[tuple, tuple[float, EvacuationRouteResult]] = {}
+_plan_lock = threading.Lock()
+
+
+def _plan_key(origin: dict, need: str) -> tuple | None:
+    lat, lng = _as_float((origin or {}).get("lat")), _as_float((origin or {}).get("lng"))
+    if lat is None or lng is None:
+        return None
+    return (round(lat, 3), round(lng, 3), need)
+
+
+def clear_plan_cache() -> None:
+    with _plan_lock:
+        _plan_cache.clear()
+
+
 def run_evacuation_route(
     origin: dict,
     *,
@@ -86,6 +108,8 @@ def run_evacuation_route(
     query: str | None = None,
     incident_id: str | None = None,
     thread_id: str | None = None,
+    persist: bool = True,
+    need: str = "shelter",
 ) -> EvacuationRouteResult:
     """Plan an evacuation route for ``origin`` and return a validated result.
 
@@ -102,6 +126,11 @@ def run_evacuation_route(
         thread_id: Optional checkpoint thread id. A random id is generated when
             not supplied (the evacuation flow is stateless across runs, but the
             checkpointer requires a thread id).
+        need: What the citizen is looking for: ``shelter`` (default),
+            ``medical`` or ``medicine``. Changes which place types rank first.
+        persist: Write the recommended route to ``evacuation_routes``. Personal
+            citizen requests pass ``False`` so they do not appear on the shared
+            map layer.
 
     Returns:
         A validated :class:`EvacuationRouteResult`. On the happy path it carries
@@ -109,6 +138,31 @@ def run_evacuation_route(
         ``safety_level`` and ``points``. On an invalid origin or when no
         destination is reachable it carries only ``error`` (Req 6.2, 6.8).
     """
+    cache_key = _plan_key(origin, need) if (not persist and not area and not query and not incident_id) else None
+    if cache_key is not None:
+        with _plan_lock:
+            hit = _plan_cache.get(cache_key)
+        if hit and hit[0] > time.monotonic():
+            return hit[1].model_copy(deep=True)
+
+    result = _plan(origin, area=area, query=query, incident_id=incident_id,
+                   thread_id=thread_id, persist=persist, need=need)
+    if cache_key is not None and result.error is None and result.options:
+        with _plan_lock:
+            _plan_cache[cache_key] = (time.monotonic() + _PLAN_TTL_S, result)
+    return result
+
+
+def _plan(
+    origin: dict,
+    *,
+    area: str | None,
+    query: str | None,
+    incident_id: str | None,
+    thread_id: str | None,
+    persist: bool,
+    need: str,
+) -> EvacuationRouteResult:
     resolved_thread_id = thread_id or str(uuid.uuid4())
 
     initial: EvacuationState = {
@@ -118,6 +172,8 @@ def run_evacuation_route(
         "query": query,
         "incident_id": incident_id,
         "candidates": [],
+        "skip_persist": not persist,
+        "need": need,
     }
 
     graph = build_evacuation_graph()
@@ -141,16 +197,35 @@ def run_evacuation_route(
         )
 
     route_data = final.get("route") or {}
+    safety = _safety_level(final.get("safety_level"))
+    chosen_id = str(route_data.get("destination_poi_id"))
+
+    options: list[EvacuationOption] = []
+    for raw in final.get("options") or []:
+        try:
+            opt = dict(raw)
+            opt["destination_poi_id"] = _as_uuid(opt.get("destination_poi_id"))
+            # The chosen destination carries the assessed safety level.
+            if safety and str(raw.get("destination_ref")) == chosen_id:
+                opt["safety_level"] = safety
+            options.append(EvacuationOption.model_validate(opt))
+        except Exception:  # noqa: BLE001 — a malformed option is just skipped
+            continue
 
     return EvacuationRouteResult(
         destination_poi_id=_as_uuid(route_data.get("destination_poi_id")),
         destination_name=route_data.get("destination_name"),
         distance_km=_as_float(final.get("distance_km")),
         eta_minutes=_as_int(final.get("eta_minutes")),
-        safety_level=_safety_level(final.get("safety_level")),
+        safety_level=safety,
         points=_points(route_data),
         error=None,
+        options=options,
+        recommendation=final.get("recommendation") if options else None,
+        need=final.get("need") or need,
+        hazard_zones_checked=final.get("hazard_zones_checked"),
+        destination_ref=str(route_data.get("destination_poi_id")) if route_data.get("destination_poi_id") else None,
     )
 
 
-__all__ = ["run_evacuation_route"]
+__all__ = ["run_evacuation_route", "clear_plan_cache"]

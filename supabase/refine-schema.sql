@@ -247,6 +247,10 @@ CREATE TABLE IF NOT EXISTS incident_assessments (
     decision_recommendation JSONB NOT NULL DEFAULT '{}'::jsonb,
     rescue_recommendation JSONB NOT NULL DEFAULT '{}'::jsonb,
     evidence JSONB NOT NULL DEFAULT '[]'::jsonb,
+    -- Advisory "is this report likely real?" check (verdict, score, suggestion,
+    -- signals, AI photo check). Never changes incidents.status.
+    -- Written by app/services/intelligence/credibility.py.
+    credibility JSONB NOT NULL DEFAULT '{}'::jsonb,
     assumptions JSONB NOT NULL DEFAULT '[]'::jsonb,
     uncertainty JSONB NOT NULL DEFAULT '[]'::jsonb,
     validation_flags JSONB NOT NULL DEFAULT '[]'::jsonb,
@@ -780,6 +784,10 @@ CREATE TABLE IF NOT EXISTS voice_rooms (
         helper_agora_uid BIGINT,
         status VARCHAR(20) NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed', 'cancelled')),
         is_ai BOOLEAN NOT NULL DEFAULT FALSE,
+        -- AI handover notes {location, hazard_type, caller_said[], ai_advised,
+        -- handed_over_at}; set only on AI rooms handed over to a human
+        -- (agent/nodes/call/handover.py). The helper's call screen reads it.
+        ai_context JSONB,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         ended_at TIMESTAMPTZ,
         CONSTRAINT chk_voice_room_ended_at CHECK (
@@ -937,6 +945,15 @@ WHERE status = 'waiting';
 CREATE INDEX IF NOT EXISTS idx_voice_rooms_status ON voice_rooms(status);
 CREATE INDEX IF NOT EXISTS idx_voice_rooms_requester ON voice_rooms(requester_id);
 CREATE INDEX IF NOT EXISTS idx_voice_rooms_helper ON voice_rooms(helper_id);
+CREATE INDEX IF NOT EXISTS idx_voice_rooms_requester_ai_context
+    ON voice_rooms (requester_id, created_at DESC)
+    WHERE is_ai = TRUE AND ai_context IS NOT NULL;
+-- Column comments (mirrors 20261015_assessment_credibility.sql and
+-- 20261016_voice_room_ai_context.sql).
+COMMENT ON COLUMN incident_assessments.credibility IS
+    'Advisory report-credibility check (verdict, score, suggestion, signals, vision). Never changes incident status.';
+COMMENT ON COLUMN voice_rooms.ai_context IS
+    'AI handover notes {location, hazard_type, caller_said[], ai_advised, handed_over_at}; set only on AI rooms that were handed over to a human.';
 -- ============================================================
 -- Auto-maintain updated_at on every UPDATE
 -- Only tables that actually have an updated_at column go here — adding a
@@ -1188,6 +1205,25 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- ============================================================
+-- user_availability.last_active is stamped by the database clock,
+-- whatever the phone sends (phones wrote local time without a zone).
+-- ============================================================
+CREATE OR REPLACE FUNCTION set_user_availability_last_active()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    NEW.last_active := NOW();
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_user_availability_last_active ON user_availability;
+CREATE TRIGGER trg_user_availability_last_active
+    BEFORE INSERT OR UPDATE ON user_availability
+    FOR EACH ROW EXECUTE FUNCTION set_user_availability_last_active();
+
+-- ============================================================
 -- Atomic matching function
 -- Performs SELECT FOR UPDATE SKIP LOCKED + INSERT voice_rooms +
 -- UPDATE user_availability in a single serialisable transaction,
@@ -1231,6 +1267,8 @@ BEGIN
     WHERE role         = v_counterpart_role
       AND is_available = TRUE
       AND user_id     <> v_caller_uuid
+      -- Only people still searching (the app refreshes last_active every 15 s).
+      AND last_active  > NOW() - INTERVAL '60 seconds'
     ORDER BY last_active DESC
     LIMIT 1
     FOR UPDATE SKIP LOCKED;

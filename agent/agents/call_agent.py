@@ -6,7 +6,7 @@ Public, synchronous entry functions for the AI emergency-call agent:
   extract) for a single caller utterance and returns a validated
   :class:`~agent.models.schemas.EmergencyCallTurnResult`.
 * :func:`request_handover` — the caller asks for a human; emits the structured
-  handover signal and flips ``voice_rooms.is_ai`` (Req 7.6, 7.7).
+  handover signal and closes the AI ``voice_rooms`` row (Req 7.6, 7.7).
 * :func:`end_call` — writes the end-of-session summary via the logger (Req 7.5).
 
 Offline / no-DB behaviour
@@ -43,6 +43,7 @@ def handle_call_turn(
     *,
     is_ai: bool = True,
     thread_id: str | None = None,
+    origin: dict | None = None,
 ) -> EmergencyCallTurnResult:
     """Run one per-turn emergency-call cycle and return a validated result.
 
@@ -53,9 +54,12 @@ def handle_call_turn(
             guard in ``receive_utterance`` blocks the turn (no guidance, no
             ingest) and an empty-step result is returned (Req 7.1).
         thread_id: Optional checkpoint thread id; defaults to ``room_id``.
+        origin: The caller's GPS position ``{"lat", "lng"}``, used to find real
+            nearby places. When omitted the last position of this call is reused.
 
     Returns:
-        A validated :class:`EmergencyCallTurnResult` with ``steps`` (<= 3),
+        A validated :class:`EmergencyCallTurnResult` with the spoken ``reply``,
+        any ``places`` found, ``steps`` (<= 3),
         an ``extracted`` dict containing both ``location`` and ``hazard_type``
         keys, and the handover flags (``handover_requested`` is ``False`` here —
         handover is driven by :func:`request_handover`).
@@ -69,6 +73,8 @@ def handle_call_turn(
         "room_status": "active",
         "utterance": utterance,
     }
+    if origin:
+        initial["origin"] = origin
 
     graph = build_call_graph()
     final: dict[str, Any] = graph.invoke(
@@ -76,12 +82,18 @@ def handle_call_turn(
     )
 
     steps = [s for s in (final.get("steps") or []) if isinstance(s, str)]
+    intent = final.get("intent")
 
     return EmergencyCallTurnResult(
         steps=steps[:3],
         extracted=_ensure_extracted(final.get("extracted")),
         handover_requested=bool(final.get("handover_requested", False)),
         handover_delivered=final.get("handover_delivered"),
+        reply=final.get("reply") or None,
+        intent=intent,
+        places=final.get("places") or [],
+        handover_suggested=intent == "handover",
+        ai_answered=final.get("ai_answered"),
     )
 
 
@@ -90,13 +102,14 @@ def request_handover(
     *,
     requester_id: str | None = None,
     extracted: dict[str, Any] | None = None,
+    thread_id: str | None = None,
 ) -> EmergencyCallTurnResult:
     """Request human handover for a room (Req 7.6, 7.7).
 
-    Emits the structured handover signal and flips ``voice_rooms.is_ai`` to
-    ``false`` while retaining ``status = active``. On delivery failure the AI
-    session stays active and the caller is notified (surfaced in the logs and
-    the returned state), per Req 7.7.
+    Emits the structured handover signal and closes the AI ``voice_rooms`` row;
+    the mobile app then re-queues the caller for a human, who is matched into a
+    new room. On delivery failure the AI session stays active and the caller is
+    notified (surfaced in the logs and the returned state), per Req 7.7.
 
     Args:
         room_id: The ``voice_rooms`` id to hand over.
@@ -109,6 +122,7 @@ def request_handover(
         was delivered (``handover_delivered``).
     """
     state: CallState = {
+        "thread_id": thread_id or room_id,
         "room_id": room_id,
         "requester_id": requester_id,
         "handover_requested": True,

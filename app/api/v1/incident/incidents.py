@@ -48,6 +48,26 @@ def list_global_disasters(
     return gdacs_service.get_live_global_disasters(force_refresh=refresh)
 
 
+# ─── Citizen AI Incident Insights ─────────────────────────────────────────────
+# NOTE: registered before the dynamic `/{incident_id}` route.
+
+@router.get("/insights", response_model=Dict[str, Any])
+def get_incident_insights(
+    scope: str = Query("local", pattern="^(local|global)$", description="'local' (Malaysia, near the caller) or 'global' (GDACS)"),
+    lat: Optional[float] = Query(None, ge=-90, le=90, description="Caller latitude (local scope)"),
+    lng: Optional[float] = Query(None, ge=-180, le=180, description="Caller longitude (local scope)"),
+    q: Optional[str] = Query(None, max_length=100, description="Optional search filter"),
+    radius_km: float = Query(25.0, ge=1, le=200, description="Nearby radius for the local scope"),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """AI situational summary for the mobile Incidents screen: summary, highlights,
+    advice and risk level. Facts are computed deterministically; the LLM only
+    phrases them (rule-based wording when the LLM is unavailable). Signed-in
+    users only, since a cache miss can trigger an LLM call."""
+    from app.services.incident import insight_service
+    return insight_service.get_incident_insight(scope=scope, lat=lat, lng=lng, query=q, radius_km=radius_km)
+
+
 # ─── Administrative Areas (Canonical Districts from DB) ───────────────────────
 
 @router.get("/administrative-areas", response_model=List[Dict[str, Any]])
@@ -128,10 +148,19 @@ def list_evacuation_routes(
 def list_affected_areas() -> List[Dict[str, Any]]:
     """Return active disaster impact perimeters and hazard zones for the map overlay.
 
-    Checks the dedicated affected_areas table first, then synthesises dynamic
-    perimeters from live incidents with known coordinates as a fallback.
+    Perimeters are synthesised from live incidents with known coordinates.
+    A read failure returns 503 (not an empty list) so clients can show the
+    hazard layer as unavailable instead of "no hazards".
     """
-    return mobile_service.list_affected_areas()
+    try:
+        return mobile_service.list_affected_areas(strict=True)
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Hazard zones are temporarily unavailable.",
+        )
 
 
 # ─── Citizen Emergency Assistance Requests (Rescue / Medical) ─────────────────
