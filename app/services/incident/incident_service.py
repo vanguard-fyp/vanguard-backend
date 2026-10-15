@@ -115,6 +115,75 @@ def _lookup_user_metadata(supabase: Any, user_id_or_name: Optional[str]) -> Dict
     return {"user_id": None, "name": user_id_or_name, "role": "Officer", "agency": "NADMA"}
 
 
+# Plain labels for the action log; fields not listed here are internal and not shown.
+_LOG_LABELS: Dict[str, str] = {
+    "title": "Title",
+    "status": "Status",
+    "severity": "Severity",
+    "disaster_level": "Disaster level",
+    "disaster_type_id": "Disaster type",
+    "location": "Location",
+    "district": "District",
+    "state": "State",
+    "affected_population": "Affected people",
+    "casualties_count": "Casualties",
+    "infrastructure_damage": "Infrastructure damage",
+    "accessibility_score": "Accessibility",
+    "weather_condition": "Weather",
+    "rejection_reason": "Rejection reason",
+    "description": "Description",
+    "media_urls": "Photos",
+    "field_verification": "Fact checks",
+    "occurred_at": "Occurred at",
+    "source": "Source",
+}
+_FACT_LABELS = {
+    "severity": "severity", "affected_population": "affected people", "casualties_count": "casualties",
+    "infrastructure_damage": "damage", "accessibility_score": "accessibility", "weather_condition": "weather",
+}
+
+
+def _log_value(supabase: Any, key: str, value: Any) -> str:
+    if value is None or value == "":
+        return "cleared"
+    if key == "disaster_type_id":
+        try:
+            rows = supabase.table("disaster_types").select("name").eq("id", value).limit(1).execute().data or []
+            return rows[0]["name"] if rows else "changed"
+        except Exception:  # noqa: BLE001
+            return "changed"
+    if key == "description":
+        return "updated"
+    if key == "media_urls":
+        return f"{len(value)} attached" if isinstance(value, list) else "updated"
+    if key == "field_verification" and isinstance(value, dict):
+        groups: Dict[str, List[str]] = {}
+        for f, state in value.items():
+            groups.setdefault(str(state), []).append(_FACT_LABELS.get(f, f.replace("_", " ")))
+        return "; ".join(f"{state} {', '.join(fields)}" for state, fields in groups.items())
+    if key == "accessibility_score" and isinstance(value, (int, float)):
+        return f"{value}/100"
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, int):
+        return f"{value:,}"
+    if isinstance(value, (dict, list)):
+        return "updated"
+    text = str(value)
+    return text if len(text) <= 80 else text[:77] + "…"
+
+
+def describe_changes(supabase: Any, data: Dict[str, Any]) -> str:
+    """One readable line for the action log, e.g. "Severity: Critical · Map pin moved"."""
+    parts: List[str] = []
+    for key, label in _LOG_LABELS.items():
+        if key in data:
+            parts.append(f"{label}: {_log_value(supabase, key, data[key])}")
+    if "lat" in data or "lng" in data:
+        parts.append("Map pin moved")
+    return " · ".join(parts) or "Record updated"
+
+
 def _write_incident_log(
     supabase: Any,
     incident_id: str,
@@ -481,7 +550,7 @@ def get_incident_logs(incident_id: str) -> List[Dict[str, Any]]:
 
 
 # Duplicate-report detection window and radius for citizen submissions.
-_DUP_WINDOW_HOURS = 6
+_DUP_WINDOW_HOURS = 6  # default; runtime value: setting("DUP_WINDOW_HOURS")
 _DUP_RADIUS_KM = 0.5
 
 
@@ -534,7 +603,9 @@ def _find_duplicate_incident(
         logger.warning(f"Duplicate-incident lookup skipped: {e}")
         return None
 
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=_DUP_WINDOW_HOURS)
+    from app.services.system.settings_service import setting
+
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=setting("DUP_WINDOW_HOURS"))
     for row in (res.data or []):
         if not isinstance(row, dict):
             continue
@@ -858,11 +929,8 @@ def update_incident(
         if not res.data:
             raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
         clear_cache()
-        # Build a human-readable log detail
-        changes = ", ".join(
-            f"{k} → {v}" for k, v in data.items()
-            if k not in ("verified_by_user_id", "resolved_by_user_id", "updated_at")
-        )
+        # Human-readable log detail ("Severity: Critical · Status: Verified").
+        changes = describe_changes(supabase, data)
         # Use the most specific action for known status transitions
         if data.get("status") == "Verified":
             log_action = "Incident Verified"

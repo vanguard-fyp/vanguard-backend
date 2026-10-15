@@ -58,87 +58,91 @@ incident_impact_snapshots CASCADE;
 -- ============================================================
 -- 1. users
 -- ============================================================
--- INSERT INTO users (
---         id,
---         name,
---         email,
---         phone_number,
---         agency,
---         role,
---         status
---     )
--- VALUES (
---         '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
---         'Dato'' Ir. Ahmad Rosli',
---         'rosli@nadma.gov.my',
---         '+60312345001',
---         'NADMA Malaysia',
---         'NADMA Lead Officer',
---         'Active'
---     ),
---     (
---         '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
---         'Col. Ahmad Razif',
---         'ahmad.razif@nadma.gov.my',
---         '+60312345002',
---         'NADMA EOC Command',
---         'Disaster Management Officer',
---         'Active'
---     ),
---     (
---         'de740415-9f7d-4774-a41a-a736c22d4671',
---         'TEST ADMIN',
---         'testadmin@gmail.com',
---         '+60152647531',
---         'NADMA EOC Command',
---         'Disaster Management Officer',
---         'Active'
---     ),
---     (
---         '00000001-0000-4000-8000-000000000006',
---         'Siti Aminah (Citizen)',
---         'siti.aminah@rakyat.my',
---         '+60198887766',
---         'Public Citizen',
---         'Citizen Reporter',
---         'Active'
---     ),
---     (
---         '7e4a1584-79f3-4a29-81f8-c3d8a709f35c',
---         'TEST USER EDIT',
---         'test@gmail.com',
---         '+60156629492',
---         'Public Citizen',
---         'Citizen Reporter',
---         'Active'
---     ),
---     (
---         'c12e2519-e554-4d09-be51-e0ecfcae73e6',
---         'JY Kok',
---         'kokjy4549@gmail.com',
---         '+60-10-516 6611',
---         'Public Citizen',
---         'Citizen Reporter',
---         'Active'
---     ),
---     (
---         '65154baf-d348-4ee2-93d1-6ee8f6d322d1',
---         'Work Kok',
---         'kokjy86@gmail.com',
---         '+60-8-683 7383',
---         'Public Citizen',
---         'Citizen Reporter',
---         'Active'
---     ),
---     (
---         '00000001-0000-4000-8000-000000000007',
---         'Vanguard Metrology Engine',
---         'bot@vanguard.gov.my',
---         NULL,
---         'JPS & MetMalaysia IoT',
---         'System / Sensor Bot',
---         'Active'
---     );
+-- Users are inserted only when their id / email is not there yet, so this works on a
+-- fresh database and keeps accounts already created by create-admin.py. Every
+-- reference below looks the user up by email, never by a fixed id.
+INSERT INTO users (
+        id,
+        name,
+        email,
+        phone_number,
+        agency,
+        role,
+        status
+    )
+VALUES (
+        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
+        'Dato'' Ir. Ahmad Rosli',
+        'rosli@nadma.gov.my',
+        '+60312345001',
+        'NADMA Malaysia',
+        'NADMA Lead Officer',
+        'Active'
+    ),
+    (
+        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        'Col. Ahmad Razif',
+        'ahmad.razif@nadma.gov.my',
+        '+60312345002',
+        'NADMA EOC Command',
+        'Disaster Management Officer',
+        'Active'
+    ),
+    (
+        'de740415-9f7d-4774-a41a-a736c22d4671',
+        'TEST ADMIN',
+        'testadmin@gmail.com',
+        '+60152647531',
+        'NADMA EOC Command',
+        'Disaster Management Officer',
+        'Active'
+    ),
+    (
+        '00000001-0000-4000-8000-000000000006',
+        'Siti Aminah (Citizen)',
+        'siti.aminah@rakyat.my',
+        '+60198887766',
+        'Public Citizen',
+        'Citizen Reporter',
+        'Active'
+    ),
+    (
+        '7e4a1584-79f3-4a29-81f8-c3d8a709f35c',
+        'TEST USER EDIT',
+        'test@gmail.com',
+        '+60156629492',
+        'Public Citizen',
+        'Citizen Reporter',
+        'Active'
+    ),
+    (
+        'c12e2519-e554-4d09-be51-e0ecfcae73e6',
+        'JY Kok',
+        'kokjy4549@gmail.com',
+        '+60-10-516 6611',
+        'Public Citizen',
+        'Citizen Reporter',
+        'Active'
+    ),
+    (
+        '65154baf-d348-4ee2-93d1-6ee8f6d322d1',
+        'Work Kok',
+        'kokjy86@gmail.com',
+        '+60-8-683 7383',
+        'Public Citizen',
+        'Citizen Reporter',
+        'Active'
+    ),
+    (
+        '00000001-0000-4000-8000-000000000007',
+        'Vanguard Metrology Engine',
+        'bot@vanguard.gov.my',
+        NULL,
+        'JPS & MetMalaysia IoT',
+        'System / Sensor Bot',
+        'Active'
+    )
+ON CONFLICT DO NOTHING;
 -- ============================================================
 -- 2. disaster_types — full reference list, all 11 allowed values
 -- ============================================================
@@ -248,7 +252,7 @@ VALUES -- 2026 active
         'Level 3: Federal',
         '2026-08-01 21:15:00+08',
         'JPS Water Sensor',
-        '00000001-0000-4000-8000-000000000007',
+        (SELECT id FROM users WHERE email = 'bot@vanguard.gov.my'),
         NULL,
         '+609-7412000',
         'Responding',
@@ -258,12 +262,12 @@ VALUES -- 2026 active
         35,
         'Heavy Monsoon Rain (85mm/hr)',
         'Sungai Kelantan water level breached Danger Stage (11.20m). Major arterial roads inundated up to 1.8 meters. Power grid isolated for safety.',
-        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
+        (SELECT id FROM users WHERE email = 'rosli@nadma.gov.my'),
         '2026-08-01 21:22:00+08',
         NULL,
         NULL,
         76,
-        '2a4f7e76-5603-466f-8236-ff8628589862'
+        NULL
     ),
     (
         '00000003-0000-4000-8000-000000000002',
@@ -290,12 +294,12 @@ VALUES -- 2026 active
         58,
         'Continuous Moderate Rain',
         'Water levels rising steadily near Temerloh Market square. 1,200 households cut off from main access road. Relief centers activated.',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         '2026-08-01 19:55:00+08',
         NULL,
         NULL,
         56,
-        '88997f40-fe27-4cc4-9305-81cc6cd302d7'
+        NULL
     ),
     (
         '00000003-0000-4000-8000-000000000003',
@@ -322,12 +326,12 @@ VALUES -- 2026 active
         20,
         'Thunderstorm & Gusts',
         'Soil collapse triggered by prolonged rain blocked Jalan Hulu Langat. 4 vehicles trapped under debris. SMART unit deployed.',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         '2026-08-01 22:20:00+08',
         NULL,
         NULL,
         62,
-        '063b5fe8-a324-4a4b-ab72-7eaebc43cfbf'
+        NULL
     ),
     (
         '00000003-0000-4000-8000-000000000004',
@@ -344,7 +348,7 @@ VALUES -- 2026 active
         'Level 1: District',
         '2026-08-01 18:20:00+08',
         'MetMalaysia Radar',
-        '00000001-0000-4000-8000-000000000007',
+        (SELECT id FROM users WHERE email = 'bot@vanguard.gov.my'),
         NULL,
         '+607-9312222',
         'Verified',
@@ -354,12 +358,12 @@ VALUES -- 2026 active
         75,
         'Light Rain',
         'Low-lying agricultural areas inundated. 450 victims evacuated to SK Kampung Jawa shelter.',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         '2026-08-01 18:45:00+08',
         NULL,
         NULL,
         39,
-        '00ff140d-431e-44d3-a48f-1e3d8ffab396'
+        NULL
     ),
     (
         '00000003-0000-4000-8000-000000000005',
@@ -391,7 +395,7 @@ VALUES -- 2026 active
         NULL,
         NULL,
         36,
-        'e9979c77-3882-4cce-a497-a2448de3617c'
+        NULL
     ),
     -- 2025 historical (representative subset — all Resolved)
     (
@@ -409,7 +413,7 @@ VALUES -- 2026 active
         'Level 2: State',
         '2025-01-12 08:30:00+08',
         'JPS Water Sensor',
-        '00000001-0000-4000-8000-000000000007',
+        (SELECT id FROM users WHERE email = 'bot@vanguard.gov.my'),
         NULL,
         '+609-7412000',
         'Resolved',
@@ -419,12 +423,12 @@ VALUES -- 2026 active
         60,
         'Heavy Rain',
         'First monsoon wave of 2025 causing overflow along Sungai Pengkalan Chepa. All relief camps cleared within 5 days.',
-        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
+        (SELECT id FROM users WHERE email = 'rosli@nadma.gov.my'),
         '2025-01-12 10:00:00+08',
         '2025-01-17 12:00:00+08',
-        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
+        (SELECT id FROM users WHERE email = 'rosli@nadma.gov.my'),
         57,
-        '2a4f7e76-5603-466f-8236-ff8628589862'
+        NULL
     ),
     (
         '00000003-0000-4000-8000-000000000007',
@@ -441,7 +445,7 @@ VALUES -- 2026 active
         'Level 2: State',
         '2025-03-24 11:00:00+08',
         'MetMalaysia Radar',
-        '00000001-0000-4000-8000-000000000007',
+        (SELECT id FROM users WHERE email = 'bot@vanguard.gov.my'),
         NULL,
         '+603-31872222',
         'Resolved',
@@ -451,12 +455,12 @@ VALUES -- 2026 active
         70,
         'Dry & Hot 36C',
         'Subsurface peat fire covering 45 hectares. Extinguished via water bombing and deep-tube wells over 6 days.',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         '2025-03-24 13:30:00+08',
         '2025-03-30 10:00:00+08',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         52,
-        'e125f336-b68f-47ff-879e-17876d386d76'
+        NULL
     ),
     (
         '00000003-0000-4000-8000-000000000008',
@@ -483,12 +487,12 @@ VALUES -- 2026 active
         85,
         'Squall Line Gusts 75km/h',
         'Strong winds unroofed 32 residential houses and uprooted roadside trees along federal route.',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         '2025-04-14 18:30:00+08',
         '2025-04-15 09:00:00+08',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         36,
-        'c66615a4-e152-428c-b04b-24a8dd947fe7'
+        NULL
     ),
     (
         '00000003-0000-4000-8000-000000000009',
@@ -515,12 +519,12 @@ VALUES -- 2026 active
         55,
         'Prolonged Rainfall',
         'Rockfall and soil slide near residential perimeter. 180 residents relocated to community hall for 48 hours.',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         '2025-10-28 09:00:00+08',
         '2025-10-30 17:00:00+08',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         53,
-        'f62c0959-8029-408b-a3f2-d43d2cb915e1'
+        NULL
     ),
     (
         '00000003-0000-4000-8000-00000000000a',
@@ -537,7 +541,7 @@ VALUES -- 2026 active
         'Level 3: Federal',
         '2025-12-18 09:30:00+08',
         'JPS Water Sensor',
-        '00000001-0000-4000-8000-000000000007',
+        (SELECT id FROM users WHERE email = 'bot@vanguard.gov.my'),
         NULL,
         '+609-7412000',
         'Resolved',
@@ -547,13 +551,23 @@ VALUES -- 2026 active
         30,
         'Monsoon Surge (120mm/day)',
         'Peak monsoon wave of 2025. Water levels exceeded danger threshold by 2.4 meters. Full inter-agency mobilization executed.',
-        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
+        (SELECT id FROM users WHERE email = 'rosli@nadma.gov.my'),
         '2025-12-18 11:00:00+08',
         '2025-12-26 15:00:00+08',
-        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
+        (SELECT id FROM users WHERE email = 'rosli@nadma.gov.my'),
         74,
-        '1e882483-3ffc-4a9b-8f49-4cc69687c193'
+        NULL
     );
+-- Link incidents to the canonical district by name. The area ids are created by
+-- sync_administrative_areas.py and differ per database, so they are never
+-- hard-coded here. Run the sync first; unmatched incidents stay NULL and are
+-- resolved later from their coordinates.
+UPDATE incidents i
+SET administrative_area_id = a.id
+FROM administrative_areas a
+WHERE i.administrative_area_id IS NULL
+  AND lower(trim(a.state)) = lower(trim(i.state))
+  AND lower(trim(a.district)) = lower(trim(i.district));
 -- ============================================================
 -- 3b. incident_impact_snapshots
 -- ============================================================
@@ -1531,7 +1545,7 @@ VALUES (
 -- teams; approval time = the dispatch time. A finished deployment is
 -- released when its mission completes.
 UPDATE mission_assignments
-SET approved_by_user_id = '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+SET approved_by_user_id = (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
     approved_at = assigned_at
 WHERE mission_id IN (
         '0000000a-0000-4000-8000-000000000001',
@@ -1545,7 +1559,7 @@ FROM missions m
 WHERE m.id = a.mission_id
     AND a.status = 'Completed';
 UPDATE missions m
-SET approved_by_user_id = '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+SET approved_by_user_id = (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
     approved_at = (
         SELECT MIN(a.assigned_at)
         FROM mission_assignments a
@@ -1579,7 +1593,7 @@ INSERT INTO resource_requests (
     )
 VALUES (
         'REQ-2026-001',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         '00000003-0000-4000-8000-000000000001',
         'JKM Kelantan',
         'Kota Bharu',
@@ -1594,7 +1608,7 @@ VALUES (
     ),
     (
         'REQ-2026-002',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         '00000003-0000-4000-8000-000000000002',
         'APM',
         'Temerloh',
@@ -1604,12 +1618,12 @@ VALUES (
         'High',
         'Approved',
         'Required for deep water rescue operations in flooded residential zones.',
-        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
+        (SELECT id FROM users WHERE email = 'rosli@nadma.gov.my'),
         '2026-08-01 20:45:00+08'
     ),
     (
         'REQ-2026-003',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         '00000003-0000-4000-8000-000000000003',
         'KKM',
         'Hulu Langat',
@@ -1619,7 +1633,7 @@ VALUES (
         'High',
         'Dispatched',
         'Staging point emergency clinic setup near landslide site.',
-        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
+        (SELECT id FROM users WHERE email = 'rosli@nadma.gov.my'),
         '2026-08-01 21:00:00+08'
     );
 -- Step times for the requests that are already past approval (migrations
@@ -1648,7 +1662,7 @@ INSERT INTO resource_requests (
     )
 VALUES (
         'REQ-2026-004',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         NULL,
         'NADMA',
         'Kota Bharu',
@@ -1689,7 +1703,7 @@ VALUES (
         ARRAY ['Kota Bharu', 'Pasir Mas', 'Tumpat'],
         'Critical',
         'NADMA issues mandatory immediate evacuation order for all residents near Sungai Kelantan basin. Move immediately to designated relief centers: Dewan Jubli Perak or SK Kota.',
-        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
+        (SELECT id FROM users WHERE email = 'rosli@nadma.gov.my'),
         TRUE,
         '2026-08-01 21:30:00+08'
     ),
@@ -1703,7 +1717,7 @@ VALUES (
         ARRAY ['Hulu Langat'],
         'High',
         'Jalan Hulu Langat at Batu 14 is completely impassable due to slope failure. Road users are advised to use alternative route via Ampang Lookout Point.',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         TRUE,
         '2026-08-01 22:20:00+08'
     );
@@ -1738,10 +1752,10 @@ VALUES (
         6.132000,
         102.245000,
         4,
-        '00000001-0000-4000-8000-000000000006',
+        (SELECT id FROM users WHERE email = 'siti.aminah@rakyat.my'),
         '+60199887766',
         '00000003-0000-4000-8000-000000000001',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         'Dispatched',
         'Critical',
         NOW() - INTERVAL '20 minutes'
@@ -1758,7 +1772,7 @@ VALUES (
         NULL,
         '+60123344556',
         '00000003-0000-4000-8000-000000000001',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         'Acknowledged',
         'High',
         NOW() - INTERVAL '35 minutes'
@@ -1831,7 +1845,7 @@ VALUES (
 -- ============================================================
 INSERT INTO device_tokens (user_id, token, platform, is_active)
 VALUES (
-        '00000001-0000-4000-8000-000000000006',
+        (SELECT id FROM users WHERE email = 'siti.aminah@rakyat.my'),
         'seed-fcm-token-citizen-0006-example',
         'android',
         TRUE
@@ -1855,7 +1869,7 @@ INSERT INTO notifications (
         created_at
     )
 VALUES (
-        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
+        (SELECT id FROM users WHERE email = 'rosli@nadma.gov.my'),
         NULL,
         -- set below after announcements insert if you want the link; kept NULL here for row-order simplicity
         'CRITICAL: River Danger Level Breached',
@@ -1869,7 +1883,7 @@ VALUES (
         NOW() - INTERVAL '3 minutes'
     ),
     (
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         NULL,
         'SAR Evacuation Underway',
         'SMART Strike Force Bravo mobilized for extraction mission at Batu 14 Hulu Langat.',
@@ -1882,7 +1896,7 @@ VALUES (
         NOW() - INTERVAL '12 minutes'
     ),
     (
-        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
+        (SELECT id FROM users WHERE email = 'rosli@nadma.gov.my'),
         NULL,
         'Emergency Resupply Requisition',
         'REQ-2026-001: 1,500 food packs awaiting allocation review for Kota Bharu evacuation center.',
@@ -1895,7 +1909,7 @@ VALUES (
         NOW() - INTERVAL '25 minutes'
     ),
     (
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         NULL,
         'Level 2 State Response Activated',
         'State Disaster Management Committee Pahang activated District Emergency Operations Center.',
@@ -1936,7 +1950,7 @@ INSERT INTO incident_logs (
     )
 VALUES (
         '00000003-0000-4000-8000-000000000001',
-        '00000001-0000-4000-8000-000000000007',
+        (SELECT id FROM users WHERE email = 'bot@vanguard.gov.my'),
         'JPS Telemetry Alert System',
         'System / Sensor Bot',
         'JPS Water Sensor',
@@ -1946,7 +1960,7 @@ VALUES (
     ),
     (
         '00000003-0000-4000-8000-000000000001',
-        '614a0ab1-cd10-4e17-83cb-e64f08e5b8ce',
+        (SELECT id FROM users WHERE email = 'rosli@nadma.gov.my'),
         'Dato'' Ir. Ahmad Rosli',
         'NADMA Lead Officer',
         'NADMA Malaysia',
@@ -1966,7 +1980,7 @@ VALUES (
     ),
     (
         '00000003-0000-4000-8000-000000000001',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         'Col. Ahmad Razif',
         'Disaster Management Officer',
         'NADMA Logistics Division',
@@ -1986,7 +2000,7 @@ VALUES (
     ),
     (
         '00000003-0000-4000-8000-000000000002',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         'Col. Ahmad Razif',
         'Disaster Management Officer',
         'NADMA EOC Command',
@@ -2017,7 +2031,7 @@ VALUES (
     -- INC-2026-004: Monsoon Inundation - Sungai Muar Basin (Segamat, Johor, Verified)
     (
         '00000003-0000-4000-8000-000000000004',
-        '00000001-0000-4000-8000-000000000007',
+        (SELECT id FROM users WHERE email = 'bot@vanguard.gov.my'),
         'MetMalaysia Radar System',
         'System / Sensor Bot',
         'MetMalaysia',
@@ -2027,7 +2041,7 @@ VALUES (
     ),
     (
         '00000003-0000-4000-8000-000000000004',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         'Col. Ahmad Razif',
         'Disaster Management Officer',
         'Prime Minister''s Department',
@@ -2037,7 +2051,7 @@ VALUES (
     ),
     (
         '00000003-0000-4000-8000-000000000004',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         'Col. Ahmad Razif',
         'Disaster Management Officer',
         'NADMA EOC Command',
@@ -2047,7 +2061,7 @@ VALUES (
     ),
     (
         '00000003-0000-4000-8000-000000000004',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         'Col. Ahmad Razif',
         'Disaster Management Officer',
         'NADMA EOC Command',
@@ -2068,7 +2082,7 @@ VALUES (
     ),
     (
         '00000003-0000-4000-8000-000000000005',
-        '665e2fe9-9ffc-418e-89bf-7806f48f51fe',
+        (SELECT id FROM users WHERE email = 'ahmad.razif@nadma.gov.my'),
         'Col. Ahmad Razif',
         'Disaster Management Officer',
         'NADMA EOC Command',

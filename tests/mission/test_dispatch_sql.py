@@ -3,7 +3,7 @@
 Run with a disposable database (schema is created from supabase/refine-schema.sql
 + the 20261010 migration):
 
-    PG_TEST_ADMIN_DSN="postgresql://postgres@/postgres?host=/tmp/pg&port=5433" pytest tests/test_dispatch_sql.py
+    PG_TEST_ADMIN_DSN="postgresql://postgres@/postgres?host=/tmp/pg&port=5433" pytest tests/mission/test_dispatch_sql.py
 
 Skipped automatically when PG_TEST_ADMIN_DSN is not set.
 """
@@ -21,7 +21,7 @@ import pytest
 ADMIN_DSN = os.environ.get("PG_TEST_ADMIN_DSN")
 pytestmark = pytest.mark.skipif(not ADMIN_DSN, reason="PG_TEST_ADMIN_DSN not set")
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 DB = "vanguard_dispatch_test"
 
 

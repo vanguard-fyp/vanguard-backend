@@ -29,6 +29,17 @@ def get_overview(
     return overview_service.get_overview(status, limit, offset)
 
 
+@router.get("/events", response_model=List[Dict[str, Any]])
+def list_wider_events(
+    current_user: Dict[str, Any] = Depends(require_permission("VIEW_ALL")),
+) -> List[Dict[str, Any]]:
+    """Related active incidents grouped into wider events, each with a combined
+    priority and the level its spread suggests. Advisory; changes nothing."""
+    from app.services.intelligence.events import list_events
+
+    return list_events()
+
+
 @router.post("/assess-pending", response_model=Dict[str, Any])
 def assess_pending_incidents(
     background_tasks: BackgroundTasks,
@@ -56,15 +67,24 @@ def list_predictions(
 
 @router.post("/predictions/scan", response_model=Dict[str, Any])
 def run_prediction_scan(
-    current_user: Dict[str, Any] = Depends(require_permission("SYSTEM_ADMIN")),
+    current_user: Dict[str, Any] = Depends(require_permission("MANAGE_INCIDENTS")),
 ) -> Dict[str, Any]:
-    """Administrative retry / test control: run the prediction scan now.
+    """Start the prediction scan now, in the background ({"status": "started" | "running"}).
 
-    The scan normally runs on the server schedule (PREDICTION_SCAN_INTERVAL_MINUTES).
-    Disabled when ALLOW_MANUAL_PREDICTION_SCAN is false."""
+    The scan also runs on the server schedule (the PREDICTION_SCAN_INTERVAL_MINUTES
+    admin setting); only one scan runs at a time. Poll GET /predictions/scan for the
+    result. Disabled when ALLOW_MANUAL_PREDICTION_SCAN is false."""
     if not settings.ALLOW_MANUAL_PREDICTION_SCAN:
         raise HTTPException(status_code=403, detail="Manual prediction scans are disabled in this environment.")
-    return prediction_service.run_scan()
+    return prediction_service.start_scan()
+
+
+@router.get("/predictions/scan", response_model=Dict[str, Any])
+def prediction_scan_status(
+    current_user: Dict[str, Any] = Depends(require_permission("VIEW_ALL")),
+) -> Dict[str, Any]:
+    """Whether a scan is running, which data sources answered last time, and its result."""
+    return prediction_service.scan_status()
 
 
 @router.post("/predictions/{prediction_id}/dismiss", response_model=Dict[str, Any])

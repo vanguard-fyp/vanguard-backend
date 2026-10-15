@@ -1,9 +1,14 @@
 """Emerging-hazard prediction scan → ``hazard_predictions`` (not incidents).
 
-Re-uses the deterministic Stage-A detector in
-``agent/nodes/incident/predict_emerging.py`` (GDACS alert level, proximity,
-district exposure from administrative_areas, Open-Meteo rainfall) and the LLM
-only for the advisory text. Differences from the old ``run_prediction_scan``:
+Three detectors feed one table:
+
+* **Forecast watch** (intelligence/forecast_watch.py) — flood, flash flood,
+  landslide, storm, forest fire and drought from forecasts at every district.
+* **Haze scan** — CAMS PM2.5 forecast at every district (below).
+* **GDACS alerts** — published global alerts near Malaysia, scored with the
+  hazard's own corroborating data (compute_candidates).
+
+The LLM only writes the advisory text. Differences from the old ``run_prediction_scan``:
 
 * Predictions are stored in their own versioned table, never as factual
   incidents. An officer may promote one to an incident (human action).
@@ -12,6 +17,8 @@ only for the advisory text. Differences from the old ``run_prediction_scan``:
   (score/confidence/exposure/window); otherwise the current row is kept, so
   scheduled scans do not create duplicates.
 * Missing weather is recorded as *unavailable*, not as 0 mm.
+* A source that could not be reached is reported as unavailable; its existing
+  predictions are kept (not expired) until it answers again.
 """
 
 from __future__ import annotations
@@ -20,9 +27,9 @@ import threading
 from datetime import UTC, datetime
 from typing import Any
 
-from agent.config.settings import agent_settings
 from app.core.logger import logger
 from app.services.base import require_supabase
+from app.services.system.settings_service import setting
 
 TABLE = "hazard_predictions"
 _scan_lock = threading.Lock()
@@ -38,26 +45,38 @@ def _material_change(prev: dict[str, Any], new: dict[str, Any]) -> bool:
     return prev.get("exposed_population") != new.get("exposed_population")
 
 
+GDACS_MAX_AGE_HOURS = 7 * 24  # alerts last updated longer ago are treated as over
+CYCLONE_REACH_KM = 300.0  # a cyclone's point is its centre at sea, not its impact area
+
+
 def compute_candidates() -> list[dict[str, Any]]:
-    """Run Stage A for every active alert; return candidates ≥ threshold."""
+    """GDACS alerts near Malaysia, scored; return candidates ≥ threshold."""
+    return compute_gdacs_candidates()[0]
+
+
+def compute_gdacs_candidates() -> tuple[list[dict[str, Any]], bool]:
+    """(candidates, feed_available). Run Stage A for every active GDACS alert."""
     from agent.nodes.incident.predict_emerging import (
         _coord,
+        _hours_since,
         _hours_until,
         compute_hazard_score,
     )
+    from app.services.gdacs.gdacs_service import gdacs_status
     from app.services import administrative_area_service as aas
     from app.services.intelligence import hazard_evidence as hz
 
-    radius_km = float(agent_settings.PREDICTION_RADIUS_KM)
-    window_hours = int(agent_settings.PREDICTION_WINDOW_HOURS)
-    threshold = int(agent_settings.PREDICTION_SCORE_THRESHOLD)
+    radius_km = float(setting("PREDICTION_RADIUS_KM"))
+    window_hours = int(setting("PREDICTION_WINDOW_HOURS"))
+    threshold = int(setting("PREDICTION_SCORE_THRESHOLD"))
     try:
         from agent.tools.disaster import get_active_alerts
 
         alerts = get_active_alerts() or []
     except Exception as exc:  # noqa: BLE001
         logger.warning("prediction scan: alert feed unavailable: %s", exc)
-        return []
+        return [], False
+    feed_ok = bool(gdacs_status().get("available"))
 
     out: list[dict[str, Any]] = []
     for alert in alerts:
@@ -66,23 +85,32 @@ def compute_candidates() -> list[dict[str, Any]]:
         lat, lng = _coord(alert.get("lat")), _coord(alert.get("lng"))
         if lat is None or lng is None:
             continue
-        area, method = aas.resolve_area_strict(lat, lng, max_nearest_km=radius_km)
+        family = hz.hazard_family(alert.get("hazardType"))
+        reach = max(radius_km, CYCLONE_REACH_KM) if family == "storm" else radius_km
+        area, method = aas.resolve_area_strict(lat, lng, max_nearest_km=reach)
         if area is None:
             continue
         clat, clng = _coord(area.get("centroid_lat")), _coord(area.get("centroid_lng"))
-        distance = aas._haversine_km(lat, lng, clat, clng) if clat is not None and clng is not None else 0.0
-        if distance > radius_km:
+        # A point inside the district boundary is in the district (distance 0),
+        # however far its edge is from the centre (large Sabah / Sarawak districts).
+        if method == "polygon":
+            distance = 0.0
+        else:
+            distance = aas._haversine_km(lat, lng, clat, clng) if clat is not None and clng is not None else 0.0
+        if distance > reach:
+            continue
+        age = _hours_since(alert.get("date"))
+        if age is not None and age > GDACS_MAX_AGE_HOURS:
             continue
         hours_ahead = _hours_until(alert.get("date"))
         if hours_ahead is not None and hours_ahead > float(window_hours):
             continue
-        family = hz.hazard_family(alert.get("hazardType"))
         corr = hz.prediction_corroboration(family, lat, lng, window_hours)
         gdacs_affected = alert.get("affectedPopulation")
         score, confidence = compute_hazard_score(
             alert_level=alert.get("alertLevel"),
             distance_km=distance,
-            radius_km=radius_km,
+            radius_km=reach,
             population=area.get("population"),
             rain_24h_mm=0.0,
             gdacs_affected=gdacs_affected if isinstance(gdacs_affected, int) else None,
@@ -117,7 +145,7 @@ def compute_candidates() -> list[dict[str, Any]]:
                     "corroboration_factor": None if corr["factor"] is None else round(corr["factor"], 2),
                     "gdacs_affected_population": gdacs_affected,
                     "threshold": threshold,
-                    "radius_km": radius_km,
+                    "radius_km": reach,
                     "resolution": method,
                     "model": "predict_emerging.compute_hazard_score (weights .40/.25/.20/.15; "
                              + ("hazard-specific corroboration)" if corr["applicable"] else "no weather signal applies → .40/.25/.20 rescaled)"),
@@ -130,14 +158,16 @@ def compute_candidates() -> list[dict[str, Any]]:
                 "uncertainty": uncertainty,
             }
         )
-    return out
+    return out, feed_ok
 
 
 # ---------------------------------------------------------------------------
 # Haze (transboundary smoke) — GDACS does not cover it, so it is detected from
 # the CAMS PM2.5 forecast (Open-Meteo air-quality API) at every district centroid.
 # ---------------------------------------------------------------------------
-HAZE_PM25_THRESHOLD = 35.5  # µg/m³ 24-h mean → AQI 101 "Unhealthy for sensitive groups"
+# Default trigger: 35.5 µg/m³ 24-h mean = AQI 101 "Unhealthy for sensitive groups";
+# administrators can move it to AQI 151 / 201 (System Administration → thresholds).
+HAZE_PM25_THRESHOLD = 35.5
 
 
 def haze_signal(times: list[str], pm25: list[float | None], now_local: datetime) -> dict[str, Any] | None:
@@ -148,7 +178,9 @@ def haze_signal(times: list[str], pm25: list[float | None], now_local: datetime)
     threshold is not reached inside the forecast.
     """
     from agent.tools.weather.air_quality import pm25_to_aqi
+    from app.services.system.settings_service import haze_pm25_threshold
 
+    threshold = haze_pm25_threshold()
     now_key = now_local.strftime("%Y-%m-%dT%H:00")
     start = next((i for i, t in enumerate(times) if t >= now_key), None)
     if start is None:
@@ -162,9 +194,9 @@ def haze_signal(times: list[str], pm25: list[float | None], now_local: datetime)
     if not means:
         return None
     peak_h, peak = max(means, key=lambda x: x[1])
-    first = next((h for h, m in means if m >= HAZE_PM25_THRESHOLD), None)
+    first = next((h for h, m in means if m >= threshold), None)
     future = [v for v in vals[start:] if v is not None]
-    exceed_share = sum(1 for v in future if v >= HAZE_PM25_THRESHOLD) / len(future) if future else 0.0
+    exceed_share = sum(1 for v in future if v >= threshold) / len(future) if future else 0.0
     return {
         "peak_pm25_24h": round(peak, 1),
         "peak_aqi": pm25_to_aqi(peak),
@@ -192,6 +224,9 @@ def _haze_scan(now_local: datetime | None = None) -> tuple[list[dict[str, Any]],
 
     from agent.tools.weather.air_quality import aqi_category, get_pm25_forecasts
     from app.services import administrative_area_service as aas
+    from app.services.system.settings_service import haze_pm25_threshold
+
+    haze_threshold = haze_pm25_threshold()
 
     now_local = now_local or datetime.now(timezone(timedelta(hours=8)))
     areas = [
@@ -239,12 +274,12 @@ def _haze_scan(now_local: datetime | None = None) -> tuple[list[dict[str, Any]],
                     "aqi_category": aqi_category(worst["peak_aqi"]),
                     "peak_at": worst["peak_at"],
                     "districts_affected": [a.get("district") for a, _ in hits],
-                    "threshold_pm25_ugm3": HAZE_PM25_THRESHOLD,
+                    "threshold_pm25_ugm3": haze_threshold,
                     "model": "CAMS PM2.5 forecast, trailing 24-h mean → US EPA AQI",
                 },
                 "evidence": [
                     {"key": "air_quality", "source": "Open-Meteo air-quality API (CAMS)", "status": "available",
-                     "detail": f"{len(hits)} district(s) ≥ {HAZE_PM25_THRESHOLD} µg/m³ 24-h mean; peak {worst['peak_pm25_24h']} µg/m³ at {worst['peak_at']}"},
+                     "detail": f"{len(hits)} district(s) ≥ {haze_threshold} µg/m³ 24-h mean; peak {worst['peak_pm25_24h']} µg/m³ at {worst['peak_at']}"},
                     {"key": "administrative_area", "source": "administrative_areas", "status": "available"},
                 ],
                 "uncertainty": [
@@ -262,15 +297,18 @@ def run_scan(*, with_advisory: bool = True) -> dict[str, Any]:
         return {"status": "skipped", "reason": "A scan is already running."}
     try:
         supabase = require_supabase()
-        haze, haze_available = _haze_scan()
-        candidates = compute_candidates() + haze
+        candidates, sources = compute_all_candidates()
+        _last_scan.update(sources=sources, scanned_at=datetime.now(UTC).isoformat())
         written = unchanged = expired = 0
-        if haze_available:
-            # Haze that is no longer forecast is expired (kept for audit), not left active.
-            live = {c["prediction_key"] for c in haze}
+        # A prediction no longer produced by a source that DID answer is expired
+        # (kept for audit). Sources that were down keep their rows untouched.
+        live = {c["prediction_key"] for c in candidates}
+        for prefix, ok in _expiry_prefixes(sources).items():
+            if not ok:
+                continue
             stale = (
                 supabase.table(TABLE).select("id, prediction_key").eq("is_current", True).eq("status", "active")
-                .like("prediction_key", "haze:%").execute()
+                .like("prediction_key", f"{prefix}:%").execute()
             ).data or []
             for row in stale:
                 if row["prediction_key"] not in live:
@@ -306,14 +344,64 @@ def run_scan(*, with_advisory: bool = True) -> dict[str, Any]:
                 logger.warning("prediction insert failed for %s: %s", cand["prediction_key"], exc)
                 if prev:
                     supabase.table(TABLE).update({"is_current": True}).eq("id", prev["id"]).execute()
-        return {"status": "ok", "candidates": len(candidates), "written": written, "unchanged": unchanged,
-                "expired": expired, "haze_forecast_available": haze_available,
-                "scanned_at": datetime.now(UTC).isoformat()}
+        result = {"status": "ok", "candidates": len(candidates), "written": written, "unchanged": unchanged,
+                  "expired": expired, "sources": sources,
+                  "haze_forecast_available": sources["air_quality"],
+                  "scanned_at": datetime.now(UTC).isoformat()}
+        _last_scan.update(result=result)
+        return result
     except Exception as exc:  # noqa: BLE001
         logger.error("prediction scan failed: %s", exc)
-        return {"status": "failed", "reason": "Prediction scan failed; see server logs."}
+        failed = {"status": "failed", "reason": "Prediction scan failed; see server logs.",
+                  "scanned_at": datetime.now(UTC).isoformat()}
+        _last_scan.update(result=failed)
+        return failed
     finally:
         _scan_lock.release()
+
+
+def start_scan() -> dict[str, Any]:
+    """Run the scan in a background thread (a full scan can take a minute or two)."""
+    if _scan_lock.locked():
+        return {"status": "running"}
+    threading.Thread(target=run_scan, name="prediction-scan", daemon=True).start()
+    return {"status": "started"}
+
+
+def scan_status() -> dict[str, Any]:
+    """Whether a scan is running, and the sources / result of the last one."""
+    return {"running": _scan_lock.locked(), **_last_scan}
+
+
+def compute_all_candidates() -> tuple[list[dict[str, Any]], dict[str, bool]]:
+    """Every detector's candidates and whether each data source answered."""
+    from app.services.intelligence.forecast_watch import compute_forecast_candidates
+
+    threshold = int(setting("PREDICTION_SCORE_THRESHOLD"))
+    forecast, fw = compute_forecast_candidates()
+    forecast = [c for c in forecast if c["hazard_score"] >= threshold]
+    haze, haze_ok = _haze_scan()
+    gdacs, gdacs_ok = compute_gdacs_candidates()
+    sources = {"forecast": fw["forecast"], "river": fw["river"], "fire_satellite": fw["fires"],
+               "air_quality": haze_ok, "gdacs": gdacs_ok}
+    return forecast + haze + gdacs, sources
+
+
+def _expiry_prefixes(sources: dict[str, bool]) -> dict[str, bool]:
+    from app.services.intelligence.forecast_watch import WATCHED
+
+    out = {fam: sources["forecast"] for fam in WATCHED}
+    out["haze"] = sources["air_quality"]
+    out["gdacs"] = sources["gdacs"]
+    return out
+
+
+_last_scan: dict[str, Any] = {}
+
+
+def last_scan_sources() -> dict[str, Any]:
+    """Source availability from the most recent scan (for the panel)."""
+    return dict(_last_scan)
 
 
 def list_current(limit: int = 50) -> list[dict[str, Any]]:
@@ -326,4 +414,5 @@ def list_current(limit: int = 50) -> list[dict[str, Any]]:
     )
 
 
-__all__ = ["run_scan", "list_current", "compute_candidates", "compute_haze_candidates"]
+__all__ = ["run_scan", "list_current", "compute_candidates", "compute_gdacs_candidates", "compute_all_candidates",
+           "compute_haze_candidates", "last_scan_sources", "start_scan", "scan_status"]

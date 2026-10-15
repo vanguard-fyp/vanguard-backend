@@ -12,10 +12,9 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from agent.config.settings import agent_settings
+from app.services.system.settings_service import setting
 from app.services.intelligence.contract import (
     EXPOSURE_MODEL_VERSION,
-    STAFFING_RULE_VERSION,
     AccessBlock,
     AccessConstraint,
     ForecastBlock,
@@ -95,6 +94,11 @@ FORECAST_HORIZONS_HOURS: tuple[int, ...] = (0, 3, 6, 12, 24, 48, 72)
 def impact_radius_km(hazard: str | None, severity: str | None) -> float | None:
     """Planning impact radius = base(hazard) × multiplier(severity). None if unknown hazard."""
     base = HAZARD_BASE_RADIUS_KM.get((hazard or "").strip().lower())
+    if base is None:
+        # Fall back to the hazard family (e.g. "Drought", "Tropical Cyclone").
+        from app.services.intelligence.hazard_evidence import FAMILY_RADIUS_KM, hazard_family
+
+        base = FAMILY_RADIUS_KM.get(hazard_family(hazard)) if hazard else None
     if base is None:
         return None
     mult = SEVERITY_RADIUS_MULTIPLIER.get((severity or "").strip().lower(), 1.0)
@@ -206,7 +210,7 @@ def build_forecast_block(
     population, exposed_now × growth(h)). Horizons not covered by the forecast series
     are listed in ``unavailable_horizons``; no point is synthesised for them.
     """
-    r_ref = float(reference_rainfall_mm or agent_settings.RAINFALL_HEAVY_MM_24H)
+    r_ref = float(reference_rainfall_mm or setting("RAINFALL_HEAVY_MM_24H"))
     horizons = list(FORECAST_HORIZONS_HOURS)
     hazard_key = (hazard or "").strip().lower()
     if hazard_key not in RAINFALL_DRIVEN_HAZARDS:
@@ -292,10 +296,10 @@ def build_hazard_forecast(
     offset, a growth factor relative to now and the reading behind it.
     exposed(h) = min(district population, exposed_now × growth(h)).
     """
-    from app.services.intelligence.hazard_evidence import TRAJECTORY_MODEL_VERSION
+    from app.services.intelligence.hazard_evidence import RAIN_FAMILIES, TRAJECTORY_MODEL_VERSION
 
     horizons = list(FORECAST_HORIZONS_HOURS)
-    r_ref = float(agent_settings.RAINFALL_HEAVY_MM_24H)
+    r_ref = float(setting("RAINFALL_HEAVY_MM_24H"))
     if not steps:
         return ForecastBlock(
             status="unavailable", model=TRAJECTORY_MODEL_VERSION, driver=driver,
@@ -330,7 +334,7 @@ def build_hazard_forecast(
         requested_horizons=horizons,
         unavailable_horizons=[h for h in horizons if h not in covered],
         points=points,
-        reference_rainfall_mm=r_ref if family in ("flood", "landslide", "storm") else None,
+        reference_rainfall_mm=r_ref if family in RAIN_FAMILIES else None,
         hazard_family=family,
         note="Modelled first-order exposure trajectory driven by the hazard's own forecast data; not an observed count.",
     )
@@ -343,7 +347,7 @@ def build_hazard_forecast(
 def weather_condition_from_forecast(precip_24h_mm: float | None) -> str | None:
     if precip_24h_mm is None:
         return None
-    if precip_24h_mm >= agent_settings.RAINFALL_HEAVY_MM_24H:
+    if precip_24h_mm >= setting("RAINFALL_HEAVY_MM_24H"):
         return f"Heavy rain forecast ({precip_24h_mm:.0f} mm / 24 h)"
     if precip_24h_mm >= 5.0:
         return f"Rain forecast ({precip_24h_mm:.0f} mm / 24 h)"
@@ -380,8 +384,8 @@ def build_scoring_inputs(
         inputs["affected_population"] = int(exposed_estimate)
         sources["affected_population"] = "calculated"
         assumptions.append(
-            "affected_population scoring input uses the modelled exposed-population "
-            "estimate because no affected population was reported."
+            f"Priority score uses the estimated {int(exposed_estimate):,} people exposed, "
+            "because no affected count was reported."
         )
 
     # Urgency = the officially declared response tier (NADMA Directive 20 level).
@@ -391,7 +395,7 @@ def build_scoring_inputs(
     if urgency:
         inputs["urgency"] = urgency
         sources["urgency"] = "reported"
-        assumptions.append(f"urgency '{urgency}' derived from declared disaster level '{level}'.")
+        assumptions.append(f"Urgency '{urgency}' comes from the declared {level}.")
 
     weather = usable_fact(incident, "weather_condition")
     if isinstance(weather, str) and weather.strip():
@@ -456,7 +460,7 @@ def build_access_block(
                 evidence=f"OSRM routing: 0 of {len(routes)} team routes resolved",
             )
         )
-    if precip_24h_mm is not None and precip_24h_mm >= agent_settings.RAINFALL_HEAVY_MM_24H:
+    if precip_24h_mm is not None and precip_24h_mm >= setting("RAINFALL_HEAVY_MM_24H"):
         constraints.append(
             AccessConstraint(
                 code="HEAVY_RAIN_FORECAST",
@@ -465,7 +469,7 @@ def build_access_block(
                 source="observed",
                 evidence=(
                     f"Open-Meteo 24 h precipitation {precip_24h_mm:.0f} mm ≥ "
-                    f"{agent_settings.RAINFALL_HEAVY_MM_24H:.0f} mm"
+                    f"{setting("RAINFALL_HEAVY_MM_24H"):.0f} mm"
                 ),
             )
         )
@@ -505,11 +509,12 @@ def required_personnel(
     cas = math.ceil(PERSONNEL_PER_REPORTED_CASUALTY * reported_casualties) if reported_casualties else 0
     exp = min(MAX_EXPOSURE_PERSONNEL, math.ceil(PERSONNEL_PER_1000_EXPOSED * exposed / 1000)) if exposed else 0
     total = max(1, base + cas + exp)
-    basis = (
-        f"{STAFFING_RULE_VERSION}: base {base} for severity '{severity or 'unknown→Medium'}'"
-        f" + {cas} for {reported_casualties or 0} reported casualties"
-        f" + {exp} for {exposed if exposed is not None else 'unknown'} estimated exposed people"
-    )
+    parts = [f"{base} for {severity or 'unknown (treated as Medium)'} severity"]
+    if cas:
+        parts.append(f"{cas} for {reported_casualties} reported casualties")
+    if exp:
+        parts.append(f"{exp} for about {exposed:,} people exposed")
+    basis = f"Suggested responders: {total} ({' + '.join(parts)})."
     return total, basis
 
 

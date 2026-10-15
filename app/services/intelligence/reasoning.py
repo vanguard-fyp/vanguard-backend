@@ -61,7 +61,13 @@ _SYSTEM = (
     "on 'forecast_points' (the projected trend).\n"
     "8. 'missing_evidence' lists only data that is absent from the evidence AND would change the "
     "decision (at most 3). Never list something that is present, e.g. do not ask for an air "
-    "quality index when hazard_observations.air_quality is given."
+    "quality index when hazard_observations.air_quality is given.\n"
+    "9. Do not assume the hazard is real because it was reported or marked verified. "
+    "'evidence_check' says whether independent data supports it. If the verdict is 'Possibly false' "
+    "or 'Needs verification', say so plainly, make confirming the report the first recommended step, "
+    "and do not raise urgency on the claim alone.\n"
+    "10. If 'wider_event' is given, judge the incident as part of that event: mention the combined "
+    "spread and, when under_declared is true, that the declared level is lower than the spread suggests."
 )
 
 

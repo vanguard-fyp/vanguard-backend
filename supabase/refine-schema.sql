@@ -4,7 +4,8 @@
 -- Industry Standard: Internal UUID PKs + Public Display IDs
 -- Run this FIRST in the Supabase SQL Editor before seed.sql
 --
--- Consolidated through migrations/20261011_drop_ai_recommendations.sql:
+-- Consolidated through migrations/20261011_drop_ai_recommendations.sql
+-- (system_settings: 20261018_system_settings.sql):
 -- includes the AI pipeline / dispatch / media changes of
 -- 20261010_ai_pipeline_dispatch_media.sql (incident_assessments,
 -- hazard_predictions, incidents.field_verification, assignment personnel and
@@ -298,6 +299,17 @@ CREATE TABLE IF NOT EXISTS hazard_predictions (
     CONSTRAINT uq_prediction_key_version UNIQUE (prediction_key, version)
 );
 
+-- ============================================================
+-- Table: system_settings
+-- Runtime operational thresholds tuned in System Administration; one row per
+-- overridden setting (missing row = built-in default). Backend-only.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS system_settings (
+    key VARCHAR(64) PRIMARY KEY,
+    value JSONB NOT NULL,
+    updated_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 -- ============================================================
 -- Table: map_pois
 -- ============================================================
@@ -1033,14 +1045,14 @@ EXECUTE format(
 END LOOP;
 END $$;
 -- ============================================================
--- AI pipeline tables are backend-only: service_role (which bypasses RLS) is
+-- AI pipeline and system-settings tables are backend-only: service_role (which bypasses RLS) is
 -- the only reader/writer. They are deliberately NOT in the loop above, and the
 -- blanket GRANTs above are revoked here so anon/authenticated get nothing.
 -- The backend MUST run with SUPABASE_SERVICE_ROLE_KEY.
 -- ============================================================
 DO $$
 DECLARE t TEXT;
-BEGIN FOREACH t IN ARRAY ARRAY ['incident_assessments', 'hazard_predictions'] LOOP
+BEGIN FOREACH t IN ARRAY ARRAY ['incident_assessments', 'hazard_predictions', 'system_settings'] LOOP
 EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY;', t);
 EXECUTE format('REVOKE ALL ON %I FROM anon, authenticated;', t);
 EXECUTE format('DROP POLICY IF EXISTS "service_role_all_%1$s" ON %1$I;', t);

@@ -22,8 +22,9 @@ from pydantic import BaseModel, Field
 
 from app.core.logger import logger
 from app.services.base import require_supabase
+from app.services.system.settings_service import setting
 
-STALE_INVENTORY_DAYS = 30
+STALE_INVENTORY_DAYS = 30  # default; runtime value: setting("STALE_INVENTORY_DAYS")
 SURPLUS_MULTIPLE = 3  # stock ≥ 3 × threshold with no pending demand
 
 
@@ -59,7 +60,7 @@ def analyse_inventory(
         threshold = max(0, int(row.get("min_threshold") or 0))
         pending = demand.get((rt, wh), 0)
         updated = _parse(row.get("updated_at"))
-        stale = updated is None or now - updated > timedelta(days=STALE_INVENTORY_DAYS)
+        stale = updated is None or now - updated > timedelta(days=setting("STALE_INVENTORY_DAYS"))
         shortfall = max(0, pending - stock)
         after = stock - pending
         if stock == 0:
@@ -229,7 +230,7 @@ def get_stock_advisory(warehouse_id: str | None = None, *, explain: bool = False
             "Deterministic: pending demand = Pending Approval requests per (type, warehouse); "
             "shortfall = max(0, pending − stock); risk critical if stock = 0, high if shortfall > 0, "
             "elevated if stock after pending ≤ min threshold; surplus if stock ≥ 3 × threshold with no "
-            f"pending demand; records not updated for {STALE_INVENTORY_DAYS} days are flagged stale. "
+            f"pending demand; records not updated for {setting('STALE_INVENTORY_DAYS')} days are flagged stale. "
             "No consumption history exists, so days-of-cover is not computed."
         ),
         **analysis,
@@ -448,7 +449,7 @@ def get_request_recommendation(request_id: str, *, explain: bool = False) -> dic
         "requests_ahead": ahead,
         "constraints": [
             *(["The assigned depot does not stock this item."] if inv is None else []),
-            *(["Inventory record is older than 30 days."] if inv and (_parse(inv.get("updated_at")) is None or datetime.now(UTC) - _parse(inv.get("updated_at")) > timedelta(days=STALE_INVENTORY_DAYS)) else []),
+            *([f"Inventory record is older than {setting('STALE_INVENTORY_DAYS')} days."] if inv and (_parse(inv.get("updated_at")) is None or datetime.now(UTC) - _parse(inv.get("updated_at")) > timedelta(days=setting("STALE_INVENTORY_DAYS"))) else []),
         ],
         "alternatives": alternatives[:3],
         "agent_rationale": None,

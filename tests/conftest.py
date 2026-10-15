@@ -34,6 +34,17 @@ os.environ["DATABASE_URL"] = ""
 
 
 @pytest.fixture(autouse=True)
+def _default_system_settings(monkeypatch):
+    """Runtime thresholds use their code defaults unless a test stores overrides."""
+    from app.services.system import settings_service
+
+    settings_service.clear_cache()
+    monkeypatch.setattr(settings_service, "_load_rows", lambda: {})
+    yield
+    settings_service.clear_cache()
+
+
+@pytest.fixture(autouse=True)
 def _no_real_llm_providers(monkeypatch):
     """Tests never reach a real LLM: keys from .env.development are blanked.
 
@@ -125,7 +136,13 @@ def externals(monkeypatch):
     state = {"hourly": hourly, "llm": None, "llm_error": None}
     monkeypatch.setattr("agent.tools.weather.get_hourly_precipitation", lambda lat, lng, hours=72: state["hourly"])
     # Hazard-specific feeds are unavailable unless a test provides them.
-    state.update({"conditions": None, "river": None, "pm25": None})
+    state.update({"conditions": None, "river": None, "pm25": None, "hotspots": None})
+    monkeypatch.setattr("agent.tools.weather.get_fire_hotspots", lambda lat, lng, *a, **_: state["hotspots"])
+    state["quakes"] = None
+    monkeypatch.setattr("agent.tools.disaster.get_recent_earthquakes", lambda lat, lng, *a, **_: state["quakes"])
+    from app.services.intelligence.hazard_evidence import clear_fetch_cache
+
+    clear_fetch_cache()
     monkeypatch.setattr("agent.tools.weather.get_hourly_conditions", lambda lat, lng, hours=72: state["conditions"])
     monkeypatch.setattr("agent.tools.weather.get_river_discharge", lambda lat, lng, **_: state["river"])
     monkeypatch.setattr("agent.tools.weather.get_pm25_series", lambda lat, lng, **_: state["pm25"])

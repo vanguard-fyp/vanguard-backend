@@ -6,7 +6,9 @@ a suggestion for the reviewing officer.
 
 Signals (each adds or removes points from a neutral 50):
 
-* **Source** — reports entered by officers / official sensors start high.
+* **Source** — shown for context but NOT scored for people: an officer's or a
+  citizen's word is not evidence by itself. Only automatic sensor / telemetry
+  reports (measurements) add points.
 * **Corroboration** — other open reports of the same hazard within 5 km and
   48 h of this one.
 * **Conditions** — whether measured/forecast conditions fit the claimed hazard
@@ -44,6 +46,8 @@ _MAX_IMAGE_BYTES = 5 * 1024 * 1024
 _IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"}
 _OFFICIAL_SOURCES = ("sensor", "jps", "metmalaysia", "radar", "apm", "bomba", "patrol", "nadma")
 _CLOSED_STATUSES = {"rejected", "archived"}
+# Automatic measurement feeds: these are data, not a person's claim.
+_SENSOR_SOURCES = ("sensor", "telemetry", "radar", "gauge")
 
 Verdict = Literal["Likely genuine", "Needs verification", "Possibly false"]
 
@@ -108,9 +112,15 @@ def _source_signal(supabase: Any, incident: dict[str, Any]) -> tuple[dict[str, A
             logger.debug("credibility: reporter role lookup failed: %s", exc)
     official_source = any(k in source.lower() for k in _OFFICIAL_SOURCES)
     officer = bool(role) and role != "Citizen Reporter"
+    # Only a report raised automatically by a feed (no person attached) is a measurement;
+    # "Sensor Alert" picked on the form by an officer is still that officer's claim.
+    sensor = any(k in source.lower() for k in _SENSOR_SOURCES) and not uid
+    if sensor:
+        return _signal("source", "Sensor reading", 20, f"Raised by an automatic sensor / telemetry feed ({source})."), True
     if officer or (official_source and role != "Citizen Reporter"):
         who = f"{role}" if officer else source
-        return _signal("source", "Official source", 30, f"Entered by {who} (source: {source or 'n/a'})."), True
+        return _signal("source", "Reported by an officer", 0,
+                       f"Entered by {who}. Who reported it is not scored; only checkable facts are."), True
     return _signal("source", "Citizen report", 0, f"Submitted by a member of the public (source: {source or 'n/a'})."), False
 
 
@@ -171,11 +181,11 @@ def _conditions_signal(family: str, obs: dict[str, Any]) -> dict[str, Any] | Non
     surface = obs.get("surface_conditions") or {}
     aq = obs.get("air_quality") or {}
 
-    if family in ("flood", "landslide"):
+    if family in ("flood", "flash_flood", "landslide"):
         r24 = _f(rain.get("next_24h_mm"))
         heavy = _f(rain.get("heavy_rain_threshold_mm_24h")) or 50.0
         past7 = _f(surface.get("rain_past_7_days_mm"))
-        today, median = _f(river.get("today_m3s")), _f(river.get("past_week_median_m3s"))
+        today, median = _f(river.get("today_m3s")), _f(river.get("recent_median_m3s") or river.get("past_week_median_m3s"))
         elevated = today is not None and median not in (None, 0) and today / median >= 1.5
         wet = (r24 is not None and r24 >= heavy * 0.5) or (past7 is not None and past7 >= 100)
         if elevated or wet:
@@ -211,7 +221,32 @@ def _conditions_signal(family: str, obs: dict[str, Any]) -> dict[str, Any] | Non
         if gust >= 50:
             return _signal("conditions", "Wind fits the report", 15, f"Gusts up to {gust:.0f} km/h forecast in 24 h.")
         return _signal("conditions", "Wind inconclusive", 0, f"Gusts up to {gust:.0f} km/h forecast (thunderstorm cells are often missed by models).")
+    if family == "drought":
+        past7 = _f(surface.get("rain_past_7_days_mm"))
+        usual = _f(river.get("today_vs_recent_median"))
+        if (usual is not None and usual <= 0.6) or (past7 is not None and past7 < 10):
+            bits = ([f"river at {usual * 100:.0f}% of usual"] if usual is not None else []) + (
+                [f"{past7:.0f} mm rain in 7 days"] if past7 is not None else [])
+            return _signal("conditions", "Dry conditions fit the report", 15, "Conditions support it: " + ", ".join(bits) + ".")
+        if past7 is not None and past7 >= 100:
+            return _signal("conditions", "Recent rain does not fit", -10, f"{past7:.0f} mm rain fell in the past 7 days.")
+        return _signal("conditions", "Conditions inconclusive", 0, "Rain and river flow neither clearly support nor contradict a drought.")
+    if family == "earthquake":
+        eq = obs.get("recent_earthquakes") or {}
+        if not eq:
+            return None
+        if eq.get("count_7d"):
+            return _signal("conditions", "Recorded tremors fit the report", 20,
+                           f"USGS recorded {eq['count_7d']} earthquake(s) within {eq['radius_km']:.0f} km in 7 days "
+                           f"(largest M{eq['largest_magnitude']:g}).")
+        return _signal("conditions", "No recorded tremor nearby", -10,
+                       f"USGS lists no M{eq['min_magnitude']:g}+ earthquake within {eq['radius_km']:.0f} km in 7 days; "
+                       "small local tremors can be missed.")
     if family == "fire":
+        fd = obs.get("satellite_fire_detections") or {}
+        if fd.get("detections_last_24h"):
+            return _signal("conditions", "Satellite sees fire nearby", 20,
+                           f"NASA FIRMS: {fd['detections_last_24h']} detection(s) in 24 h, nearest {fd['nearest_km']} km.")
         rh = _f(surface.get("min_humidity_24h_pct"))
         if rh is None:
             return None
@@ -370,8 +405,6 @@ def _photo_signals(supabase: Any, incident: dict[str, Any]) -> tuple[list[dict[s
 def _suggestion(verdict: str, signals: list[dict[str, Any]], is_official: bool) -> str:
     supports = [s["label"].lower() for s in signals if s["effect"] == "supports"]
     weakens = [s["label"].lower() for s in signals if s["effect"] == "weakens"]
-    if is_official and verdict == "Likely genuine":
-        return "Official source; no special verification needed beyond normal procedure."
     if verdict == "Likely genuine":
         return "Likely real (" + ", ".join(supports[:3]) + "). Prioritise response; confirm on scene as usual."
     if verdict == "Possibly false":
@@ -379,6 +412,9 @@ def _suggestion(verdict: str, signals: list[dict[str, Any]], is_official: bool) 
             "Treat with caution (" + ", ".join(weakens[:3]) + "). Contact the reporter or check CCTV / "
             "nearby units before committing resources, but do not dismiss without checking."
         )
+    if is_official:
+        return ("Reported by an officer, but no independent data confirms it yet. Confirm on scene "
+                "before committing large resources.")
     return "Not enough evidence either way. Call the reporter back or request a photo before dispatch."
 
 

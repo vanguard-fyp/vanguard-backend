@@ -38,7 +38,8 @@ class Settings(BaseSettings):
     SUPABASE_SERVICE_ROLE_KEY: str = Field(default="")
 
     # Emerging-hazard prediction scan (writes hazard_predictions, never incidents).
-    # 0 disables the in-process scheduler.
+    # Default for the admin setting of the same name (System Administration);
+    # 0 = off. The scheduler re-reads the setting every cycle.
     PREDICTION_SCAN_INTERVAL_MINUTES: int = 60
     # Show the "run prediction scan now" test control in non-production builds.
     ALLOW_MANUAL_PREDICTION_SCAN: bool = True

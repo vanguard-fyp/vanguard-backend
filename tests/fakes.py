@@ -1,8 +1,8 @@
 """In-memory stand-in for the supabase-py client used by unit tests.
 
 Supports the subset of the PostgREST query builder used by the services:
-select (with count="exact"), eq, neq, in_, lt, gt, gte, lte, ilike, or_ (ignored),
-order, limit, range, single, insert, update, delete, execute — plus storage
+select (with count="exact"), eq, neq, in_, lt, gt, gte, lte, ilike, or_ (ignored), like,
+order, limit, range, single, insert, upsert, update, delete, execute — plus storage
 upload / create_signed_urls. Joined selects like "*, disaster_types(name)" are
 resolved for disaster_types only. Unique constraints can be declared per table
 so race/idempotency paths can be exercised.
@@ -47,6 +47,10 @@ class FakeQuery:
         self.op, self.payload = "insert", payload
         return self
 
+    def upsert(self, payload: Any, on_conflict: str = "id") -> FakeQuery:
+        self.op, self.payload, self.conflict = "upsert", payload, on_conflict
+        return self
+
     def update(self, payload: dict) -> FakeQuery:
         self.op, self.payload = "update", payload
         return self
@@ -88,6 +92,11 @@ class FakeQuery:
     def ilike(self, col: str, pattern: str) -> FakeQuery:
         pat = pattern.lower().replace("%", "*")
         self.filters.append(lambda r: fnmatch.fnmatch(str(r.get(col) or "").lower(), pat))
+        return self
+
+    def like(self, col: str, pattern: str) -> FakeQuery:
+        pat = pattern.replace("%", "*")
+        self.filters.append(lambda r: fnmatch.fnmatchcase(str(r.get(col) or ""), pat))
         return self
 
     def or_(self, _expr: str) -> FakeQuery:
@@ -147,6 +156,18 @@ class FakeQuery:
                 self.db.tables.setdefault(self.table, []).append(row)
                 created.append(copy.deepcopy(row))
             return Result(created)
+        if self.op == "upsert":
+            table = self.db.tables.setdefault(self.table, [])
+            out = []
+            for item in self.payload if isinstance(self.payload, list) else [self.payload]:
+                hit = next((r for r in table if str(r.get(self.conflict)) == str(item.get(self.conflict))), None)
+                if hit:
+                    hit.update(copy.deepcopy(item))
+                else:
+                    hit = copy.deepcopy(item)
+                    table.append(hit)
+                out.append(copy.deepcopy(hit))
+            return Result(out)
         if self.op == "update":
             rows = self._rows()
             for r in rows:

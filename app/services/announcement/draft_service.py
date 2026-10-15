@@ -33,6 +33,16 @@ _lock = threading.Lock()
 
 # What each kind of hazard broadcast should tell the public (also the template).
 SAFETY_ACTIONS: dict[str, list[str]] = {
+    "flash_flood": [
+        "Move away from drains, rivers and underpasses; water can rise within minutes.",
+        "Do not walk or drive through moving water.",
+        "Go to higher ground or upper floors until the water drops.",
+    ],
+    "drought": [
+        "Use water sparingly and store drinking water safely.",
+        "Follow water-rationing schedules from your water operator.",
+        "Do not burn rubbish or vegetation.",
+    ],
     "flood": [
         "Move to higher ground or the nearest relief centre (PPS) if water is rising.",
         "Do not walk or drive through floodwater.",

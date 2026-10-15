@@ -295,6 +295,22 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
 
     credibility = assess_credibility(supabase, incident, family, hazard_obs)
     stage["credibility"] = "ok" if credibility.get("status") == "ok" else "skipped"
+    if credibility.get("verdict") == "Possibly false":
+        # Flagged on facts alone, whoever reported or verified it.
+        uncertainty.insert(0, "Possible false alarm: independent evidence does not support this report "
+                              f"({credibility.get('suggestion')}). Confirm on scene before committing resources.")
+
+    # --- A4 wider event: related incidents scored together --------------------
+    from app.services.intelligence.events import event_for_incident
+
+    wider_event = event_for_incident(supabase, str(incident.get("id")))
+    if wider_event and wider_event.get("under_declared"):
+        uncertainty.append(
+            f"Part of a wider {wider_event['hazard'].lower()} event: {wider_event['incident_count']} incidents in "
+            f"{len(wider_event['states'])} state(s), combined priority {wider_event.get('combined_priority')}. "
+            f"Declared {wider_event.get('declared_level') or 'level'} is below what its spread suggests "
+            f"({wider_event['suggested_level']})."
+        )
     hourly = hazard_in.precip
     precip_24h = det.cumulative_precip_at(hourly.precip_mm, 24) if hourly else None
     if "precip" in hazard_in.requested:
@@ -314,7 +330,7 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
     evidence.extend(hz.evidence_items(family, hazard_in, hazard_obs, retrieved))
     missing_sources = [e.label for e in evidence if e.status == "unavailable"]
     stage["weather"] = "ok" if not hazard_in.requested or any(
-        e.status == "available" for e in evidence if e.key in ("weather_forecast", "river_discharge", "air_quality", "surface_conditions")
+        e.status == "available" for e in evidence if e.key in hz.HAZARD_DATA_KEYS
     ) else "unavailable"
     if lat is None or lng is None:
         uncertainty.append("Incident has no coordinates; hazard observations were not retrieved.")
@@ -342,10 +358,13 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
     stage["population"] = population.status
     if population.status != "ok":
         uncertainty.append(population.note or "Exposed population could not be estimated.")
-    assumptions.append(
-        f"{EXPOSURE_MODEL_VERSION}: impact radius {population.impact_radius_km} km for hazard "
-        f"'{incident.get('type')}' at severity '{incident.get('severity')}' (planning assumption)."
-    )
+    if population.impact_radius_km:
+        sev = str(det.usable_fact(incident, "severity") or "unknown-severity").lower()
+        assumptions.append(
+            f"People exposed are estimated within {population.impact_radius_km:g} km of the incident for a "
+            f"{sev} {str(incident.get('type') or 'hazard').lower()}, from the district's population density. "
+            "This is a planning estimate, not a head count."
+        )
     # Project from the confirmed figure when one was reported, so the predicted
     # path continues the officer-reported series instead of jumping to a
     # different (modelled) quantity.
@@ -363,7 +382,7 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
         driver=driver,
         unavailable_reason=no_trend_reason,
         family=family,
-        hourly_times=hourly.times if hourly and family in ("flood", "landslide", "storm") else None,
+        hourly_times=hourly.times if hourly and family in hz.RAIN_FAMILIES else None,
     )
     if baseline is not None:
         forecast.baseline_population = baseline
@@ -373,10 +392,8 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
     else:
         stage["forecast"] = forecast.status
     if forecast.status == "ok":
-        assumptions.append(
-            f"{hz.TRAJECTORY_MODEL_VERSION}: projection starts from the {baseline_source} figure and follows "
-            f"{driver} (see the hazard_evidence module for the growth rule of '{family}')."
-        )
+        start = "the reported affected count" if baseline_source == "reported" else "the estimated exposed population"
+        assumptions.append(f"{hz.trend_explanation(family) or 'Trend follows ' + str(driver) + '.'} It starts from {start}.")
     else:
         uncertainty.append(f"No exposure trend: {forecast.note}")
 
@@ -405,6 +422,7 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
         factors=factors,
     )
     stage["scoring"] = "ok"
+    scoring.wider_event = wider_event
 
     # --- B3 access -----------------------------------------------------------
     routes = _route_checks(incident, teams)
@@ -499,6 +517,17 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
             ],
         },
         "media_attachments": media_count,
+        "evidence_check": {
+            "verdict": credibility.get("verdict"),
+            "supports": [s["detail"] for s in credibility.get("signals", []) if s.get("effect") == "supports"],
+            "weakens": [s["detail"] for s in credibility.get("signals", []) if s.get("effect") == "weakens"],
+        } if credibility.get("status") == "ok" else None,
+        "wider_event": {
+            k: wider_event.get(k) for k in (
+                "hazard", "incident_count", "states", "districts", "affected_people", "combined_priority",
+                "highest_single_priority", "declared_level", "suggested_level", "under_declared",
+            )
+        } if wider_event else None,
         "uncertainty": uncertainty,
     }
     analysis, decision, flags = run_reasoning(incident, llm_evidence)

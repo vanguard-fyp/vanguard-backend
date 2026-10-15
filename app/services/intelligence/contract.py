@@ -34,7 +34,7 @@ ValueSource = Literal["observed", "reported", "calculated", "llm", "external"]
 PIPELINE_VERSION = "incident-intel-v2"
 EXPOSURE_MODEL_VERSION = "exposure-v1"
 STAFFING_RULE_VERSION = "staffing-v1"
-REASONING_PROMPT_VERSION = "impact-reasoning-v2"
+REASONING_PROMPT_VERSION = "impact-reasoning-v3"
 
 
 class EvidenceItem(BaseModel):
@@ -74,6 +74,9 @@ class ScoringBlock(BaseModel):
     input_sources: dict[str, ValueSource] = Field(default_factory=dict)
     substitutions: list[str] = Field(default_factory=list)
     factors: list[PriorityFactor] = Field(default_factory=list)
+    # The wider event this incident belongs to (intelligence/events.py), if any:
+    # combined priority and suggested level of the related incidents together.
+    wider_event: dict[str, Any] | None = None
 
 
 class PopulationBlock(BaseModel):

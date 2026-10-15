@@ -13,6 +13,9 @@ logger = logging.getLogger("vanguard.gdacs")
 
 # 5 minutes in-memory cache TTL
 CACHE_TTL_SECONDS = 300
+FETCH_TIMEOUT_SECONDS = 45.0  # ~750 KB feed; slow from some networks
+FAILURE_RETRY_SECONDS = 60
+_status: Dict[str, Any] = {"ok": None, "checked": 0.0, "fetched_at": None, "error": None}
 _cached_global_events: List[Dict[str, Any]] = []
 _last_fetch_time: float = 0.0
 
@@ -66,8 +69,11 @@ def _parse_xml_feed(xml_text: str) -> List[Dict[str, Any]]:
                 if point_str and " " in point_str:
                     lat_str, lng_str = point_str.split(" ", 1)
 
-            lat = float(lat_str) if lat_str else 0.0
-            lng = float(lng_str) if lng_str else 0.0
+            if not lat_str or not lng_str:
+                # No coordinates: cannot be mapped or matched to a district (never 0,0).
+                continue
+            lat = float(lat_str)
+            lng = float(lng_str)
 
             try:
                 pop = int(float(pop_str.replace(",", ""))) if pop_str else 0
@@ -111,22 +117,28 @@ def get_live_global_disasters(force_refresh: bool = False) -> List[Dict[str, Any
     if not force_refresh and _cached_global_events and (now - _last_fetch_time < CACHE_TTL_SECONDS):
         return _cached_global_events
 
+    # A failed fetch is retried after a short pause (not the full cache TTL).
+    if not force_refresh and _status["ok"] is False and now - _status["checked"] < FAILURE_RETRY_SECONDS:
+        return _cached_global_events
+
     try:
         url = "https://www.gdacs.org/xml/rss.xml"
-        with httpx.Client(timeout=8.0) as client:
+        # The feed is ~750 KB; 8 s was too short and silently returned nothing.
+        with httpx.Client(timeout=FETCH_TIMEOUT_SECONDS, follow_redirects=True) as client:
             response = client.get(url)
-            if response.status_code == 200 and response.text:
-                parsed = _parse_xml_feed(response.text)
-                if parsed:
-                    _cached_global_events = parsed
-                    _last_fetch_time = now
-                    logger.info(f"Successfully fetched and parsed {len(parsed)} live GDACS global disasters.")
-                    return _cached_global_events
-    except Exception as exc:
-        logger.warning(f"Could not reach external GDACS RSS feed ({exc}); using fallback global telemetry.")
-
-    if not _cached_global_events:
-        _cached_global_events = []
+            response.raise_for_status()
+            parsed = _parse_xml_feed(response.text)
+        _cached_global_events = parsed
         _last_fetch_time = now
-
+        _status.update(ok=True, checked=now, fetched_at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), error=None)
+        logger.info(f"Fetched {len(parsed)} live GDACS events.")
+        return _cached_global_events
+    except Exception as exc:
+        _status.update(ok=False, checked=now, error=str(exc)[:200])
+        logger.warning(f"Could not reach the GDACS RSS feed ({exc}); keeping the last good list.")
     return _cached_global_events
+
+
+def gdacs_status() -> Dict[str, Any]:
+    """Whether the last GDACS fetch worked (so "no alerts" is not confused with "feed down")."""
+    return {"available": _status["ok"] is True, "fetched_at": _status.get("fetched_at"), "error": _status.get("error")}

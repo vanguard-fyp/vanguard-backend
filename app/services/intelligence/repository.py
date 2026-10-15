@@ -24,13 +24,14 @@ from fastapi import HTTPException
 
 from app.core.logger import logger
 from app.services.intelligence.contract import IncidentAssessment
+from app.services.system.settings_service import setting
 
 TABLE = "incident_assessments"
 ACTIVE_STATUSES = ("queued", "processing")
 USABLE_STATUSES = ("completed", "partial", "insufficient_evidence")
 STALE_RUN_MINUTES = 15
 # A usable assessment older than this is shown as stale (re-assessment advised).
-STALE_ASSESSMENT_HOURS = 6
+STALE_ASSESSMENT_HOURS = 6  # default; runtime value: setting("STALE_ASSESSMENT_HOURS")
 
 _FINGERPRINT_FIELDS = (
     "type", "severity", "lat", "lng", "state", "district", "affected_population",
@@ -75,7 +76,7 @@ def to_model(row: dict[str, Any] | None) -> IncidentAssessment | None:
     data["is_stale"] = bool(
         data.get("status") in USABLE_STATUSES
         and completed is not None
-        and _now() - completed > timedelta(hours=STALE_ASSESSMENT_HOURS)
+        and _now() - completed > timedelta(hours=setting("STALE_ASSESSMENT_HOURS"))
     )
     return IncidentAssessment.model_validate(data)
 

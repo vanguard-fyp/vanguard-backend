@@ -53,6 +53,9 @@ class AgentSettings(BaseSettings):
     PLACES_PROVIDER_ORDER: str = Field(default="google,geoapify,overpass")
     GOOGLE_PLACES_API_KEY: str = Field(default="")
     GEOAPIFY_API_KEY: str = Field(default="")
+    # NASA FIRMS active-fire detections (free MAP_KEY from firms.modaps.eosdis.nasa.gov).
+    # Without it, fire incidents report satellite detections as unavailable.
+    FIRMS_MAP_KEY: str = Field(default="")
 
     # Image-capable models on the same provider, used for photo checks when Gemini
     # is unavailable (comma-separated, tried in order).

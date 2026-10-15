@@ -1,25 +1,12 @@
-"""Emerging-hazard prediction: two-stage detector for early disaster warning.
+"""Emerging-hazard prediction helpers shared with the prediction scan.
 
-Stage A — deterministic hazard scoring (pure code, no LLM):
-  For each active GDACS alert, resolve the nearest/containing administrative
-  district (real centroid + population from the administrative_areas table, via
-  administrative_area_service — no static centroid list). Combine, with a
-  documented formula, into a 0-100 hazard score and a 0-100 confidence:
-    * GDACS alert level (Green/Orange/Red)  → base severity weight
-    * distance decay to the district centre → proximity weight
-    * district population exposed           → exposure weight
-    * Open-Meteo 24h rainfall accumulation  → weather corroboration
-    * GDACS affected-population estimate     → corroboration
-  A predicted incident fires when score >= PREDICTION_SCORE_THRESHOLD and the
-  hazard is projected within PREDICTION_WINDOW_HOURS.
-
-Stage B — LLM advisory (reasoning only):
-  When Stage A fires, the LLM turns the computed signals into a human-readable
-  early-warning advisory + recommended disaster level. The LLM never decides
-  whether to fire and never invents figures. On any LLM failure a deterministic
-  fallback advisory is used, so the warning still goes out.
-
-All thresholds/weights come from agent/config/settings.py.
+* :func:`compute_hazard_score` — deterministic 0-100 score for a GDACS alert
+  (alert level, proximity, exposure, hazard-specific corroboration).
+* :func:`advisory_with_source` — LLM early-warning text with a deterministic,
+  hazard-specific fallback; the LLM never decides whether a warning fires.
+* :func:`predict_emerging` — incident-graph node; takes the strongest candidate
+  from the same scan as the Hazard Predictions panel
+  (app/services/intelligence/prediction_service.py), so both always agree.
 """
 
 from __future__ import annotations
@@ -30,7 +17,7 @@ from typing import Any
 from agent.config.settings import agent_settings
 from agent.state.incident_state import IncidentState
 from app.core.logger import logger
-from app.services import administrative_area_service
+from app.services.system.settings_service import setting
 
 __all__ = [
     "predict_emerging",
@@ -56,18 +43,35 @@ def _coord(value: object) -> float | None:
         return None
 
 
-def _hours_until(when: object) -> float | None:
-    """Hours from now until ISO/RFC ``when``; past → 0.0; unparseable → None."""
+def _parse_when(when: object) -> datetime | None:
+    """ISO 8601 or RFC 822 ("Thu, 15 Oct 2026 11:09:18 GMT", the GDACS pubDate) → aware datetime."""
     if not isinstance(when, str) or not when.strip():
         return None
-    text = when.strip().replace("Z", "+00:00")
+    text = when.strip()
     try:
-        parsed = datetime.fromisoformat(text)
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
+        from email.utils import parsedate_to_datetime
+
+        try:
+            parsed = parsedate_to_datetime(text)
+        except (TypeError, ValueError):
+            return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def _hours_until(when: object) -> float | None:
+    """Hours from now until ``when``; past → 0.0; unparseable → None."""
+    parsed = _parse_when(when)
+    if parsed is None:
         return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=UTC)
     return max(0.0, (parsed - datetime.now(UTC)).total_seconds() / 3600.0)
+
+
+def _hours_since(when: object) -> float | None:
+    """Hours since ``when`` (negative for future times); unparseable → None."""
+    parsed = _parse_when(when)
+    return None if parsed is None else (datetime.now(UTC) - parsed).total_seconds() / 3600.0
 
 
 def _distance_factor(distance_km: float, radius_km: float) -> float:
@@ -86,7 +90,7 @@ def _population_factor(population: int | None) -> float:
 
 def _rainfall_factor(rain_24h_mm: float) -> float:
     """Weather corroboration in [0,1] from 24h rainfall vs MET thresholds."""
-    heavy = agent_settings.RAINFALL_HEAVY_MM_24H
+    heavy = setting("RAINFALL_HEAVY_MM_24H")
     extreme = agent_settings.RAINFALL_EXTREME_MM_24H
     if rain_24h_mm <= 0 or extreme <= heavy:
         return 0.0
@@ -158,19 +162,6 @@ def compute_hazard_score(
     return score_int, confidence_int
 
 
-def _weather_signal(lat: float, lng: float, window_hours: int) -> float:
-    """Best-effort peak 24h rainfall (mm) at a point; 0.0 on any failure."""
-    try:
-        from agent.tools.weather import get_forecast
-
-        forecast = get_forecast(lat, lng, hours=window_hours)
-        if forecast is not None:
-            return float(getattr(forecast, "max_precip_24h_mm", 0.0) or 0.0)
-    except Exception as exc:  # noqa: BLE001 — weather is corroboration only
-        logger.warning("predict_emerging: forecast lookup failed: %s", exc)
-    return 0.0
-
-
 def _advisory(signals: dict[str, Any]) -> str:
     """Stage B: LLM early-warning advisory, with a deterministic fallback."""
     return advisory_with_source(signals)[0]
@@ -193,6 +184,8 @@ def advisory_with_source(signals: dict[str, Any]) -> tuple[str, str]:
 
 _RULE_PRECAUTIONS = {
     "flood": "Check river levels with JPS, pre-position boats at low-lying villages and prepare relief centres.",
+    "flash_flood": "Warn residents near drains and underpasses, clear blocked drains and prepare to close low roads.",
+    "earthquake": "Inspect critical buildings and bridges, prepare search-and-rescue teams and expect aftershocks.",
     "landslide": "Inspect slopes above roads and homes, close risky routes and prepare evacuation of hillside housing.",
     "storm": "Secure loose structures, clear drains and warn fishermen and outdoor workers.",
     "haze": "Advise limiting outdoor activity, distribute N95 masks to vulnerable groups and check school closures with DOE readings.",
@@ -225,129 +218,48 @@ def _rule_advisory(signals: dict[str, Any]) -> str:
     )
 
 
-def _build_predicted_incident(
-    alert: dict, area: dict, signals: dict[str, Any]
-) -> dict:
-    """Assemble the predicted-incident payload for the graph to persist."""
-    return {
+def predict_emerging(state: IncidentState) -> IncidentState:
+    """Flag the strongest current early warning as a predicted incident.
+
+    Uses the same scan as the Hazard Predictions panel
+    (prediction_service.compute_all_candidates: GDACS alerts with hazard-specific
+    corroboration, plus the forecast watch and haze scan), so the incident graph
+    and the panel always agree. Returns state unchanged when nothing qualifies.
+    """
+    try:
+        from app.services.intelligence.prediction_service import compute_all_candidates
+
+        candidates, _ = compute_all_candidates()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("predict_emerging: scan failed: %s", exc)
+        return state
+    if not candidates:
+        return state
+    best = max(candidates, key=lambda c: (c.get("hazard_score") or 0, c.get("confidence") or 0))
+    signals = {**(best.get("signals") or {}), "hazard_type": best.get("hazard_type"), "district": best.get("district"),
+               "state": best.get("state"), "population": best.get("exposed_population"),
+               "projected_within_hours": best.get("projected_within_hours")}
+    state["predicted_incident"] = {
         "status": PREDICTED_STATUS,
         "source": PREDICTING_AGENT_SOURCE,
-        "disaster_type": alert.get("hazardType"),
-        "hazard_code": alert.get("hazardCode"),
-        "severity": alert.get("severity"),
-        "lat": signals["hazard_lat"],
-        "lng": signals["hazard_lng"],
-        "state": area.get("state"),
-        "district": area.get("district"),
-        "administrative_area_id": area.get("id"),
-        "affected_population": area.get("population"),
-        "distance_to_population_km": signals["distance_km"],
-        "projected_within_hours": signals["projected_within_hours"],
-        "hazard_score": signals["score"],
-        "confidence": signals["confidence"],
-        "rainfall_24h_mm": signals["rainfall_24h_mm"],
-        "title": f"Predicted {alert.get('hazardType') or 'hazard'} near {area.get('district')}",
+        "disaster_type": best.get("hazard_type"),
+        "hazard_code": None,
+        "severity": None,
+        "lat": best.get("lat"),
+        "lng": best.get("lng"),
+        "state": best.get("state"),
+        "district": best.get("district"),
+        "administrative_area_id": best.get("administrative_area_id"),
+        "affected_population": best.get("exposed_population"),
+        "distance_to_population_km": signals.get("distance_km"),
+        "projected_within_hours": best.get("projected_within_hours"),
+        "hazard_score": best.get("hazard_score"),
+        "confidence": best.get("confidence"),
+        "rainfall_24h_mm": signals.get("rainfall_24h_mm"),
+        "title": f"Predicted {best.get('hazard_type') or 'hazard'} near {best.get('district')}",
         "description": _advisory(signals),
-        "prediction_basis": "two-stage-detector",
-        "source_alert_id": alert.get("id") or alert.get("eventId"),
+        "prediction_basis": best.get("prediction_key"),
+        "source_alert_id": best.get("prediction_key"),
     }
-
-
-def predict_emerging(state: IncidentState) -> IncidentState:
-    """Flag a new AI-predicted incident when Stage A scoring crosses threshold.
-
-    For each active GDACS alert, resolve the affected district via
-    administrative_area_service, compute the deterministic hazard score, and —
-    when score >= threshold and projected within the window — build a predicted
-    incident (with an LLM advisory) in state['predicted_incident']. The highest
-    scoring candidate wins. Returns state unchanged when nothing qualifies.
-    """
-    radius_km = float(agent_settings.PREDICTION_RADIUS_KM)
-    window_hours = int(agent_settings.PREDICTION_WINDOW_HOURS)
-    threshold = int(agent_settings.PREDICTION_SCORE_THRESHOLD)
-
-    try:
-        from agent.tools.disaster import get_active_alerts
-
-        alerts = get_active_alerts()
-    except Exception as exc:  # noqa: BLE001 — tool is resilient, but be safe
-        logger.warning("predict_emerging: get_active_alerts failed: %s", exc)
-        alerts = []
-
-    best_payload: dict | None = None
-    best_score = -1
-
-    for alert in alerts:
-        if not isinstance(alert, dict):
-            continue
-        hazard_lat = _coord(alert.get("lat"))
-        hazard_lng = _coord(alert.get("lng"))
-        if hazard_lat is None or hazard_lng is None:
-            continue
-
-        # Resolve the district (real centroid/population; point-in-polygon or
-        # nearest-centroid) — no static list.
-        area = administrative_area_service.resolve_area_for_point(hazard_lat, hazard_lng)
-        if area is None:
-            continue
-
-        clat = _coord(area.get("centroid_lat"))
-        clng = _coord(area.get("centroid_lng"))
-        distance_km = (
-            administrative_area_service._haversine_km(hazard_lat, hazard_lng, clat, clng)
-            if clat is not None and clng is not None
-            else 0.0
-        )
-        if distance_km > radius_km:
-            continue
-
-        hours_ahead = _hours_until(alert.get("date"))
-        if hours_ahead is not None and hours_ahead > float(window_hours):
-            continue  # outside the projection window
-
-        rain_24h = _weather_signal(hazard_lat, hazard_lng, window_hours)
-        gdacs_affected = alert.get("affectedPopulation")
-
-        score, confidence = compute_hazard_score(
-            alert_level=alert.get("alertLevel"),
-            distance_km=distance_km,
-            radius_km=radius_km,
-            population=area.get("population"),
-            rain_24h_mm=rain_24h,
-            gdacs_affected=gdacs_affected if isinstance(gdacs_affected, int) else None,
-        )
-
-        if score < threshold:
-            continue  # Stage A gate
-
-        if score > best_score:
-            best_score = score
-            signals = {
-                "hazard_type": alert.get("hazardType"),
-                "hazard_lat": hazard_lat,
-                "hazard_lng": hazard_lng,
-                "state": area.get("state"),
-                "district": area.get("district"),
-                "population": area.get("population"),
-                "distance_km": round(distance_km, 2),
-                "alert_level": alert.get("alertLevel"),
-                "projected_within_hours": None if hours_ahead is None else round(hours_ahead, 1),
-                "rainfall_24h_mm": round(rain_24h, 1),
-                "wind_kmh": None,
-                "score": score,
-                "confidence": confidence,
-            }
-            best_payload = _build_predicted_incident(alert, area, signals)
-
-    if best_payload is not None:
-        state["predicted_incident"] = best_payload
-        logger.info(
-            "predict_emerging: flagged AI-predicted incident in %s (score=%d, "
-            "threshold=%d, confidence=%d)",
-            best_payload.get("district"),
-            best_score,
-            threshold,
-            best_payload.get("confidence"),
-        )
-
+    logger.info("predict_emerging: flagged %s (score=%s)", best.get("prediction_key"), best.get("hazard_score"))
     return state

@@ -14,6 +14,7 @@ from app.api.v1.notification import notifications
 from app.api.v1.mobile import emergency_contacts, overpass
 from app.api.v1.intelligence import intelligence
 from app.api.v1.geo import geo
+from app.api.v1.system import settings as system_settings
 
 api_router = APIRouter(prefix="/v1")
 api_router.include_router(auth.router)
@@ -31,3 +32,4 @@ api_router.include_router(emergency_contacts.router)
 api_router.include_router(overpass.router)
 api_router.include_router(intelligence.router)
 api_router.include_router(geo.router)
+api_router.include_router(system_settings.router)
