@@ -286,7 +286,8 @@ def plan_allocation(
     Returns decision, quantities, a split across depots, a restock suggestion,
     one action sentence and the factual reasons behind it.
     """
-    n = lambda v: f"{v:,}"  # noqa: E731
+    def n(v: int | float) -> str:
+        return f"{v:,}"
     if stock is None:
         return {"decision": "insufficient_data", "recommended_quantity": 0, "split": [], "restock_quantity": 0,
                 "action": f"{depot_name} has no stock record for this item; choose another depot.", "reasons": []}
@@ -449,7 +450,7 @@ def get_request_recommendation(request_id: str, *, explain: bool = False) -> dic
         "requests_ahead": ahead,
         "constraints": [
             *(["The assigned depot does not stock this item."] if inv is None else []),
-            *([f"Inventory record is older than {setting('STALE_INVENTORY_DAYS')} days."] if inv and (_parse(inv.get("updated_at")) is None or datetime.now(UTC) - _parse(inv.get("updated_at")) > timedelta(days=setting("STALE_INVENTORY_DAYS"))) else []),
+            *([f"Inventory record is older than {setting('STALE_INVENTORY_DAYS')} days."] if inv and _inventory_stale(inv) else []),
         ],
         "alternatives": alternatives[:3],
         "agent_rationale": None,
@@ -460,13 +461,19 @@ def get_request_recommendation(request_id: str, *, explain: bool = False) -> dic
     }
 
 
+def _inventory_stale(inv: dict[str, Any]) -> bool:
+    """True when the stock record has no update time or is older than the stale setting."""
+    updated = _parse(inv.get("updated_at"))
+    return updated is None or datetime.now(UTC) - updated > timedelta(days=setting("STALE_INVENTORY_DAYS"))
+
+
 def _recommend_depot(supabase: Any, req: dict[str, Any], requested: int) -> dict[str, Any]:
     """A request without a depot: list the depots that stock the item, best first.
 
     No allocation can be evaluated until a depot is chosen, so the decision is
     ``choose_depot``; the officer picks one when approving.
     """
-    rows = []
+    rows: list[dict[str, Any]] = []
     if req.get("resource_type_id"):
         rows = (
             supabase.table("warehouse_inventory").select("warehouse_id, stock_level, min_threshold, warehouses(name)")

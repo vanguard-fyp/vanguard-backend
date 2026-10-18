@@ -40,9 +40,12 @@ import time
 from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import TypeVar
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import httpx
+
+if TYPE_CHECKING:
+    from google import genai
 from pydantic import BaseModel
 
 from app.core.logger import logger
@@ -127,7 +130,7 @@ def _strip_fences(text: str) -> str:
 # ---------------------------------------------------------------------------
 # Gemini
 # ---------------------------------------------------------------------------
-def get_client(timeout: int | None = None):  # noqa: ANN201 — SDK type imported lazily
+def get_client(timeout: int | None = None) -> "genai.Client":
     """Build a ``google-genai`` client with a request timeout."""
     from google import genai
     from google.genai import types
@@ -140,9 +143,12 @@ def _gemini_call(model: str) -> Callable[[str, type[BaseModel] | None, int | Non
     def call(prompt: str, schema: type[BaseModel] | None, timeout: int | None) -> str:
         from google.genai import types
 
+        json_mode: dict[str, Any] = (
+            {"response_mime_type": "application/json", "response_schema": schema} if schema else {}
+        )
         config = types.GenerateContentConfig(
             http_options=types.HttpOptions(timeout=_timeout_ms(timeout)),
-            **({"response_mime_type": "application/json", "response_schema": schema} if schema else {}),
+            **json_mode,
         )
         # Keep a reference: the SDK closes its HTTP client when the Client object
         # is garbage-collected, which can happen mid-call on a temporary.
@@ -186,7 +192,7 @@ def _fallback_call(
             )
         else:
             system = "Follow the instructions in the user message."
-        payload: dict = {
+        payload: dict[str, Any] = {
             "model": model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
             "temperature": 0.2,
@@ -219,7 +225,8 @@ def _compat_providers() -> list[tuple[str, str, str, list[str], list[str]]]:
     Each entry: ``(name, base_url, api_key, text_models, vision_models)``.
     Providers without an API key are skipped.
     """
-    split = lambda v: [m.strip() for m in (v or "").split(",") if m.strip()]  # noqa: E731
+    def split(v: str | None) -> list[str]:
+        return [m.strip() for m in (v or "").split(",") if m.strip()]
     presets = {
         "groq": ("groq", agent_settings.GROQ_BASE_URL, agent_settings.GROQ_API_KEY,
                  split(agent_settings.GROQ_MODEL), split(agent_settings.GROQ_VISION_MODEL)),
@@ -318,7 +325,7 @@ def _gemini_vision_call(model: str) -> Callable[[str, list[tuple[bytes, str]], t
             response_mime_type="application/json",
             response_schema=schema,
         )
-        contents: list = [types.Part.from_bytes(data=data, mime_type=mime) for data, mime in images]
+        contents: list[Any] = [types.Part.from_bytes(data=data, mime_type=mime) for data, mime in images]
         contents.append(prompt)
         client = get_client(timeout=timeout)
         response = client.models.generate_content(model=model, contents=contents, config=config)
@@ -327,7 +334,7 @@ def _gemini_vision_call(model: str) -> Callable[[str, list[tuple[bytes, str]], t
             return parsed.model_dump_json()
         if not (response.text or "").strip():
             raise ValueError("Gemini returned an empty response")
-        return response.text
+        return str(response.text)
 
     return call
 
@@ -349,11 +356,11 @@ def _fallback_vision_call(
             "Return ONLY one JSON object, with no prose and no markdown, that validates "
             "against this JSON Schema:\n" + json.dumps(schema.model_json_schema(), separators=(",", ":"))
         )
-        content: list[dict] = [{"type": "text", "text": prompt}]
+        content: list[dict[str, Any]] = [{"type": "text", "text": prompt}]
         for data, mime in images:
             uri = f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
             content.append({"type": "image_url", "image_url": {"url": uri}})
-        payload: dict = {
+        payload: dict[str, Any] = {
             "model": model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
             "temperature": 0.1,
@@ -375,8 +382,11 @@ def _fallback_vision_call(
     return call
 
 
-def _vision_providers() -> list[tuple[str, Callable]]:
-    chain: list[tuple[str, Callable]] = []
+_VisionCall = Callable[[str, list[tuple[bytes, str]], type[BaseModel], int | None], str]
+
+
+def _vision_providers() -> list[tuple[str, _VisionCall]]:
+    chain: list[tuple[str, _VisionCall]] = []
     if agent_settings.GEMINI_API_KEY:
         for m in dict.fromkeys(m for m in (agent_settings.GEMINI_MODEL_DEFAULT, agent_settings.GEMINI_MODEL_FALLBACK) if m):
             chain.append((f"gemini:{m}", _gemini_vision_call(m)))

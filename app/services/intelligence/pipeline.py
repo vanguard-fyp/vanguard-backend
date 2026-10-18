@@ -410,7 +410,7 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
                     "population": "affected_population", "infrastructure": "infrastructure_damage",
                     "access": "accessibility_score", "weather": "weather_condition"}
     factors = [
-        PriorityFactor(**{**f, "source": sources.get(factor_input.get(f["key"], ""), "default")})
+        PriorityFactor.model_validate({**f, "source": sources.get(factor_input.get(f["key"], ""), "default")})
         for f in risk.factors
     ]
     scoring = ScoringBlock(
@@ -601,7 +601,8 @@ def request_pending_assessments(*, requested_by: str | None, include_stale: bool
     for iid in active:
         row = latest.get(iid)
         usable = row is not None and row.get("status") in repo.USABLE_STATUSES
-        stale = usable and bool(repo.to_model(row).is_stale)
+        model = repo.to_model(row) if usable else None
+        stale = bool(model and model.is_stale)
         in_flight = row is not None and row.get("status") in ("queued", "processing")
         if in_flight or (usable and not (include_stale and stale)):
             skipped += 1

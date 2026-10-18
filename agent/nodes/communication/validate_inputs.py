@@ -67,7 +67,7 @@ def validate_inputs(state: CommunicationState) -> CommunicationState:
     """
     incident = state.get("incident") or {}
     if not isinstance(incident, dict):
-        incident = {}
+        incident = dict[str, Any]()
 
     severity = _first_non_empty(state.get("severity"), incident.get("severity"))
     district = _first_non_empty(state.get("district"), incident.get("district"))

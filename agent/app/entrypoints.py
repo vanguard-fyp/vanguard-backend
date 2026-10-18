@@ -200,9 +200,9 @@ class FullResponseRequest(BaseModel):
 # Façade entry functions
 # ---------------------------------------------------------------------------
 def run_incident_intelligence(
-    payload: dict,
+    payload: dict[str, Any],
     *,
-    user: dict | None = None,
+    user: dict[str, Any] | None = None,
     thread_id: str | None = None,
 ) -> IncidentIntelligenceResult | dict[str, Any]:
     """Validate then run the Incident Intelligence Agent (Req 1, 14.1).
@@ -226,9 +226,9 @@ def run_incident_intelligence(
 
 
 def run_scoped_insights(
-    incidents: list[dict],
-    scope: dict | None = None,
-) -> list[dict]:
+    incidents: list[dict[str, Any]],
+    scope: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     """Pre-filter incidents to Scoped_Insights before any LLM call (Req 1.13).
 
     This is a pure-code filter with no request schema to validate; it delegates
@@ -238,7 +238,7 @@ def run_scoped_insights(
 
 
 def run_risk_assessment(
-    scoring_inputs: dict,
+    scoring_inputs: dict[str, Any],
     *,
     incident_id: str | None = None,
     thread_id: str | None = None,
@@ -257,7 +257,7 @@ def run_risk_assessment(
 
 
 def run_rescue(
-    incident: dict,
+    incident: dict[str, Any],
     *,
     thread_id: str | None = None,
 ) -> RescueRecommendationResult | dict[str, Any]:
@@ -273,7 +273,7 @@ def run_rescue(
 
 
 def run_resource_allocation(
-    request: dict,
+    request: dict[str, Any],
     *,
     thread_id: str | None = None,
 ) -> ResourceAllocationResult | dict[str, Any]:
@@ -289,7 +289,7 @@ def run_resource_allocation(
 
 
 def run_advisory_draft(
-    incident: dict,
+    incident: dict[str, Any],
     *,
     thread_id: str | None = None,
 ) -> AdvisoryDraftResult | dict[str, Any]:
@@ -313,7 +313,7 @@ def publish_advisory(
     issued_by_user_id: str,
     thread_id: str | None = None,
     target: dict[str, Any] | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Publish a reviewed advisory through the HIL + RBAC authority gate (Req 5, 14.3).
 
     This is the explicitly-invoked publish step — never part of drafting. The
@@ -335,7 +335,7 @@ def publish_advisory(
 
 
 def run_evacuation_route(
-    origin: dict,
+    origin: dict[str, Any],
     *,
     area: str | None = None,
     query: str | None = None,
@@ -369,7 +369,7 @@ def handle_call_turn(
     *,
     is_ai: bool = True,
     thread_id: str | None = None,
-    origin: dict | None = None,
+    origin: dict[str, Any] | None = None,
 ) -> EmergencyCallTurnResult:
     """Run one AI emergency-call turn (Req 7).
 
@@ -386,13 +386,19 @@ def request_handover(
     *,
     requester_id: str | None = None,
     extracted: dict[str, Any] | None = None,
+    thread_id: str | None = None,
 ) -> EmergencyCallTurnResult:
     """Request human handover for an AI call room (Req 7.6, 7.7).
 
     Delegates to the agent, which emits the handover signal and flips
     ``voice_rooms.is_ai``. Returns a validated :class:`EmergencyCallTurnResult`.
     """
-    return _request_handover(room_id, requester_id=requester_id, extracted=extracted)
+    return _request_handover(
+        room_id,
+        requester_id=requester_id,
+        extracted=extracted,
+        thread_id=thread_id,
+    )
 
 
 def end_call(
@@ -418,10 +424,10 @@ def end_call(
 
 
 def run_full_response(
-    incident: dict,
+    incident: dict[str, Any],
     *,
     thread_id: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Validate then run the full-response supervisor workflow (Req 8, 14.1).
 
     Sequences a Verified incident through Risk Assessment and the fan-out to

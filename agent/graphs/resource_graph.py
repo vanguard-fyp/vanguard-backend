@@ -65,7 +65,7 @@ def build_resource_graph() -> Any:
         The compiled LangGraph graph, checkpointed with the shared saver, ready
         to ``invoke`` with an initial :class:`ResourceState`.
     """
-    graph: StateGraph = StateGraph(ResourceState)
+    graph = StateGraph(ResourceState)  # pyrefly: ignore[bad-specialization]  # TypedDict states are valid for LangGraph; checker limitation
 
     graph.add_node(_PARSE, parse_request)
     graph.add_node(_INVENTORY, get_inventory)

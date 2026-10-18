@@ -147,6 +147,7 @@ class IncidentBase(BaseModel):
             data["coordinates"] = (data.pop("lat"), data.pop("lng"))
         if isinstance(data, dict) and data.get("field_verification") is None:
             data = dict(data)
+            # pyrefly: ignore[implicit-any-empty-container]
             data["field_verification"] = {}
         return data
 

@@ -21,6 +21,8 @@ projection (Req 11.2, 11.3).
 
 from __future__ import annotations
 
+from typing import Any
+
 from agent.state.risk_state import RiskState
 from agent.tools import population
 
@@ -55,7 +57,7 @@ def project_impact(state: RiskState) -> RiskState:
     inputs = state.get("scoring_inputs") or {}
     context = state.get("incident_context") or {}
     if not isinstance(context, dict):
-        context = {}
+        context = dict[str, Any]()
 
     district = _first_str(
         inputs.get("district"), context.get("district"), context.get("state")

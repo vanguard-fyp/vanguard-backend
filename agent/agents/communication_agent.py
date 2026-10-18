@@ -72,7 +72,7 @@ def _result_from_draft(
 
 
 def run_advisory_draft(
-    incident: dict,
+    incident: dict[str, Any],
     *,
     thread_id: str | None = None,
 ) -> AdvisoryDraftResult:
@@ -129,7 +129,7 @@ def publish_advisory(
     issued_by_user_id: str,
     thread_id: str | None = None,
     target: dict[str, Any] | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Publish a reviewed advisory through the HIL-gated ``publish`` node.
 
     This is a separate, explicitly-invoked step (never part of the draft graph).

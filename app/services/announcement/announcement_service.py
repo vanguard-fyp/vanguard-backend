@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional, cast
+from typing import Any, Dict, List, Optional, Tuple, cast
 import uuid
 from fastapi import HTTPException
 
@@ -54,7 +54,7 @@ def list_announcements_page(
     category: Optional[str] = None,
     severity: Optional[str] = None,
     sort: str = "latest",
-) -> tuple:
+) -> Tuple[List[Dict[str, Any]], int]:
     """Server-side page and filtered total.
 
     ``sort``: ``latest`` (issued_at desc) or ``active`` (active first, then
@@ -118,11 +118,15 @@ def canonicalise_targets(
     if not areas:
         raise HTTPException(status_code=503, detail="Administrative area data is unavailable; targeting cannot be validated.")
     norm = aas._norm_name
-    states = {norm(a.get("state")): a.get("state") for a in areas}
+    states: dict[str, str] = {norm(a.get("state")): str(a["state"]) for a in areas if a.get("state")}
     if not target_state or norm(target_state) not in states:
         raise HTTPException(status_code=422, detail=f"Unknown target state '{target_state}'.")
     canonical_state = states[norm(target_state)]
-    in_state = {norm(a.get("district")): a.get("district") for a in areas if norm(a.get("state")) == norm(target_state)}
+    in_state: dict[str, str] = {
+        norm(a.get("district")): str(a["district"])
+        for a in areas
+        if a.get("district") and norm(a.get("state")) == norm(target_state)
+    }
     districts: List[str] = []
     if target_type == "District":
         if not target_districts:
@@ -171,7 +175,7 @@ def create_announcement(payload: AnnouncementCreate, issuer: Optional[Dict[str, 
         clear_cache()
         created = _enrich_with_issuer(supabase, res.data[0])
         logger.info(f"Published broadcast {created.get('display_id')}: {payload.title}")
-        return cast(Dict[str, Any], created)
+        return created
     except HTTPException:
         raise
     except Exception as e:
@@ -203,7 +207,7 @@ def update_announcement(announcement_id: str, payload: AnnouncementUpdate) -> Di
         clear_cache()
         updated = _enrich_with_issuer(supabase, res.data[0])
         logger.info(f"Updated announcement {announcement_id}: {list(data.keys())}")
-        return cast(Dict[str, Any], updated)
+        return updated
     except HTTPException:
         raise
     except Exception as e:
@@ -212,14 +216,22 @@ def update_announcement(announcement_id: str, payload: AnnouncementUpdate) -> Di
 
 
 def delete_announcement(announcement_id: str) -> None:
-    """Delete or withdraw an official public announcement."""
+    """Soft-delete a public announcement by deactivating it (sets active=False).
+
+    The row is kept in the database for audit purposes; it is simply hidden from
+    active listings. Use active=False to filter it out in list queries.
+    """
     supabase = require_supabase()
     try:
-        supabase.table("announcements").delete().eq("id", announcement_id).execute()
+        now = get_myr_now_iso()
+        supabase.table("announcements").update({
+            "active": False,
+            "updated_at": now,
+        }).eq("id", announcement_id).execute()
         clear_cache()
-        logger.info(f"Deleted announcement {announcement_id}")
+        logger.info(f"Soft-deleted announcement {announcement_id} (active=False)")
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Supabase announcement delete error: {e}")
+        logger.error(f"Supabase announcement soft-delete error: {e}")
         raise HTTPException(status_code=500, detail=str(e))

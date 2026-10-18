@@ -11,7 +11,7 @@ change takes effect within a minute everywhere without a restart; if the table
 cannot be read, the last good values (or the defaults) are used.
 """
 
-from __future__ import annotations
+from typing import cast
 
 import threading
 import time
@@ -150,12 +150,12 @@ def _rows() -> dict[str, dict[str, Any]]:
     now = time.monotonic()
     with _lock:
         if now - _cache["at"] < CACHE_SECONDS:
-            return _cache["rows"]
+            return cast(dict[str, dict[str, Any]], _cache["rows"])
     try:
         rows = _load_rows()
     except Exception as exc:  # noqa: BLE001 — keep last good values / defaults
         logger.warning("system settings unavailable, using last known values: %s", exc)
-        rows = _cache["rows"]
+        rows = cast(dict[str, dict[str, Any]], _cache["rows"])
     with _lock:
         _cache.update(at=now, rows=rows)
     return rows
@@ -221,7 +221,7 @@ def list_settings() -> dict[str, Any]:
         available = True
     except Exception as exc:  # noqa: BLE001
         logger.warning("system settings table unavailable: %s", exc)
-        rows, available = {}, False
+        rows, available = dict[str, dict[str, Any]](), False
     names = _user_names({str(r["updated_by"]) for r in rows.values() if r.get("updated_by")})
     items = []
     for d in REGISTRY:

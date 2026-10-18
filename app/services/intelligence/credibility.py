@@ -186,11 +186,11 @@ def _conditions_signal(family: str, obs: dict[str, Any]) -> dict[str, Any] | Non
         heavy = _f(rain.get("heavy_rain_threshold_mm_24h")) or 50.0
         past7 = _f(surface.get("rain_past_7_days_mm"))
         today, median = _f(river.get("today_m3s")), _f(river.get("recent_median_m3s") or river.get("past_week_median_m3s"))
-        elevated = today is not None and median not in (None, 0) and today / median >= 1.5
+        elevated = today is not None and median is not None and median != 0 and today / median >= 1.5
         wet = (r24 is not None and r24 >= heavy * 0.5) or (past7 is not None and past7 >= 100)
         if elevated or wet:
             bits = []
-            if elevated:
+            if elevated and today is not None and median:
                 bits.append(f"river flow {today / median:.1f}x the past-week median")
             if r24 is not None:
                 bits.append(f"{r24:.0f} mm rain forecast in 24 h")
@@ -305,7 +305,7 @@ def _fetch_images(supabase: Any, refs: list[str]) -> tuple[list[tuple[bytes, str
     for ref in refs:
         if len(images) >= _MAX_IMAGES:
             break
-        ref = str(ref or "")
+        ref = ref or ""
         lower = ref.lower().split("?")[0]
         if lower.endswith((".mp4", ".mov", ".webm", ".m4v")):
             continue  # videos are not analysed
@@ -403,8 +403,8 @@ def _photo_signals(supabase: Any, incident: dict[str, Any]) -> tuple[list[dict[s
 # ─── entry ──────────────────────────────────────────────────────────────────
 
 def _suggestion(verdict: str, signals: list[dict[str, Any]], is_official: bool) -> str:
-    supports = [s["label"].lower() for s in signals if s["effect"] == "supports"]
-    weakens = [s["label"].lower() for s in signals if s["effect"] == "weakens"]
+    supports = [str(s["label"]).lower() for s in signals if s["effect"] == "supports"]
+    weakens = [str(s["label"]).lower() for s in signals if s["effect"] == "weakens"]
     if verdict == "Likely genuine":
         return "Likely real (" + ", ".join(supports[:3]) + "). Prioritise response; confirm on scene as usual."
     if verdict == "Possibly false":

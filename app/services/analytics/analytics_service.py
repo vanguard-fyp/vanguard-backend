@@ -2,7 +2,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple, cast
 from fastapi import HTTPException
 
 
@@ -11,6 +11,8 @@ from app.core.cache import ttl_cache
 from app.core.logger import logger
 
 _executor = ThreadPoolExecutor(max_workers=8)
+# Outer tasks (a whole year's stats) that themselves submit to _executor.
+_outer = ThreadPoolExecutor(max_workers=4)
 
 
 @ttl_cache(ttl_seconds=10.0)
@@ -35,11 +37,11 @@ def get_kpi_trends() -> Dict[str, Any]:
     supabase = require_supabase()
     try:
         f_inc = _executor.submit(
-            lambda: supabase.table("incidents").select("occurred_at, affected_population, field_verification").execute()
+            lambda: supabase.table("incidents").select("id, occurred_at, affected_population, field_verification").execute()
         )
         f_mis = _executor.submit(lambda: supabase.table("missions").select("created_at").execute())
-        inc_rows = f_inc.result().data or []
-        mis_rows = f_mis.result().data or []
+        inc_rows = cast(List[Dict[str, Any]], f_inc.result().data or [])
+        mis_rows = cast(List[Dict[str, Any]], f_mis.result().data or [])
 
         myt = timezone(timedelta(hours=8))
         now = datetime.now(myt)
@@ -89,10 +91,11 @@ def get_kpi_trends() -> Dict[str, Any]:
             (t, r) for t, r in incidents
             if not (isinstance(fv := r.get("field_verification") or {}, dict) and fv.get("affected_population") == "unknown")
         ]
-        history: Dict[str, List[tuple]] = defaultdict(list)
+        history: Dict[str, List[Tuple[datetime, int]]] = defaultdict(list)
         ids = [str(r["id"]) for _, r in known if r.get("id")]
         if ids:
-            snaps = (
+            snaps = cast(
+                List[Dict[str, Any]],
                 supabase.table("incident_impact_snapshots").select("incident_id, affected_population, recorded_at")
                 .in_("incident_id", ids).execute().data or []
             )
@@ -103,7 +106,7 @@ def get_kpi_trends() -> Dict[str, Any]:
             for h in history.values():
                 h.sort(key=lambda x: x[0])
 
-        pop_series = []
+        pop_series: List[int] = []
         for b in starts:
             bucket_end = b + step
             total = 0
@@ -171,7 +174,12 @@ def get_activity_feed() -> List[Dict[str, Any]]:
         ann_res = f_ann.result()
         req_res = f_req.result()
 
-        for item in (inc_res.data or []):
+        inc_rows = cast(List[Dict[str, Any]], inc_res.data or [])
+        mis_rows = cast(List[Dict[str, Any]], mis_res.data or [])
+        ann_rows = cast(List[Dict[str, Any]], ann_res.data or [])
+        req_rows = cast(List[Dict[str, Any]], req_res.data or [])
+
+        for item in inc_rows:
             ts_raw = item.get("occurred_at", "")
             sev = item.get("severity", "Medium")
             feed.append({
@@ -182,7 +190,7 @@ def get_activity_feed() -> List[Dict[str, Any]]:
                 "actor": "Incident Telemetry",
             })
 
-        for item in (mis_res.data or []):
+        for item in mis_rows:
             # assigned_at lives in mission_assignments; fall back to mission created_at
             asgn_list = item.get("mission_assignments") or []
             first_asgn = asgn_list[0] if isinstance(asgn_list, list) and asgn_list else None
@@ -198,7 +206,7 @@ def get_activity_feed() -> List[Dict[str, Any]]:
                 "actor": agency_val,
             })
 
-        for item in (ann_res.data or []):
+        for item in ann_rows:
             ts_raw = item.get("issued_at", "")
             feed.append({
                 "id": f"EVT-ANN-{item.get('id', '')[-6:]}",
@@ -208,7 +216,7 @@ def get_activity_feed() -> List[Dict[str, Any]]:
                 "actor": "NADMA DG",
             })
 
-        for item in (req_res.data or []):
+        for item in req_rows:
             ts_raw = item.get("requested_at", "")
             rt = item.get("resource_types") or {}
             item_name = (rt.get("name") if isinstance(rt, dict) else None) or "Resource"
@@ -236,7 +244,7 @@ def get_severity_distribution() -> List[Dict[str, Any]]:
     try:
         res = supabase.table("incidents").select("severity").neq("status", "Resolved").neq("status", "Rejected").execute()
         counts: Dict[str, int] = defaultdict(int)
-        for item in (res.data or []):
+        for item in cast(List[Dict[str, Any]], res.data or []):
             counts[item.get("severity", "Medium")] += 1
 
         color_map = {
@@ -339,8 +347,8 @@ def get_resource_utilization() -> List[Dict[str, Any]]:
             .select("quantity_requested, status, justification, resource_types(category)")
             .execute()
         )
-        items = f_it.result().data or []
-        reqs = f_req.result().data or []
+        items = cast(List[Dict[str, Any]], f_it.result().data or [])
+        reqs = cast(List[Dict[str, Any]], f_req.result().data or [])
 
         def _cat(row: Dict[str, Any]) -> str:
             rt = row.get("resource_types") or {}
@@ -364,7 +372,7 @@ def get_resource_utilization() -> List[Dict[str, Any]]:
             "Emergency supplies": "#a78bfa",
             "Rescue equipment": "#f43f5e",
         }
-        results = []
+        results: List[Dict[str, Any]] = []
         for cat in sorted(set(stock) | set(allocated)):
             total = stock[cat] + allocated[cat]
             if total <= 0:
@@ -410,9 +418,9 @@ def get_network_graph() -> Dict[str, Any]:
         team_res = f_team.result()
         mis_res = f_mis.result()
 
-        incidents = inc_res.data or []
-        teams = team_res.data or []
-        missions = mis_res.data or []
+        incidents = cast(List[Dict[str, Any]], inc_res.data or [])
+        teams = cast(List[Dict[str, Any]], team_res.data or [])
+        missions = cast(List[Dict[str, Any]], mis_res.data or [])
 
         nodes: List[Dict[str, Any]] = [
             {"id": "eoc", "label": "NADMA EOC", "sublabel": "Command Hub", "type": "hub", "x": 320, "y": 210, "status": "Active"},
@@ -507,8 +515,8 @@ def _myt(dt: datetime) -> datetime:
 
 def _year_incidents(supabase: Any, year: str, columns: str) -> List[Dict[str, Any]]:
     """Incidents whose occurred_at falls in ``year`` (Asia/Kuala_Lumpur); _dt attached."""
-    rows = supabase.table("incidents").select(columns).execute().data or []
-    out = []
+    rows = cast(List[Dict[str, Any]], supabase.table("incidents").select(columns).execute().data or [])
+    out: List[Dict[str, Any]] = []
     for r in rows:
         dt = _parse_iso_datetime(r.get("occurred_at"))
         if dt and str(_myt(dt).year) == str(year):
@@ -570,12 +578,12 @@ def get_disaster_type_distribution(year: Optional[str] = None) -> List[Dict[str,
     """
     supabase = require_supabase()
     try:
-        types = supabase.table("disaster_types").select("name").execute().data or []
+        types = cast(List[Dict[str, Any]], supabase.table("disaster_types").select("name").execute().data or [])
         names = [t["name"] for t in types if t.get("name")]
         if year:
             rows = _year_incidents(supabase, year, "occurred_at, disaster_types(name)")
         else:
-            rows = supabase.table("incidents").select("disaster_types(name)").execute().data or []
+            rows = cast(List[Dict[str, Any]], supabase.table("incidents").select("disaster_types(name)").execute().data or [])
         counts: Dict[str, int] = defaultdict(int)
         for r in rows:
             dt = r.get("disaster_types") or {}
@@ -601,6 +609,20 @@ def get_disaster_type_distribution(year: Optional[str] = None) -> List[Dict[str,
 MAX_DISPATCH_LATENCY_MIN = 7 * 24 * 60
 
 
+@ttl_cache(ttl_seconds=30.0)
+def _latency_rows() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Missions with their assignments, and incident times: fetched once and
+    shared by every year and agency calculation."""
+    supabase = require_supabase()
+    f_mis = _executor.submit(
+        lambda: supabase.table("missions")
+        .select("id, incident_id, mission_assignments(team_id, assigned_at, rescue_teams(agency))")
+        .execute()
+    )
+    f_inc = _executor.submit(lambda: supabase.table("incidents").select("id, occurred_at").execute())
+    return cast(List[Dict[str, Any]], f_mis.result().data or []), cast(List[Dict[str, Any]], f_inc.result().data or [])
+
+
 def _dispatch_latencies(year: Optional[str] = None, excluded: Optional[Dict[str, int]] = None) -> List[Dict[str, Any]]:
     """Minutes from an incident occurring to each team's first assignment to it.
 
@@ -610,19 +632,13 @@ def _dispatch_latencies(year: Optional[str] = None, excluded: Optional[Dict[str,
     treated as data errors and excluded; when ``excluded`` is given, the number
     of excluded (incident, team) pairs per agency is written into it.
     """
-    supabase = require_supabase()
-    f_mis = _executor.submit(
-        lambda: supabase.table("missions")
-        .select("id, incident_id, mission_assignments(team_id, assigned_at, rescue_teams(agency))")
-        .execute()
-    )
-    f_inc = _executor.submit(lambda: supabase.table("incidents").select("id, occurred_at").execute())
+    mission_rows, incident_rows = _latency_rows()
     occurred = {
-        str(r["id"]): dt for r in (f_inc.result().data or []) if (dt := _parse_iso_datetime(r.get("occurred_at")))
+        str(r["id"]): dt for r in incident_rows if (dt := _parse_iso_datetime(r.get("occurred_at")))
     }
-    first: Dict[tuple, Dict[str, Any]] = {}
-    rejected: Dict[tuple, str] = {}
-    for m in f_mis.result().data or []:
+    first: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    rejected: Dict[Tuple[str, str], str] = {}
+    for m in mission_rows:
         t0 = occurred.get(str(m.get("incident_id")))
         if not t0 or (year and str(_myt(t0).year) != str(year)):
             continue
@@ -743,7 +759,7 @@ def get_state_heatmap(year: str = "2026") -> List[Dict[str, Any]]:
                 if t_end and t_end >= r["_dt"]:
                     s_["hours"].append((t_end - r["_dt"]).total_seconds() / 3600.0)
 
-        results = []
+        results: List[Dict[str, Any]] = []
         for st in list(MALAYSIA_ALL_STATES) + [s for s in stats if s not in MALAYSIA_ALL_STATES]:
             s_ = stats.get(st)
             if not s_:
@@ -798,7 +814,14 @@ def get_analytics_summary(year: str = "2026") -> Dict[str, Any]:
             "resp_samples": len(lat),
         }
 
-    cur, prev = _year_stats(year), _year_stats(prior)
+    f_cur, f_prev = _outer.submit(_year_stats, year), _outer.submit(_year_stats, prior)
+    cur, prev = f_cur.result(), f_prev.result()
+    cur_total = float(cur["total"])
+    prev_total = float(prev["total"])
+    cur_rate = cur.get("rate")
+    prev_rate = prev.get("rate")
+    cur_resp = cur.get("resp")
+    prev_resp = prev.get("resp")
     return {
         "year": str(year),
         "comparison_year": prior,
@@ -808,11 +831,11 @@ def get_analytics_summary(year: str = "2026") -> Dict[str, Any]:
         "total_affected_reported": cur["affected"],
         "avg_response_time_min": cur["resp"],
         "response_samples": cur["resp_samples"],
-        "incident_trend_pct": _pct_change(cur["total"], prev["total"]),
+        "incident_trend_pct": _pct_change(cur_total, prev_total),
         "resolution_rate_improvement_pct": (
-            round(cur["rate"] - prev["rate"], 1) if cur["rate"] is not None and prev["rate"] is not None else None
+            round(float(cur_rate) - float(prev_rate), 1) if cur_rate is not None and prev_rate is not None else None
         ),
         "response_time_delta_min": (
-            cur["resp"] - prev["resp"] if cur["resp"] is not None and prev["resp"] is not None else None
+            int(cur_resp) - int(prev_resp) if cur_resp is not None and prev_resp is not None else None
         ),
     }

@@ -15,6 +15,8 @@ body and only invoked at runtime, so this module imports without an API key.
 
 from __future__ import annotations
 
+from typing import Any
+
 from app.core.logger import logger
 from agent.prompts.disaster.media_authenticity import (
     build_media_authenticity_prompt,
@@ -50,7 +52,7 @@ def has_media(raw_input: object) -> bool:
     return False
 
 
-def _collect_media_refs(raw_input: dict) -> str:
+def _collect_media_refs(raw_input: dict[str, Any]) -> str:
     """Flatten media references into a short, readable block for the prompt."""
     refs: list[str] = []
     for key in _MEDIA_KEYS:

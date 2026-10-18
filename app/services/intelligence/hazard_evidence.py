@@ -246,8 +246,12 @@ def collect(family: str, lat: float | None, lng: float | None, hours: int = 72) 
     if lat is not None and lng is not None:
         jobs = _fetchers(family, needs, lat, lng, hours)
         # river differs by family (30-day window for drought), so it is cached per family
-        jobs = {k: (lambda k=k, f=f: _cached_fetch(f"{k}:{family if k == 'river' else ''}:{hours}", lat, lng, f))
-                for k, f in jobs.items()}
+        la, lo = float(lat), float(lng)
+
+        def cached(k: str, f: Callable[[], Any]) -> Callable[[], Any]:
+            return lambda: _cached_fetch(f"{k}:{family if k == 'river' else ''}:{hours}", la, lo, f)
+
+        jobs = {k: cached(k, f) for k, f in jobs.items()}
         jobs["shelters"] = lambda: _nearby_shelters(lat, lng)
         with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
             futures = {k: pool.submit(f) for k, f in jobs.items()}
@@ -349,7 +353,7 @@ def river_at_offset(river: Any, h: int) -> tuple[float, float] | None:
     return float(vals[idx]), round(float(vals[idx]) / today, 2)
 
 
-def _count(series: list[Any] | None, h: int, pred) -> int | None:
+def _count(series: list[Any] | None, h: int, pred: Callable[[Any], bool]) -> int | None:
     if series is None or h > len(series):
         return None
     return sum(1 for v in series[:h] if v is not None and pred(v))
@@ -409,7 +413,7 @@ def trajectory(family: str, inputs: HazardInputs, now_key: str | None = None) ->
                     terms.append(max(0.0, rv[1] - 1.0))
                     parts.append(f"river {rv[0]:,.0f} m³/s ({rv[1]:g}× today)")
             if family == "storm" and cond:
-                gusts = _count(cond.gust_kmh, h, lambda g: g >= severe_gust) if h else 0
+                gusts = _count(cond.gust_kmh, h, lambda g: float(g) >= severe_gust) if h else 0
                 if gusts is not None:
                     terms.append(gusts / GUST_HOURS_FOR_DOUBLING)
                     parts.append(f"{gusts} h of damaging gusts")
@@ -503,6 +507,10 @@ def _hotspot_summary(hs: Any) -> dict[str, Any] | None:
     }
 
 
+def _magnitude(event: dict[str, Any]) -> float:
+    return float(event["mag"])
+
+
 def _quake_summary(q: Any) -> dict[str, Any] | None:
     """Recent tremors near the incident (aftershock activity)."""
     if q is None:
@@ -511,7 +519,8 @@ def _quake_summary(q: Any) -> dict[str, Any] | None:
 
     now = _dt.now(timezone.utc)
     last24 = [e for e in q.events if (now - _dt.fromisoformat(e["time"])).total_seconds() <= 86400]
-    largest = max(q.events, key=lambda e: e["mag"], default=None)
+    events: list[dict[str, Any]] = list(q.events)
+    largest = max(events, key=_magnitude, default=None)
     return {
         "count_7d": len(q.events),
         "count_last_24h": len(last24),

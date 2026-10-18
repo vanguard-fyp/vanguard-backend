@@ -15,6 +15,8 @@ called at runtime.
 
 from __future__ import annotations
 
+from typing import Any
+
 from app.core.logger import logger
 from agent.nodes.incident.validate import extract_report_text
 from agent.state.incident_state import IncidentState
@@ -114,7 +116,7 @@ def extract_location(state: IncidentState) -> IncidentState:
     report_text = extract_report_text(state.get("raw_input"))
     place, llm_state, llm_district = _extract_place_with_llm(report_text)
 
-    location: dict = dict(state.get("location") or {})
+    location: dict[str, Any] = dict(state.get("location") or {})
     partial = False
 
     if not place:

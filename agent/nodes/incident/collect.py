@@ -13,6 +13,8 @@ without any API key or network access.
 
 from __future__ import annotations
 
+from typing import Any
+
 from agent.state.incident_state import IncidentState
 
 __all__ = ["collect", "ACCEPTED_SOURCES"]
@@ -100,7 +102,7 @@ def collect(state: IncidentState) -> IncidentState:
     """
     raw_input = state.get("raw_input")
     if not isinstance(raw_input, dict):
-        raw_input = {}
+        raw_input = dict[str, Any]()
     else:
         # Shallow copy so we never mutate the caller's original dict in place.
         raw_input = dict(raw_input)

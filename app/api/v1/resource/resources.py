@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union, cast
 
 from fastapi import APIRouter, Depends, Query, status
 
@@ -136,7 +136,8 @@ def explain_request_recommendation(
 ) -> Dict[str, Any]:
     """Officer-requested LLM wording of the recommendation. Cached per stock situation,
     so repeated clicks do not call the model again."""
-    return advisory_service.get_request_recommendation(request_id, explain=True)["explanation"]
+    rec = advisory_service.get_request_recommendation(request_id, explain=True)
+    return cast(Dict[str, Any], rec["explanation"])
 
 
 @router.post("/requests/{request_id}/approve", response_model=ResourceRequestResponse)

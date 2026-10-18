@@ -200,3 +200,198 @@ def forward(state: str | None, district: str | None, postcode: str | None) -> di
 
 
 __all__ = ["reverse", "forward", "in_malaysia"]
+
+
+# How useful each kind of place is as a map destination (higher first).
+_TYPE_RANK = {
+    "district": 100, "state": 98, "city": 95, "town": 92, "county": 88, "municipality": 88,
+    "suburb": 80, "village": 78, "quarter": 74, "neighbourhood": 72, "hamlet": 70, "locality": 68,
+    "island": 66, "river": 60, "station": 58, "hospital": 56, "school": 50, "road": 40,
+}
+_TYPE_LABEL = {
+    "district": "District", "state": "State", "city": "City", "town": "Town", "county": "District",
+    "municipality": "Municipality", "suburb": "Area", "village": "Village", "quarter": "Area",
+    "neighbourhood": "Neighbourhood", "hamlet": "Village", "locality": "Locality", "island": "Island",
+    "river": "River", "station": "Station", "hospital": "Hospital", "school": "School", "road": "Road",
+}
+_area_index: dict[str, Any] = {"rows": [], "at": 0.0}
+
+
+def _area_rows() -> list[dict[str, Any]]:
+    """District/state names with centroids (small, cached 1 h) for instant local matches."""
+    cached: list[dict[str, Any]] = _area_index["rows"]
+    if cached and time.time() - _area_index["at"] < 3600:
+        return cached
+    try:
+        from app.services.base import require_supabase
+
+        rows = (
+            require_supabase().table("administrative_areas")
+            .select("id, state, district, centroid_lat, centroid_lng").execute().data or []
+        )
+        _area_index["rows"], _area_index["at"] = rows, time.time()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("administrative area index unavailable: %s", exc)
+    rows: list[dict[str, Any]] = _area_index["rows"]
+    return rows
+
+
+def _match_strength(name: str, q: str) -> int:
+    n, qq = name.lower(), q.lower()
+    if n == qq:
+        return 40
+    if n.startswith(qq):
+        return 25
+    if all(t in n for t in qq.split()):
+        return 12
+    return 0
+
+
+def _relevant(name: str, address: str, q: str) -> bool:
+    """A result is relevant when the query's words appear in it, or its name is a close spelling."""
+    from difflib import SequenceMatcher
+
+    text = f"{name} {address}".lower()
+    words = [w for w in q.lower().split() if len(w) >= 3]
+    if words and all(w in text for w in words):
+        return True
+    n = name.lower()
+    best = max((SequenceMatcher(None, w, part).ratio() for w in words or [q.lower()] for part in n.split() or [n]), default=0)
+    return SequenceMatcher(None, q.lower(), n).ratio() >= 0.75 or (len(words) == 1 and best >= 0.8)
+
+
+def _local_areas(q: str) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    states_seen: set[str] = set()
+    for r in _area_rows():
+        lat, lng = r.get("centroid_lat"), r.get("centroid_lng")
+        if lat is None or lng is None:
+            continue
+        d, st = str(r.get("district") or ""), str(r.get("state") or "")
+        m = _match_strength(d, q)
+        if m:
+            out.append({"id": f"area-{r.get('id')}", "name": d, "address": st, "display_name": f"{d}, {st}",
+                        "type": "district", "lat": float(lat), "lng": float(lng), "_score": _TYPE_RANK["district"] + m})
+        ms = _match_strength(st, q)
+        if ms and st not in states_seen:
+            states_seen.add(st)
+            # State centre = mean of its district centroids.
+            pts = [(float(x["centroid_lat"]), float(x["centroid_lng"])) for x in _area_rows()
+                   if x.get("state") == st and x.get("centroid_lat") is not None]
+            if pts:
+                out.append({"id": f"state-{st}", "name": st, "address": "Malaysia", "display_name": f"{st}, Malaysia",
+                            "type": "state", "lat": sum(p[0] for p in pts) / len(pts), "lng": sum(p[1] for p in pts) / len(pts),
+                            "_score": _TYPE_RANK["state"] + ms})
+    return out
+
+
+def search_places(query: str, limit: int = 6) -> list[dict[str, Any]]:
+    """Free-text place search inside Malaysia, ranked so useful destinations come first.
+
+    1. Malaysia's own district and state list (instant, exact names).
+    2. Photon (OpenStreetMap, typo-tolerant), then Nominatim as a fallback.
+    Results are ranked by place kind (district/town before roads and buildings)
+    and by how well the name matches, and duplicates are merged. Everything goes
+    through the backend (no browser CORS block) and is cached."""
+    q = " ".join((query or "").split())[:100]
+    if len(q) < 2:
+        return []
+    limit = max(1, min(limit, 10))
+    results = _local_areas(q)
+    osm = _photon_search(q, 10)
+    if not osm:
+        osm = _nominatim_search(q, 10)
+    for r in osm:
+        name = str(r.get("name") or "")
+        # Keep typo matches ("kelntan" -> Kelantan) but drop loose ones ("flood" -> "Food Avenue").
+        if not _relevant(name, str(r.get("address") or ""), q):
+            continue
+        kind = str(r.get("type") or "")
+        r["_score"] = _TYPE_RANK.get(kind, 45) + _match_strength(name, q)
+        results.append(r)
+    # Merge duplicates: same name within ~3 km, keeping the better-ranked one.
+    results.sort(key=lambda r: r["_score"], reverse=True)
+    kept: list[dict[str, Any]] = []
+    for r in results:
+        # Areas (district/state/city) of the same name are one destination even ~30 km apart.
+        def near(k: dict[str, Any]) -> float:
+            wide = {"district", "state", "city", "town", "county"}
+            return 0.3 if (k.get("type") in wide or r.get("type") in wide) else 0.03
+        if any(str(k["name"]).lower() == str(r["name"]).lower() and abs(k["lat"] - r["lat"]) < near(k) and abs(k["lng"] - r["lng"]) < near(k) for k in kept):
+            continue
+        kept.append(r)
+    for r in kept:
+        r["kind_label"] = _TYPE_LABEL.get(str(r.get("type") or ""), "Place")
+        r.pop("_score", None)
+    return kept[:limit]
+
+
+def _nominatim_search(q: str, limit: int) -> list[dict[str, Any]]:
+    rows = _nominatim("search", {"q": q, "countrycodes": "my", "limit": limit, "addressdetails": 0}) or []
+    out: list[dict[str, Any]] = []
+    for r in rows if isinstance(rows, list) else []:
+        try:
+            lat, lng = float(r.get("lat")), float(r.get("lon"))
+        except (TypeError, ValueError):
+            continue
+        if not in_malaysia(lat, lng):
+            continue
+        name = str(r.get("display_name") or "")
+        head, _, rest = name.partition(", ")
+        out.append({
+            "id": str(r.get("place_id") or f"{lat},{lng}"),
+            "name": r.get("name") or head,
+            "address": rest,
+            "display_name": name,
+            "type": r.get("type") or r.get("category"),
+            "lat": lat,
+            "lng": lng,
+        })
+    return out
+
+
+_PHOTON = "https://photon.komoot.io/api/"
+
+
+def _photon_search(q: str, limit: int) -> list[dict[str, Any]]:
+    """Fallback place search (Photon, OpenStreetMap data, no key), limited to Malaysia."""
+    key = f"photon?{q}&{limit}"
+    hit = _CACHE.get(key)
+    if hit and time.time() - hit[0] < _CACHE_TTL:
+        cached: list[dict[str, Any]] = hit[1]
+        return cached
+    a, b, c, d = _MALAYSIA_BBOX
+    try:
+        r = httpx.get(
+            _PHOTON,
+            params={"q": q, "limit": max(1, min(limit, 10)), "bbox": f"{b},{a},{d},{c}", "lang": "en"},
+            headers={"User-Agent": _ua()},
+            timeout=_TIMEOUT,
+        )
+        r.raise_for_status()
+        features = r.json().get("features") or []
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Photon search failed: %s", exc)
+        return []
+    out: list[dict[str, Any]] = []
+    for f in features:
+        props = f.get("properties") or {}
+        coords = (f.get("geometry") or {}).get("coordinates") or []
+        if len(coords) < 2 or str(props.get("countrycode", "")).upper() != "MY":
+            continue
+        lng, lat = float(coords[0]), float(coords[1])
+        if not in_malaysia(lat, lng):
+            continue
+        name = props.get("name") or props.get("street") or props.get("city") or "Unnamed place"
+        address = ", ".join(str(x) for x in (props.get("street"), props.get("city"), props.get("county"), props.get("state"), props.get("postcode")) if x and x != name)
+        out.append({
+            "id": f"{props.get('osm_type', '')}{props.get('osm_id', '')}" or f"{lat},{lng}",
+            "name": name,
+            "address": address,
+            "display_name": ", ".join(x for x in (name, address) if x),
+            "type": "road" if props.get("osm_key") == "highway" else props.get("osm_value"),
+            "lat": lat,
+            "lng": lng,
+        })
+    _CACHE[key] = (time.time(), out)
+    return out

@@ -20,7 +20,7 @@ Supabase or Gemini access occurs.
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from agent.graphs.incident_graph import build_incident_graph
 from agent.models.schemas import IncidentIntelligenceResult
@@ -54,12 +54,16 @@ def _coerce_float(value: Any) -> float | None:
         return None
 
 
-def _normalise_severity(value: Any) -> str | None:
+_Severity = Literal["Critical", "High", "Medium", "Low"]
+_SEVERITY_LABELS: tuple[_Severity, ...] = ("Critical", "High", "Medium", "Low")
+
+
+def _normalise_severity(value: Any) -> _Severity | None:
     """Return a canonical severity label matching the schema, or ``None``."""
     if not isinstance(value, str):
         return None
     needle = value.strip().lower()
-    for label in ("Critical", "High", "Medium", "Low"):
+    for label in _SEVERITY_LABELS:
         if label.lower() == needle:
             return label
     return None
@@ -72,9 +76,9 @@ def _validation_error(final: dict[str, Any]) -> str | None:
 
 
 def run_incident_intelligence(
-    raw_input: dict,
+    raw_input: dict[str, Any],
     *,
-    user: dict | None = None,
+    user: dict[str, Any] | None = None,
     thread_id: str | None = None,
 ) -> IncidentIntelligenceResult:
     """Run the incident intake graph and return a validated result (Req 1.15).
@@ -125,9 +129,9 @@ def run_incident_intelligence(
 
 
 def run_scoped_insights(
-    incidents: list[dict],
-    scope: dict | None = None,
-) -> list[dict]:
+    incidents: list[dict[str, Any]],
+    scope: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
     """Pre-filter incidents to Scoped_Insights before any LLM call (Req 1.13).
 
     This is pure code: an incident is kept when it is active and at/above the
@@ -147,11 +151,11 @@ def run_scoped_insights(
 
 
 def run_prediction_scan(
-    context: dict | None = None,
+    context: dict[str, Any] | None = None,
     *,
-    user: dict | None = None,
+    user: dict[str, Any] | None = None,
     thread_id: str | None = None,
-) -> dict | None:
+) -> dict[str, Any] | None:
     """Run the emerging-hazard scan and persist results to ``hazard_predictions``.
 
     Predictions are no longer written into the factual ``incidents`` table; an

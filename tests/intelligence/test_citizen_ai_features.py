@@ -426,3 +426,17 @@ def test_call_turn_api_wrapper_passes_gps() -> None:
 
     r = handle_call_turn("room-test-gps", "talk to a human please", origin={"lat": 3.05, "lng": 101.69})
     assert r.handover_suggested is True
+
+
+def test_request_handover_accepts_thread_id() -> None:
+    """The API calls agent.app.entrypoints.request_handover forwarding thread_id."""
+    from agent.app.entrypoints import request_handover
+
+    result = request_handover(
+        "room-test-handover",
+        requester_id="user-123",
+        extracted={"hazard_type": "flood"},
+        thread_id="custom-thread-id",
+    )
+    assert result.handover_requested is True
+

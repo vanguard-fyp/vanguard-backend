@@ -77,8 +77,9 @@ def fetch_watch_data() -> dict[str, Any]:
     """{"areas", "conditions", "river", "fires", "fetched_at"} for every district centre."""
     now = time.monotonic()
     with _lock:
-        if _cache["data"] is not None and now - _cache["at"] < REFRESH_SECONDS:
-            return _cache["data"]
+        cached: dict[str, Any] | None = _cache["data"]
+        if cached is not None and now - _cache["at"] < REFRESH_SECONDS:
+            return cached
     from agent.tools import weather
     from app.services import administrative_area_service as aas
 
@@ -119,7 +120,7 @@ def _first_hour(series: list[Any], threshold: float, *, cumulative: bool, factor
 
 def _score(intensity: float, agreeing: int) -> int:
     base = 55 + 30 * min(1.0, max(0.0, intensity - 1.0))
-    return int(min(100, round(base + (10 if agreeing >= 2 else 0))))
+    return min(100, round(base + (10 if agreeing >= 2 else 0)))
 
 
 def _river_peak(river: Any, window_hours: float | None = None) -> tuple[float, int] | None:
@@ -329,7 +330,7 @@ def compute_forecast_candidates() -> tuple[list[dict[str, Any]], dict[str, bool]
     for (fam, state), hits in by_key.items():
         hits.sort(key=lambda x: (-x[1]["score"], -x[1]["intensity"]))
         worst_area, worst = hits[0]
-        pops = [int(a["population"]) for a, _ in hits if isinstance(a.get("population"), int)]
+        pops: list[int] = [a["population"] for a, _ in hits if isinstance(a.get("population"), int)]
         uncertainty = ["Model forecast for the district centre, not an observation; confirm with MET Malaysia / JPS before acting."]
         if fam in ("flood", "drought") and not available["river"]:
             uncertainty.append("River-flow data unavailable this scan; judged on rainfall only.")

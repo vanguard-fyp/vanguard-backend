@@ -31,7 +31,8 @@ from agent.state.communication_state import CommunicationState
 
 # Allowed enum values, kept in sync with AdvisoryDraftResult / announcements.
 _CATEGORIES = ("Emergency Alert", "Evacuation Order", "Safety Announcement")
-_SEVERITIES = ("Critical", "High", "Medium", "Low")
+_Severity = Literal["Critical", "High", "Medium", "Low"]
+_SEVERITIES: tuple[_Severity, ...] = ("Critical", "High", "Medium", "Low")
 _SCOPES = ("State", "District", "Radius")
 
 _TITLE_MAX = 120
@@ -56,7 +57,7 @@ def _clamp_text(value: str, limit: int) -> str:
     return cleaned[:limit]
 
 
-def _normalise_severity(raw: Any) -> str:
+def _normalise_severity(raw: Any) -> _Severity:
     """Map an arbitrary severity string onto an allowed value (default Medium)."""
     text = str(raw or "").strip().lower()
     for allowed in _SEVERITIES:
@@ -68,7 +69,7 @@ def _normalise_severity(raw: Any) -> str:
 def _fallback_draft(
     *,
     disaster_type: str | None,
-    severity: str,
+    severity: _Severity,
     district: str,
     shelters: list[dict[str, Any]] | None,
 ) -> _AdvisoryDraft:
@@ -130,7 +131,7 @@ def draft_advisory(state: CommunicationState) -> CommunicationState:
 
     incident = state.get("incident") or {}
     if not isinstance(incident, dict):
-        incident = {}
+        incident = dict[str, Any]()
     disaster_type = (
         state.get("disaster_type")
         or incident.get("disaster_type")

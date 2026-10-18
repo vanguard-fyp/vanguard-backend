@@ -7,7 +7,7 @@ from typing import Any
 from app.core.logger import logger
 
 
-def get_active_alerts() -> list[dict]:
+def get_active_alerts() -> list[dict[str, Any]]:
     """Current global GDACS alerts (via gdacs_service, with its in-memory cache)."""
     try:
         from app.services.gdacs_service import get_live_global_disasters

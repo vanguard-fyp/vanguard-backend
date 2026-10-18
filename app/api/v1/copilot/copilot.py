@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
 from app.core.security import get_current_user
-from app.services import copilot_service
+from app.services.copilot import copilot_service
 
 router = APIRouter(prefix="/copilot", tags=["EOC AI Copilot & Daily Tasks"])
 
@@ -55,17 +55,18 @@ def _require_operator(current_user: Dict[str, Any] = Depends(get_current_user)) 
 
 @router.get("/tasks", response_model=List[CopilotTask])
 def get_today_tasks(
+    force_refresh: bool = False,
     current_user: Dict[str, Any] = Depends(_require_operator),
-) -> List[Dict[str, Any]]:
+) -> List[CopilotTask]:
     """Retrieve dynamic prioritized task list for the current officer based on live EOC telemetry."""
-    return copilot_service.get_today_focus_tasks(current_user)
+    return copilot_service.get_today_focus_tasks(current_user, force_refresh=force_refresh)  # type: ignore[return-value]
 
 
 @router.post("/chat", response_model=CopilotChatResponse)
 def chat_with_copilot(
     payload: CopilotChatRequest,
     current_user: Dict[str, Any] = Depends(_require_operator),
-) -> Dict[str, Any]:
+) -> CopilotChatResponse:
     """Sentinel chat: deterministic hard guardrails, then the LLM copilot.
 
     Authorisation, message length and prompt-injection checks run before any
@@ -80,12 +81,14 @@ def chat_with_copilot(
 
     verdict = check_input(payload.message)
     if verdict.decision != "allow":
-        return {
-            "reply": verdict.reply or "I can't help with that request.",
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "role": current_user.get("role", ""),
-            "suggestions": [],
-            "guardrail": verdict.decision,
-            "source": "guardrail",
-        }
-    return run_agent_copilot_chat(payload.message, current_user=current_user)
+        return CopilotChatResponse(
+            reply=verdict.reply or "I can't help with that request.",
+            timestamp=datetime.now(timezone.utc).isoformat(),
+            role=current_user.get("role", ""),
+            suggestions=[],
+            guardrail=verdict.decision,
+            source="guardrail",
+        )
+    return CopilotChatResponse.model_validate(
+        run_agent_copilot_chat(payload.message, current_user=current_user)
+    )

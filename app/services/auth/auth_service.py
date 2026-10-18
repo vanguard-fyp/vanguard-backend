@@ -1,3 +1,4 @@
+from typing import cast
 from typing import Any, Dict
 
 from fastapi import HTTPException, status
@@ -35,7 +36,7 @@ def _enrich_user_from_db(supabase: Any, user_id: str) -> Dict[str, Any] | None:
     try:
         res = supabase.table("users").select("*").eq("id", user_id).limit(1).execute()
         if res.data and len(res.data) > 0:
-            return res.data[0]
+            return cast(Dict[str, Any], res.data[0])
     except Exception as e:
         logger.warning(f"Could not enrich user profile from DB: {e}")
     return None

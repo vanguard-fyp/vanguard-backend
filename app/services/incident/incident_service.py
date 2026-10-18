@@ -1,8 +1,10 @@
 import re
 from datetime import datetime, timezone, timedelta
-from typing import Any, Dict, List, Optional, Set, cast
+from typing import Any, Callable, Dict, List, Optional, Set, cast
 from fastapi import HTTPException, status
 
+from app.core.cache import ttl_cache
+from app.services.base import run_parallel
 from app.models.incident import IncidentCreate, IncidentUpdate, MapPOICreate, MapPOIUpdate
 from app.services.base import require_supabase, prepare_for_insert, prepare_for_update
 from app.core.cache import clear_cache
@@ -281,8 +283,7 @@ def enrich_incident(incident: Dict[str, Any]) -> Dict[str, Any]:
         try:
             from app.services.geo import administrative_area_service as aas
 
-            area = next((a for a in aas._cached_areas() if str(a.get("id")) == str(inc["administrative_area_id"])), None)
-            inc["administrative_district"] = area.get("district") if area else None
+            inc["administrative_district"] = aas.area_district_name(inc["administrative_area_id"])
         except Exception:  # noqa: BLE001 — enrichment only
             inc["administrative_district"] = None
     # Normalize disaster_type FK join → flat `type` field expected by the rest of the code
@@ -324,8 +325,9 @@ def _enrich_incident_collection(
         for incident in incidents
         if incident.get("verified_by_user_id")
     })
-    users_by_id: Dict[str, Dict[str, Any]] = {}
-    if verifier_ids:
+    def _users() -> Dict[str, Dict[str, Any]]:
+        if not verifier_ids:
+            return {}
         try:
             user_res = (
                 supabase.table("users")
@@ -333,12 +335,15 @@ def _enrich_incident_collection(
                 .in_("id", verifier_ids)
                 .execute()
             )
-            users_by_id = {str(user["id"]): user for user in (user_res.data or [])}
+            return {str(user["id"]): user for user in (user_res.data or [])}
         except Exception as e:
             logger.warning(f"Could not resolve incident verification officers: {e}")
+            return {}
 
-    snapshots_by_incident: Dict[str, List[Dict[str, Any]]] = {incident_id: [] for incident_id in incident_ids}
-    if incident_ids:
+    def _snapshots() -> Dict[str, List[Dict[str, Any]]]:
+        out: Dict[str, List[Dict[str, Any]]] = {incident_id: [] for incident_id in incident_ids}
+        if not incident_ids:
+            return out
         try:
             snapshot_res = (
                 supabase.table("incident_impact_snapshots")
@@ -348,10 +353,13 @@ def _enrich_incident_collection(
                 .execute()
             )
             for snapshot in snapshot_res.data or []:
-                incident_id = str(snapshot.get("incident_id"))
-                snapshots_by_incident.setdefault(incident_id, []).append(snapshot)
+                out.setdefault(str(snapshot.get("incident_id")), []).append(snapshot)
         except Exception as e:
             logger.warning(f"Could not load incident impact snapshots: {e}")
+        return out
+
+    # The two lookups are independent: run them together.
+    users_by_id, snapshots_by_incident = run_parallel(_users, _snapshots)
 
     enriched_incidents: List[Dict[str, Any]] = []
     for raw_incident in incidents:
@@ -392,7 +400,7 @@ def _incident_filters(
     search: Optional[str] = None,
     active_only: bool = False,
     disaster_type_id: Optional[str] = None,
-):
+) -> Callable[[Any], Any]:
     def build(query: Any) -> Any:
         if severity:
             query = query.eq("severity", severity)
@@ -416,6 +424,7 @@ def _incident_filters(
     return build
 
 
+@ttl_cache(ttl_seconds=20.0)
 def list_incidents(
     severity: Optional[str] = None,
     status_filter: Optional[str] = None,
@@ -443,6 +452,7 @@ STATUS_ORDER = {"Unverified": 0, "Verified": 1, "Responding": 2, "Resolved": 3, 
 TRIAGE_SORT_CAP = 2000  # incidents sorted in memory per request; far above an EOC's live set
 
 
+@ttl_cache(ttl_seconds=20.0)
 def list_incidents_page(
     *,
     limit: int,

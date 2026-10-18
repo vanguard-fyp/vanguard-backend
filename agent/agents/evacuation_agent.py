@@ -22,7 +22,7 @@ from __future__ import annotations
 import threading
 import time
 import uuid
-from typing import Any
+from typing import Any, Literal
 
 from agent.graphs.evacuation_graph import build_evacuation_graph
 from agent.models.schemas import EvacuationOption, EvacuationRouteResult
@@ -59,11 +59,13 @@ def _as_uuid(value: Any) -> uuid.UUID | None:
         return None
 
 
-def _safety_level(value: Any) -> str | None:
+_SafetyLevel = Literal["Safe", "Caution", "Avoid"]
+_SAFETY_LEVELS: tuple[_SafetyLevel, ...] = ("Safe", "Caution", "Avoid")
+
+
+def _safety_level(value: Any) -> _SafetyLevel | None:
     """Return ``value`` if it is a valid safety level, else ``None``."""
-    if value in ("Safe", "Caution", "Avoid"):
-        return value
-    return None
+    return next((level for level in _SAFETY_LEVELS if level == value), None)
 
 
 def _points(route_data: Any) -> list[list[float]]:
@@ -85,11 +87,11 @@ def _points(route_data: Any) -> list[list[float]]:
 # and need, so repeated taps / several people at the same spot do not redo the
 # place lookup, routing and LLM work. Location changes beyond the cell miss.
 _PLAN_TTL_S = 300
-_plan_cache: dict[tuple, tuple[float, EvacuationRouteResult]] = {}
+_plan_cache: dict[tuple[Any, ...], tuple[float, EvacuationRouteResult]] = {}
 _plan_lock = threading.Lock()
 
 
-def _plan_key(origin: dict, need: str) -> tuple | None:
+def _plan_key(origin: dict[str, Any], need: str) -> tuple[Any, ...] | None:
     lat, lng = _as_float((origin or {}).get("lat")), _as_float((origin or {}).get("lng"))
     if lat is None or lng is None:
         return None
@@ -102,7 +104,7 @@ def clear_plan_cache() -> None:
 
 
 def run_evacuation_route(
-    origin: dict,
+    origin: dict[str, Any],
     *,
     area: str | None = None,
     query: str | None = None,
@@ -154,7 +156,7 @@ def run_evacuation_route(
 
 
 def _plan(
-    origin: dict,
+    origin: dict[str, Any],
     *,
     area: str | None,
     query: str | None,

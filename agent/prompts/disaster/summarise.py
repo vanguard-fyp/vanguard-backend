@@ -7,6 +7,8 @@ text task only — no numeric fields are produced here.
 
 from __future__ import annotations
 
+from typing import Any
+
 __all__ = ["build_summarise_prompt"]
 
 _SUMMARISE_PROMPT = (
@@ -23,7 +25,7 @@ _SUMMARISE_PROMPT = (
 def build_summarise_prompt(
     report_text: str,
     severity: str | None,
-    location: dict | None,
+    location: dict[str, Any] | None,
 ) -> str:
     """Build the prompt asking the model for a short incident summary.
 

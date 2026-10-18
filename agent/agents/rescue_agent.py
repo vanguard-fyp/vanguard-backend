@@ -93,7 +93,7 @@ def _map_excluded(excluded: list[dict[str, Any]]) -> list[ExclusionReason]:
 
 
 def run_rescue(
-    incident: dict,
+    incident: dict[str, Any],
     *,
     thread_id: str | None = None,
 ) -> RescueRecommendationResult:

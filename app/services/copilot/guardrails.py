@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 OPERATOR_ROLES = frozenset({"NADMA Lead Officer", "Disaster Management Officer"})
 MAX_MESSAGE_CHARS = 1000
@@ -58,7 +58,7 @@ class GuardrailResult:
     reply: str | None = None
 
 
-def is_authorised(user: dict | None) -> bool:
+def is_authorised(user: dict[str, Any] | None) -> bool:
     return bool(user) and str((user or {}).get("role")) in OPERATOR_ROLES
 
 
@@ -105,7 +105,7 @@ def validate_output(reply: str, context_text: str) -> tuple[bool, str]:
 _PII_KEYS = ("reporter_name", "reporter_contact", "phone_number", "email", "contact_number", "commander")
 
 
-def redact(record: dict) -> dict:
+def redact(record: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in record.items() if k not in _PII_KEYS}
 
 

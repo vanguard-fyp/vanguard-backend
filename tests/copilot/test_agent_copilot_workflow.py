@@ -11,6 +11,7 @@ There is no rule-based chatbot: when no model can answer, the turn says so.
 from __future__ import annotations
 
 import agent.tools.disaster as disaster
+import agent.tools.intelligence as intel
 import agent.tools.resources as resources
 from agent.workflows import copilot as copilot_wf
 
@@ -51,6 +52,13 @@ def _install_fake_tools(monkeypatch) -> None:
             {"stock_level": 2, "min_threshold": 20}
         ],
     )
+    # Intelligence / operations sources (empty unless a test fills them).
+    monkeypatch.setattr(intel, "get_latest_assessments", lambda ids: {})
+    monkeypatch.setattr(intel, "get_hazard_predictions", lambda limit=20: [])
+    monkeypatch.setattr(intel, "get_prediction_scan_status", lambda: {})
+    monkeypatch.setattr(intel, "get_wider_events", lambda: [])
+    monkeypatch.setattr(intel, "get_active_missions", lambda: [])
+    monkeypatch.setattr(intel, "get_recent_announcements", lambda limit=5: [])
 
 
 from agent.models import llm  # noqa: E402
@@ -159,3 +167,41 @@ def test_turn_schema_rejects_unknown_decision() -> None:
 
     with pytest.raises(ValidationError):
         CopilotTurn.model_validate({"decision": "execute", "reply": "x"})
+
+
+def test_context_includes_predictions_assessments_events_and_flags_unavailable_sources(monkeypatch) -> None:
+    _install_fake_tools(monkeypatch)
+    monkeypatch.setattr(intel, "get_hazard_predictions", lambda limit=20: [{
+        "prediction_key": "landslide:Perak", "hazard_type": "Landslide", "district": "Kampar", "state": "Perak",
+        "hazard_score": 66, "confidence": 40, "projected_within_hours": 49, "exposed_population": 120000,
+        "signals": {"rainfall_72h_mm": 85.3, "river_vs_usual": 0.45, "districts_affected": ["Kampar", "Selama"]},
+    }])
+    monkeypatch.setattr(intel, "get_latest_assessments", lambda ids: {"i2": {
+        "decision_recommendation": {"urgency": "Within 6h", "recommended_action": "Pre-position boats."},
+        "credibility": {"verdict": "Possibly false"},
+        "forecast": {"status": "ok", "driver": "rain", "points": [
+            {"hour_offset": 0, "estimated_exposed_population": 1000},
+            {"hour_offset": 24, "estimated_exposed_population": 1500}]},
+        "scoring": {"wider_event": {"title": "Flood across 2 states"}},
+    }})
+    monkeypatch.setattr(intel, "get_wider_events", lambda: [{
+        "title": "Flood across 2 states", "incidents": [{"display_id": "INC-1"}, {"display_id": "INC-2"}],
+        "states": ["Kelantan", "Terengganu"], "combined_priority": 72.5, "declared_level": "Level 1: District",
+        "suggested_level": "Level 3: Federal", "under_declared": True,
+    }])
+
+    def broken():
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr(intel, "get_active_missions", broken)
+    prompts = _stub_llm(monkeypatch, {"decision": "answer", "reply": "Landslide forecast for Kampar within 49 h.", "follow_ups": []})
+
+    result = copilot_wf.run_agent_copilot_chat("any predicted hazards?", current_user={"id": "u1", "role": "Admin"})
+    assert result["source"] == "llm"
+    prompt = prompts[0]
+    assert "hazard_predictions_forecast_not_incidents" in prompt and "Kampar" in prompt and "85.3 mm rain in 72 h" in prompt
+    assert "river at 45% of usual flow" in prompt
+    assert '"evidence_check": "Possibly false"' in prompt and "Pre-position boats." in prompt
+    assert "1000 → 1500 people by +24 h" in prompt
+    assert '"under_declared": true' in prompt and "Level 3: Federal" in prompt
+    assert '"unavailable_sources": ["rescue_missions"]' in prompt  # a failed read is said, not hidden

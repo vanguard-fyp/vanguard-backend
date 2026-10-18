@@ -136,26 +136,29 @@ def aggregate_by_agency(
 
 
 def load_capacity_snapshot(supabase: Any) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
-    """Load teams + open assignments and compute capacity (one DB round per table)."""
-    teams = list(
-        (supabase.table("rescue_teams").select("*").execute()).data or []
+    """Load teams + open assignments (with their mission status) and compute capacity.
+
+    Teams and assignments are fetched at the same time, and each assignment
+    carries its mission's status through an embedded select, so the snapshot
+    costs one round trip instead of three."""
+    from app.services.base import run_parallel
+
+    teams_res, assign_res = run_parallel(
+        lambda: supabase.table("rescue_teams").select("*").execute(),
+        lambda: supabase.table("mission_assignments")
+        .select("*, missions(id, status)")
+        .in_("status", sorted(ACTIVE_ASSIGNMENT_STATUSES))
+        .execute(),
     )
-    assignments = list(
-        (
-            supabase.table("mission_assignments")
-            .select("*")
-            .in_("status", sorted(ACTIVE_ASSIGNMENT_STATUSES))
-            .execute()
-        ).data
-        or []
-    )
-    mission_ids = sorted({str(a["mission_id"]) for a in assignments if a.get("mission_id")})
+    teams = list(teams_res.data or [])
+    assignments: list[dict[str, Any]] = []
     statuses: dict[str, str] = {}
-    if mission_ids:
-        rows = (
-            supabase.table("missions").select("id, status").in_("id", mission_ids).execute()
-        ).data or []
-        statuses = {str(r["id"]): str(r.get("status") or "") for r in rows}
+    for row in assign_res.data or []:
+        a = dict(row)
+        mission = a.pop("missions", None)
+        if isinstance(mission, dict) and a.get("mission_id"):
+            statuses[str(a["mission_id"])] = str(mission.get("status") or "")
+        assignments.append(a)
     return teams, compute_team_capacity(teams, assignments, statuses)
 
 

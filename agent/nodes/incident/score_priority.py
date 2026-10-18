@@ -13,6 +13,8 @@ without any network or API key.
 
 from __future__ import annotations
 
+from typing import Any
+
 from agent.nodes.incident.validate import extract_report_text
 from agent.nodes.risk.compute_priority import compute_priority
 from agent.nodes.risk.gather_inputs import gather_inputs
@@ -43,7 +45,7 @@ def severity_for_score(score: int) -> str:
     return "Low"
 
 
-def _build_scoring_inputs(state: IncidentState) -> dict:
+def _build_scoring_inputs(state: IncidentState) -> dict[str, Any]:
     """Assemble the seven risk scoring inputs from the incident state.
 
     Pulls any explicitly provided fields from ``raw_input`` (and a severity hint

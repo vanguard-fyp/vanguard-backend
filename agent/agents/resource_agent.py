@@ -60,7 +60,7 @@ def _resolve_error(final: dict[str, Any]) -> str | None:
 
 
 def run_resource_allocation(
-    request: dict,
+    request: dict[str, Any],
     *,
     thread_id: str | None = None,
 ) -> ResourceAllocationResult:

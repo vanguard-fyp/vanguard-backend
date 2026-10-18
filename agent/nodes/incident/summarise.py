@@ -12,6 +12,8 @@ fields so a usable summary is always present.
 
 from __future__ import annotations
 
+from typing import Any
+
 from app.core.logger import logger
 from agent.nodes.incident.validate import extract_report_text
 from agent.prompts.disaster.summarise import build_summarise_prompt
@@ -21,7 +23,7 @@ __all__ = ["summarise"]
 
 
 def _fallback_summary(
-    report_text: str, severity: str | None, location: dict | None
+    report_text: str, severity: str | None, location: dict[str, Any] | None
 ) -> str:
     """Deterministic summary used when the LLM is unavailable."""
     parts: list[str] = []
@@ -41,7 +43,7 @@ def _fallback_summary(
 
 
 def _summarise_with_llm(
-    report_text: str, severity: str | None, location: dict | None
+    report_text: str, severity: str | None, location: dict[str, Any] | None
 ) -> str | None:
     """Invoke the LLM for a summary string; ``None`` on failure."""
     try:

@@ -18,6 +18,7 @@ connection, and the Postgres connection (if any) is opened on the first call to
 from __future__ import annotations
 
 import os
+from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.memory import MemorySaver
@@ -31,7 +32,7 @@ _DSN_ENV_VARS = ("AGENT_CHECKPOINT_DSN", "DATABASE_URL")
 
 # Cached checkpointer so repeated calls reuse a single saver (and, for Postgres,
 # a single open connection) instead of reconnecting on every graph run.
-_checkpointer: BaseCheckpointSaver | None = None
+_checkpointer: BaseCheckpointSaver[Any] | None = None
 
 
 def _resolve_dsn() -> str | None:
@@ -52,7 +53,7 @@ def _redact_pool_record(record: object) -> bool:
     return True
 
 
-def _build_postgres_checkpointer(dsn: str) -> BaseCheckpointSaver:
+def _build_postgres_checkpointer(dsn: str) -> BaseCheckpointSaver[Any]:
     """Open and provision a Postgres-backed checkpointer.
 
     Uses a small connection pool (not one shared connection): FastAPI serves
@@ -67,6 +68,7 @@ def _build_postgres_checkpointer(dsn: str) -> BaseCheckpointSaver:
     import psycopg
     from langgraph.checkpoint.postgres import PostgresSaver
     from psycopg.rows import dict_row
+    from psycopg import Connection
     from psycopg_pool import ConnectionPool
 
     # Fail fast on a bad DSN instead of letting the pool retry in the
@@ -83,7 +85,7 @@ def _build_postgres_checkpointer(dsn: str) -> BaseCheckpointSaver:
     # the connection unexpectedly"). So: test each connection on checkout
     # (replaced transparently if dead), send TCP keepalives, and recycle
     # connections before the pooler drops them.
-    pool = ConnectionPool(
+    pool: ConnectionPool[Connection[dict[str, Any]]] = ConnectionPool(
         conninfo=dsn,
         min_size=1,
         max_size=5,
@@ -111,7 +113,7 @@ def _build_postgres_checkpointer(dsn: str) -> BaseCheckpointSaver:
     return saver
 
 
-def get_checkpointer() -> BaseCheckpointSaver:
+def get_checkpointer() -> BaseCheckpointSaver[Any]:
     """Return the agent LangGraph checkpointer (cached singleton).
 
     Prefers a Postgres-backed saver when a DSN is configured; otherwise falls

@@ -64,7 +64,7 @@ def build_rescue_graph() -> Any:
         The compiled LangGraph graph, checkpointed with the shared saver, ready
         to ``invoke`` with an initial :class:`RescueState`.
     """
-    graph: StateGraph = StateGraph(RescueState)
+    graph = StateGraph(RescueState)  # pyrefly: ignore[bad-specialization]  # TypedDict states are valid for LangGraph; checker limitation
 
     graph.add_node(_FIND, find_available)
     graph.add_node(_FILTER, filter_capability)

@@ -269,7 +269,8 @@ def _local_insight(
             if not has_origin:
                 risk = None  # personal risk unknown without a location
         advice = "Stay prepared: keep an emergency bag ready and check alerts before travelling."
-        facts["nearby_incidents"] = []
+        no_nearby: list[dict[str, Any]] = []
+        facts["nearby_incidents"] = no_nearby
         facts["overall_risk_near_reader"] = risk
 
     base = {
@@ -359,7 +360,7 @@ def get_incident_insight(
     radius_km: float = DEFAULT_RADIUS_KM,
 ) -> Dict[str, Any]:
     """Return the insight payload for ``scope`` ('local' | 'global')."""
-    scope = "global" if str(scope).lower() == "global" else "local"
+    scope = "global" if scope.lower() == "global" else "local"
     q = (query or "").strip() or None
     # Round the origin to ~1 km so nearby callers share a cache entry.
     rlat = round(lat, 2) if lat is not None and lng is not None else None

@@ -125,7 +125,8 @@ def _fit(poi: dict[str, Any], need: str) -> float:
 
 
 def _type_fit(poi: dict[str, Any], need: str) -> float:
-    cat, kind = poi.get("category"), poi.get("kind") or poi.get("category")
+    cat = str(poi.get("category") or "")
+    kind = str(poi.get("kind") or cat)
     if need == "shelter":
         if cat == "Shelter":
             return {"Evacuation centre": 1.0, "Community hall": 0.9}.get(kind, 0.8)
@@ -297,7 +298,7 @@ def _pool(candidates: list[dict[str, Any]], need: str) -> list[dict[str, Any]]:
     caps = dict(_POOL[need])
     pool: list[dict[str, Any]] = []
     for poi in candidates:  # already nearest-first
-        cat = poi.get("category")
+        cat = str(poi.get("category") or "")
         if caps.get(cat, 0) > 0 and _as_float(poi.get("lat")) is not None and _as_float(poi.get("lng")) is not None:
             pool.append(poi)
             caps[cat] -= 1
@@ -387,7 +388,7 @@ def rank_options(state: EvacuationState) -> EvacuationState:
     if not pool:
         return state
 
-    def _route(poi: dict[str, Any]):
+    def _route(poi: dict[str, Any]) -> Any:
         return gis.get_route((olat, olng), (float(poi["lat"]), float(poi["lng"])))
 
     with ThreadPoolExecutor(max_workers=min(_OSRM_WORKERS, len(pool))) as ex:

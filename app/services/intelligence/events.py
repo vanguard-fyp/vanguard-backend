@@ -117,10 +117,10 @@ def summarise_event(members: list[dict[str, Any]], assessments: dict[str, dict[s
         else:
             unknown += 1
     casualties = sum(int(m.get("casualties_count") or 0) for m in members)
-    severity = max((m.get("severity") for m in members if m.get("severity") in _SEVERITY_RANK),
-                   key=lambda s: _SEVERITY_RANK[s], default=None)
-    damage = max((m.get("infrastructure_damage") for m in members if m.get("infrastructure_damage") in _DAMAGE_RANK),
-                 key=lambda d: _DAMAGE_RANK[d], default=None)
+    severities: list[str] = [str(m["severity"]) for m in members if m.get("severity") in _SEVERITY_RANK]
+    damages: list[str] = [str(m["infrastructure_damage"]) for m in members if m.get("infrastructure_damage") in _DAMAGE_RANK]
+    severity = max(severities, key=_SEVERITY_RANK.__getitem__, default=None)
+    damage = max(damages, key=_DAMAGE_RANK.__getitem__, default=None)
     access = [m["accessibility_score"] for m in members if isinstance(m.get("accessibility_score"), (int, float))]
     singles = [float(a["priority_score"]) for a in (assessments.get(str(m.get("id"))) or {} for m in members)
                if a.get("priority_score") is not None]
@@ -206,7 +206,7 @@ def event_for_incident(supabase: Any, incident_id: str) -> dict[str, Any] | None
     try:
         rows, assessments = _load(supabase)
         for g in group_incidents(rows):
-            if any(str(m.get("id")) == str(incident_id) for m in g):
+            if any(str(m.get("id")) == incident_id for m in g):
                 return summarise_event(g, assessments)
     except Exception as exc:  # noqa: BLE001
         logger.warning("wider event lookup failed for %s: %s", incident_id, exc)

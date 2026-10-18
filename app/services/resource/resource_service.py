@@ -1,7 +1,9 @@
-from typing import Any, Dict, List, Optional, cast
+from typing import Any, Dict, List, Optional, Tuple, cast
 from uuid import uuid4
 from fastapi import HTTPException
 
+from app.core.cache import ttl_cache
+from app.services.base import run_parallel
 from app.models.resource import (
     ResourceItemCreate,
     ResourceItemUpdate,
@@ -113,7 +115,7 @@ def list_inventory_page(
     status_filter: Optional[str] = None,
     search: Optional[str] = None,
     category: Optional[str] = None,
-) -> tuple:
+) -> Tuple[List[Dict[str, Any]], int]:
     """Server-side page of inventory rows (created_at asc, id asc) and filtered total.
 
     ``search`` matches the item name and ``category`` the resource category;
@@ -409,27 +411,6 @@ def _enrich_resource_requests(
         if (resource_type_id := request.get("resource_type_id"))
     })
 
-    users_by_id: Dict[str, Dict[str, Any]] = {}
-    if user_ids:
-        try:
-            user_res = supabase.table("users").select("id, name").in_("id", user_ids).execute()
-            users_by_id = {str(user["id"]): user for user in (user_res.data or [])}
-        except Exception as e:
-            logger.warning(f"Could not resolve resource request users: {e}")
-
-    resource_types_by_id: Dict[str, Dict[str, Any]] = {}
-    if resource_type_ids:
-        try:
-            type_res = (
-                supabase.table("resource_types")
-                .select("id, name, unit")
-                .in_("id", resource_type_ids)
-                .execute()
-            )
-            resource_types_by_id = {str(item["id"]): item for item in (type_res.data or [])}
-        except Exception as e:
-            logger.warning(f"Could not resolve resource request items: {e}")
-
     def _names(table: str, cols: str, ids: List[str]) -> Dict[str, Dict[str, Any]]:
         if not ids:
             return {}
@@ -440,13 +421,18 @@ def _enrich_resource_requests(
             logger.warning(f"Could not resolve {table} for resource requests: {e}")
             return {}
 
-    warehouses_by_id = _names(
-        "warehouses", "id, name, district, state",
-        sorted({str(r["warehouse_id"]) for r in requests if r.get("warehouse_id")}),
-    )
-    incidents_by_id = _names(
-        "incidents", "id, display_id, title",
-        sorted({str(r["incident_id"]) for r in requests if r.get("incident_id")}),
+    # Four independent lookups: run them together instead of one after another.
+    users_by_id, resource_types_by_id, warehouses_by_id, incidents_by_id = run_parallel(
+        lambda: _names("users", "id, name", user_ids),
+        lambda: _names("resource_types", "id, name, unit", resource_type_ids),
+        lambda: _names(
+            "warehouses", "id, name, district, state",
+            sorted({str(r["warehouse_id"]) for r in requests if r.get("warehouse_id")}),
+        ),
+        lambda: _names(
+            "incidents", "id, display_id, title",
+            sorted({str(r["incident_id"]) for r in requests if r.get("incident_id")}),
+        ),
     )
 
     enriched: List[Dict[str, Any]] = []
@@ -511,7 +497,7 @@ def list_resource_requests_page(
     status_filter: Optional[str] = None,
     exclude_status: Optional[str] = None,
     resource_type_id: Optional[str] = None,
-) -> tuple:
+) -> Tuple[List[Dict[str, Any]], int]:
     """Server-side page of requests (requested_at desc, id desc) and filtered total."""
     from app.services.pagination import paginate
 
@@ -534,6 +520,7 @@ def list_resource_requests_page(
     return [_map_request_row(r) for r in enriched], total
 
 
+@ttl_cache(ttl_seconds=20.0)
 def list_resource_requests() -> List[Dict[str, Any]]:
     """Retrieve all resource and aid requests submitted by districts and shelters."""
     supabase = require_supabase()
@@ -558,9 +545,11 @@ def list_resource_requests() -> List[Dict[str, Any]]:
 def _claim_pending(supabase: Any, real_id: str, payload: Dict[str, Any]) -> Any:
     """Compare-and-set a Pending Approval request; retry without approved_at if
     that column is not migrated yet (20261014)."""
-    q = lambda data: (  # noqa: E731
-        supabase.table("resource_requests").update(data).eq("id", real_id).eq("status", "Pending Approval").execute()
-    )
+    def q(data: Dict[str, Any]) -> Any:
+        return (
+            supabase.table("resource_requests").update(data).eq("id", real_id)
+            .eq("status", "Pending Approval").execute()
+        )
     try:
         return q(payload)
     except Exception as exc:  # noqa: BLE001
@@ -826,7 +815,7 @@ def advance_resource_request(request_id: str, new_status: str) -> Dict[str, Any]
     existing = _find_request_row(supabase, request_id)
     if not existing:
         raise HTTPException(status_code=404, detail=f"Request {request_id} not found")
-    current = existing.get("status")
+    current = str(existing.get("status") or "")
     if NEXT_STATUS.get(current) != new_status:
         raise HTTPException(
             status_code=409,
@@ -942,7 +931,7 @@ def get_pending_requests(status: str = "Pending Approval") -> List[Dict[str, Any
         return []
 
 
-def get_low_inventory(statuses: tuple = ("Critical", "Low Stock")) -> List[Dict[str, Any]]:
+def get_low_inventory(statuses: Tuple[str, ...] = ("Critical", "Low Stock")) -> List[Dict[str, Any]]:
     """Return warehouse_inventory rows whose generated status is low/critical."""
     try:
         supabase = require_supabase()

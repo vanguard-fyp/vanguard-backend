@@ -57,7 +57,7 @@ def build_communication_graph() -> Any:
         produces a draft that always ends in a ``requires-human-review`` state;
         it never publishes (publishing is a separate HIL-gated step).
     """
-    graph: StateGraph = StateGraph(CommunicationState)
+    graph = StateGraph(CommunicationState)  # pyrefly: ignore[bad-specialization]  # TypedDict states are valid for LangGraph; checker limitation
 
     graph.add_node(_VALIDATE, validate_inputs)
     graph.add_node(_DRAFT, draft_advisory)

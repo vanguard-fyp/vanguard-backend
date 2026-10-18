@@ -32,7 +32,7 @@ _LABEL = {
 }
 
 
-def _valid_origin(origin: Any) -> dict | None:
+def _valid_origin(origin: Any) -> dict[str, Any] | None:
     try:
         lat, lng = float(origin["lat"]), float(origin["lng"])
     except (TypeError, KeyError, ValueError):
@@ -42,7 +42,7 @@ def _valid_origin(origin: Any) -> dict | None:
     return None
 
 
-def _from_planner(origin: dict, need: str) -> list[dict]:
+def _from_planner(origin: dict[str, Any], need: str) -> list[dict[str, Any]]:
     from agent.agents.evacuation_agent import run_evacuation_route
 
     # A hospital request uses the medical plan with hospitals moved to the front.
@@ -75,7 +75,7 @@ def _from_planner(origin: dict, need: str) -> list[dict]:
     return places[:_MAX_PLACES]
 
 
-def _from_category(origin: dict, category: str, radius_km: float = 15) -> list[dict]:
+def _from_category(origin: dict[str, Any], category: str, radius_km: float = 15) -> list[dict[str, Any]]:
     """Nearest places of one category (straight-line distance, no route check)."""
     from agent.tools.gis import get_places
 
@@ -103,7 +103,7 @@ def _from_category(origin: dict, category: str, radius_km: float = 15) -> list[d
     ]
 
 
-def _describe(places: list[dict], need: str) -> str:
+def _describe(places: list[dict[str, Any]], need: str) -> str:
     label = _LABEL.get(need, "place")
     best = places[0]
     where = f"{best['distance_km']} km away"

@@ -1,13 +1,15 @@
 import asyncio
 import time
 import uuid
-from typing import Callable
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from typing import Any, Callable
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.core.cache import clear_cache
 from app.api.router import api_router
 from app.core.config import settings
 from app.core.logger import logger
@@ -15,7 +17,7 @@ from app.core.database import get_supabase_client
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
+async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     """
     Application startup and shutdown event handler.
     """
@@ -93,7 +95,7 @@ def create_application() -> FastAPI:
     # Request Tracing & Observability Middleware
     # -------------------------------------------------------------
     @app.middleware("http")
-    async def observability_middleware(request: Request, call_next: Callable) -> Response:
+    async def observability_middleware(request: Request, call_next: Callable[[Request], Any]) -> Response:
         request_id = str(uuid.uuid4())[:8]
         start_time = time.perf_counter()
 
@@ -104,6 +106,9 @@ def create_application() -> FastAPI:
         try:
             response: Response = await call_next(request)
             duration_ms = round((time.perf_counter() - start_time) * 1000, 2)
+            # Reads are cached for a few seconds; any successful write drops them.
+            if method in {"POST", "PUT", "PATCH", "DELETE"} and response.status_code < 400:
+                clear_cache()
 
             response.headers["X-Request-ID"] = request_id
             response.headers["X-Response-Time-Ms"] = str(duration_ms)
@@ -119,7 +124,7 @@ def create_application() -> FastAPI:
                 exc_info=True,
             )
             origin = request.headers.get("origin", "")
-            cors_headers: dict = {
+            cors_headers: dict[str, str] = {
                 "X-Request-ID": request_id,
                 "X-Response-Time-Ms": str(duration_ms),
             }
@@ -144,7 +149,7 @@ def create_application() -> FastAPI:
     # Base Root and Health Endpoints
     # -------------------------------------------------------------
     @app.get("/", tags=["Health & Status"])
-    async def root():
+    async def root() -> dict[str, Any]:
         return {
             "name": settings.PROJECT_NAME,
             "version": settings.VERSION,
@@ -154,7 +159,7 @@ def create_application() -> FastAPI:
         }
 
     @app.get("/health", tags=["Health & Status"])
-    async def health_check():
+    async def health_check() -> dict[str, Any]:
         supabase_ready = settings.is_supabase_configured
         return {
             "status": "healthy",

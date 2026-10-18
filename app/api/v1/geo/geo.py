@@ -35,6 +35,16 @@ def forward_geocode(
     return geocode_service.forward(state, district, postcode)
 
 
+@router.get("/search", response_model=List[Dict[str, Any]])
+def search_places(
+    q: str = Query(..., min_length=1, max_length=100),
+    limit: int = Query(6, ge=1, le=10),
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> List[Dict[str, Any]]:
+    """Real places and addresses in Malaysia (OpenStreetMap), for map and form search."""
+    return geocode_service.search_places(q, limit)
+
+
 @router.get("/layers", response_model=List[Dict[str, Any]])
 def list_gis_layers(current_user: Dict[str, Any] = Depends(get_current_user)) -> List[Dict[str, Any]]:
     """Verified PlanMalaysia layers available to the map, with coverage notes."""

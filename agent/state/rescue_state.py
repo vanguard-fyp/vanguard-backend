@@ -14,10 +14,10 @@ from agent.state.common_state import CommonState
 class RescueState(CommonState, total=False):
     """State for the rescue-team ranking / recommendation agent."""
 
-    incident: dict
-    candidates: list[dict]
-    ranked: list[dict]
-    excluded: list[dict]
+    incident: dict[str, Any]
+    candidates: list[dict[str, Any]]
+    ranked: list[dict[str, Any]]
+    excluded: list[dict[str, Any]]
     recommended_team_id: str | None
     recommended_personnel: int | None
 
@@ -25,7 +25,7 @@ class RescueState(CommonState, total=False):
     coordinate_error: str
 
     # Set by recommend_team (Req 3.11, 3.12).
-    recommended_team: dict | None
+    recommended_team: dict[str, Any] | None
     no_suitable_team: bool
 
     # Set by draft_mission (LLM text; personnel computed in code — Req 3.6).

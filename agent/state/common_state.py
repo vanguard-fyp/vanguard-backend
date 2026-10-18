@@ -4,7 +4,7 @@
 execution, since fields are filled progressively by the nodes.
 """
 
-from typing import TypedDict
+from typing import Any, TypedDict
 
 
 class CommonState(TypedDict, total=False):
@@ -15,4 +15,4 @@ class CommonState(TypedDict, total=False):
     user_role: str | None  # RBAC role for the authority gate
     model_used: str
     errors: list[str]
-    log_events: list[dict]
+    log_events: list[dict[str, Any]]

@@ -36,7 +36,7 @@ def _clamp_score(value: Any) -> int:
 
 
 def run_risk_assessment(
-    scoring_inputs: dict,
+    scoring_inputs: dict[str, Any],
     *,
     incident_id: str | None = None,
     thread_id: str | None = None,

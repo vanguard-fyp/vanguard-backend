@@ -12,6 +12,8 @@ logging stack is never introduced (Req 17.4).
 
 from __future__ import annotations
 
+from typing import Any
+
 from dataclasses import dataclass, field
 
 from pydantic import BaseModel, ValidationError
@@ -46,7 +48,7 @@ def _format_errors(exc: ValidationError) -> list[str]:
     return messages
 
 
-def validate_input(schema: type[BaseModel], raw: dict) -> ValidationOutcome:
+def validate_input(schema: type[BaseModel], raw: dict[str, Any]) -> ValidationOutcome:
     """Validate raw input against ``schema`` before any reasoning runs.
 
     Attempts ``schema.model_validate(raw)``. On success returns an outcome with

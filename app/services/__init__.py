@@ -9,8 +9,31 @@ keep resolving.
 
 import importlib
 import sys
+from typing import TYPE_CHECKING
 
 from app.services.base import require_supabase
+
+if TYPE_CHECKING:
+    from app.services.incident import map_poi_service, incident_service
+    from app.services.mission import rescue_team_service, mission_service, capacity_service
+    from app.services.resource import resource_service
+    from app.services.warehouse import warehouse_service
+    from app.services.announcement import announcement_service
+    from app.services.notification import notification_service
+    from app.services.analytics import analytics_service
+    from app.services.user import user_service
+    from app.services.auth import auth_service
+    from app.services.mobile import (
+        evacuation_service,
+        assistance_service,
+        facility_service,
+        device_token_service,
+        mobile_service,
+    )
+    from app.services.gdacs import gdacs_service
+    from app.services.copilot import copilot_service
+    from app.services.export import export_service
+    from app.services.geo import administrative_area_service
 
 # Historical flat module name -> domain subpackage that now contains it.
 _MODULE_DOMAIN = {

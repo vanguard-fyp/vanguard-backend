@@ -1,7 +1,8 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 import re
 import uuid
-from typing import Any, Dict, Set
+from typing import Any, Callable, Dict, List, Set
 from fastapi import HTTPException, status
 from app.core.database import get_supabase_client
 
@@ -126,3 +127,15 @@ def prepare_for_update(payload_dict: Dict[str, Any]) -> Dict[str, Any]:
     return cleaned
 
 
+
+
+# Leaf lookups only (a task here must never submit to this pool), so it cannot deadlock.
+_lookup_pool = ThreadPoolExecutor(max_workers=16, thread_name_prefix="lookup")
+
+
+def run_parallel(*fns: Callable[[], Any]) -> List[Any]:
+    """Run independent Supabase lookups at the same time and return their results
+    in order. Each round trip to the hosted database costs ~0.4 s, so four
+    sequential lookups become one round trip of wall time."""
+    futures = [_lookup_pool.submit(fn) for fn in fns]
+    return [f.result() for f in futures]

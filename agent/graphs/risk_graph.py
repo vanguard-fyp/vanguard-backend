@@ -57,7 +57,7 @@ def build_risk_graph() -> Any:
         The compiled LangGraph graph, checkpointed with the shared saver, ready
         to ``invoke`` with an initial :class:`RiskState`.
     """
-    graph: StateGraph = StateGraph(RiskState)
+    graph = StateGraph(RiskState)  # pyrefly: ignore[bad-specialization]  # TypedDict states are valid for LangGraph; checker limitation
 
     graph.add_node(_GATHER, gather_inputs)
     graph.add_node(_PRIORITY, compute_priority)

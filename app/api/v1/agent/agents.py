@@ -38,7 +38,15 @@ from agent.app import (
     run_scoped_insights,
 )
 from agent.guardrails.authority import HILApproval, SideEffectAction
-from agent.models.schemas import AdvisoryDraftResult
+from agent.models.schemas import (
+    AdvisoryDraftResult,
+    EmergencyCallTurnResult,
+    EvacuationRouteResult,
+    IncidentIntelligenceResult,
+    RescueRecommendationResult,
+    ResourceAllocationResult,
+    RiskAssessmentResult,
+)
 from app.core.security import get_current_user
 
 router = APIRouter(prefix="/agents", tags=["AI Agents"])
@@ -169,7 +177,7 @@ class FullResponseRequestBody(BaseModel):
 def analyze_incident(
     body: IncidentAnalyzeRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-) -> Any:
+) -> IncidentIntelligenceResult | dict[str, Any]:
     """Run the Incident Intelligence Agent over a raw incident report (Req 1)."""
     return run_incident_intelligence(body.payload, user=current_user)
 
@@ -178,7 +186,7 @@ def analyze_incident(
 def scoped_insights(
     body: ScopedInsightsRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-) -> Any:
+) -> list[dict[str, Any]]:
     """Pre-filter incidents to Scoped_Insights before any LLM call (Req 1.13)."""
     return run_scoped_insights(body.incidents, body.scope)
 
@@ -187,7 +195,7 @@ def scoped_insights(
 def assess_risk(
     body: RiskAssessRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-) -> Any:
+) -> RiskAssessmentResult | dict[str, Any]:
     """Run the Risk Assessment Agent over scoring inputs (Req 2)."""
     return run_risk_assessment(body.scoring_inputs, incident_id=body.incident_id)
 
@@ -196,7 +204,7 @@ def assess_risk(
 def recommend_rescue(
     body: RescueRecommendRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-) -> Any:
+) -> RescueRecommendationResult | dict[str, Any]:
     """Run the Rescue Coordination Agent over an incident (Req 3)."""
     return run_rescue(body.incident)
 
@@ -205,7 +213,7 @@ def recommend_rescue(
 def allocate_resources(
     body: ResourceAllocateRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-) -> Any:
+) -> ResourceAllocationResult | dict[str, Any]:
     """Run the Resource Management Agent over a resource request (Req 4)."""
     return run_resource_allocation(body.request)
 
@@ -214,7 +222,7 @@ def allocate_resources(
 def draft_advisory(
     body: CommunicationDraftRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-) -> Any:
+) -> AdvisoryDraftResult | dict[str, Any]:
     """Draft a public advisory (never publishes; see /communication/publish) (Req 5)."""
     return run_advisory_draft(body.incident)
 
@@ -223,7 +231,7 @@ def draft_advisory(
 def publish_advisory_endpoint(
     body: CommunicationPublishRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-) -> Any:
+) -> dict[str, Any]:
     """Publish a reviewed advisory through the HIL + RBAC authority gate (Req 5, 14.3, 14.4).
 
     This is the single HIL-gated endpoint. The router resolves the approver
@@ -253,7 +261,7 @@ def publish_advisory_endpoint(
 def evacuation_route(
     body: EvacuationRouteRequestBody,
     current_user: dict[str, Any] = Depends(get_current_user),
-) -> Any:
+) -> EvacuationRouteResult | dict[str, Any]:
     """Run the AI Evacuation Route Agent from an origin point (Req 6)."""
     return run_evacuation_route(
         body.origin,
@@ -270,7 +278,7 @@ def call_turn(
     room_id: str,
     body: CallTurnRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-) -> Any:
+) -> EmergencyCallTurnResult:
     """Run one AI emergency-call turn for a room (Req 7)."""
     origin = {"lat": body.lat, "lng": body.lng} if body.lat is not None and body.lng is not None else None
     return handle_call_turn(
@@ -283,7 +291,7 @@ def call_handover(
     room_id: str,
     body: CallHandoverRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-) -> Any:
+) -> EmergencyCallTurnResult:
     """Request human handover for an AI call room (Req 7.6, 7.7)."""
     return request_handover(
         room_id,
@@ -298,7 +306,7 @@ def call_end(
     room_id: str,
     body: CallEndRequest,
     current_user: dict[str, Any] = Depends(get_current_user),
-) -> Any:
+) -> EmergencyCallTurnResult:
     """End an AI emergency-call session and write its summary (Req 7.5)."""
     return end_call(
         room_id,
@@ -313,7 +321,7 @@ def call_end(
 def full_response(
     body: FullResponseRequestBody,
     current_user: dict[str, Any] = Depends(get_current_user),
-) -> Any:
+) -> dict[str, Any] | Any:
     """Full response for an incident.
 
     * With a persisted incident id (``incident.id``) this delegates to the

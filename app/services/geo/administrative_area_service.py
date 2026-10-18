@@ -74,12 +74,13 @@ def _cached_areas() -> tuple[dict[str, Any], ...]:
     "unavailable" until the server restarts. Returns () while unavailable, so
     callers degrade gracefully.
     """
-    rows = _area_cache["rows"]
+    rows: tuple[dict[str, Any], ...] = _area_cache["rows"]
     if rows:
         return rows
     with _area_lock:
-        if _area_cache["rows"]:
-            return _area_cache["rows"]
+        cached: tuple[dict[str, Any], ...] = _area_cache["rows"]
+        if cached:
+            return cached
         if time.monotonic() - _area_cache["failed_at"] < _AREA_RETRY_SECONDS and _area_cache["failed_at"]:
             return ()
         try:
@@ -96,10 +97,44 @@ def _cached_areas() -> tuple[dict[str, Any], ...]:
         return loaded
 
 
+_name_cache: dict[str, Any] = {"names": {}, "failed_at": 0.0}
+# Its own lock: the full polygon load (startup, slow) must never block name lookups.
+_name_lock = threading.Lock()
+
+
+def area_district_name(area_id: Any) -> str | None:
+    """District name for an area id, from a small cached id->name map.
+
+    List views only need the name, so this loads the summary columns (no
+    boundary polygons, which are large and slow to download). Uses the full
+    snapshot when it is already loaded."""
+    key = str(area_id)
+    full = _area_cache["rows"]
+    if full:
+        return next((str(a["district"]) for a in full if str(a.get("id")) == key and a.get("district") is not None), None)
+    names = _name_cache["names"]
+    if not names:
+        with _name_lock:
+            names = _name_cache["names"]
+            failed = _name_cache["failed_at"]
+            if not names and not (failed and time.monotonic() - failed < _AREA_RETRY_SECONDS):
+                try:
+                    rows = require_supabase().table("administrative_areas").select("id, district").execute().data or []
+                    names: dict[str, str] = {str(r["id"]): str(r["district"]) for r in rows if r.get("id") is not None and r.get("district") is not None}
+                    _name_cache["names"], _name_cache["failed_at"] = names, 0.0
+                except Exception as e:  # noqa: BLE001 — names are display enrichment only
+                    logger.warning(f"administrative area names unavailable: {e}")
+                    _name_cache["failed_at"] = time.monotonic()
+    return names.get(key) if names else None
+
+
 def clear_area_cache() -> None:
     """Drop the cached administrative-area snapshot (and any failure back-off)."""
     with _area_lock:
         _area_cache["rows"], _area_cache["failed_at"] = (), 0.0
+    with _name_lock:
+        empty_names: dict[str, Any] = {}
+        _name_cache["names"], _name_cache["failed_at"] = empty_names, 0.0
 
 
 def _point_in_ring(lat: float, lng: float, ring: list[list[float]]) -> bool:

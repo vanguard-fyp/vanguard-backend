@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Literal
+from typing import Any, Dict, List, Literal, cast
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 
@@ -105,7 +105,7 @@ def dismiss_prediction(
     )
     if not res.data:
         raise HTTPException(status_code=404, detail="Active prediction not found")
-    return res.data[0]
+    return cast(Dict[str, Any], res.data[0])
 
 
 @router.post("/predictions/{prediction_id}/promote", response_model=Dict[str, Any])
@@ -132,7 +132,7 @@ def promote_prediction(
     )
     if not res.data:
         raise HTTPException(status_code=404, detail="Active prediction not found")
-    return res.data[0]
+    return cast(Dict[str, Any], res.data[0])
 
 
 def _uuid_or_none(value: Any) -> str | None:

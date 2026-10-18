@@ -1,5 +1,6 @@
 from typing import Any, Dict, List, Optional, cast
 from fastapi import APIRouter
+from fastapi.responses import StreamingResponse
 
 from app.models.analytics import (
     AgencyResponseTimeItem,
@@ -65,39 +66,38 @@ def get_network_graph() -> Dict[str, Any]:
 
 
 @router.get("/monthly-trends", response_model=List[MonthlyTrendItem])
-def get_monthly_trends(year: str = "2026") -> List[Dict[str, Any]]:
+def get_monthly_trends(year: str = "2026") -> List[MonthlyTrendItem]:
     """Retrieve historical monthly incident trend and resolution counts."""
-    return analytics_service.get_monthly_trends(year=year)
+    return analytics_service.get_monthly_trends(year=year)  # type: ignore[return-value]
 
 
 @router.get("/disaster-types", response_model=List[DisasterTypeDistributionItem])
-def get_disaster_type_distribution(year: Optional[str] = None) -> List[Dict[str, Any]]:
+def get_disaster_type_distribution(year: Optional[str] = None) -> List[DisasterTypeDistributionItem]:
     """Incident count and share for every disaster type (optionally for one year)."""
-    return analytics_service.get_disaster_type_distribution(year=year)
+    return analytics_service.get_disaster_type_distribution(year=year)  # type: ignore[return-value]
 
 
 @router.get("/agency-response-times", response_model=List[AgencyResponseTimeItem])
-def get_agency_response_times(year: Optional[str] = None) -> List[Dict[str, Any]]:
+def get_agency_response_times(year: Optional[str] = None) -> List[AgencyResponseTimeItem]:
     """Mean dispatch latency (incident occurred -> team first assigned) per agency."""
-    return analytics_service.get_agency_response_times(year=year)
+    return analytics_service.get_agency_response_times(year=year)  # type: ignore[return-value]
 
 
 @router.get("/state-heatmap", response_model=List[StateHeatmapItem])
-def get_state_heatmap(year: str = "2026") -> List[Dict[str, Any]]:
+def get_state_heatmap(year: str = "2026") -> List[StateHeatmapItem]:
     """Retrieve state-by-state incident count and severity breakdown from Supabase."""
-    return analytics_service.get_state_heatmap(year=year)
+    return analytics_service.get_state_heatmap(year=year)  # type: ignore[return-value]
 
 
 # ─── Export Endpoints ─────────────────────────────────────────────────────────
 
 @router.get("/export/csv")
-def export_analytics_csv(year: str = "2026"):
+def export_analytics_csv(year: str = "2026") -> StreamingResponse:
     """
     Export all analytics data for the given year as a structured CSV download.
     Returns: StreamingResponse with Content-Disposition: attachment; filename=vanguard_analytics_{year}.csv
     """
     from app.services import export_service
-    from fastapi.responses import StreamingResponse
     content = export_service.generate_csv(year)
     return StreamingResponse(
         content,
@@ -107,12 +107,11 @@ def export_analytics_csv(year: str = "2026"):
 
 
 @router.get("/export/state-summary-csv")
-def export_state_summary_csv(year: str = "2026"):
+def export_state_summary_csv(year: str = "2026") -> StreamingResponse:
     """
     Export State Disaster Impact & Performance Summary data as a formatted CSV download.
     """
     from app.services import export_service
-    from fastapi.responses import StreamingResponse
     content = export_service.generate_state_summary_csv(year)
     return StreamingResponse(
         content,
@@ -122,13 +121,12 @@ def export_state_summary_csv(year: str = "2026"):
 
 
 @router.get("/export/excel")
-def export_analytics_excel(year: str = "2026"):
+def export_analytics_excel(year: str = "2026") -> StreamingResponse:
     """
     Export all analytics data for the given year as a multi-sheet formatted Excel workbook (.xlsx).
     Returns: StreamingResponse with Content-Disposition: attachment; filename=vanguard_analytics_{year}.xlsx
     """
     from app.services import export_service
-    from fastapi.responses import StreamingResponse
     content = export_service.generate_excel(year)
     return StreamingResponse(
         content,
@@ -138,13 +136,12 @@ def export_analytics_excel(year: str = "2026"):
 
 
 @router.get("/export/pdf")
-def export_analytics_pdf(year: str = "2026"):
+def export_analytics_pdf(year: str = "2026") -> StreamingResponse:
     """
     Generate and return a structured executive PDF report for the given year.
     Returns: StreamingResponse with Content-Disposition: attachment; filename=vanguard_report_{year}.pdf
     """
     from app.services import export_service
-    from fastapi.responses import StreamingResponse
     content = export_service.generate_pdf(year)
     return StreamingResponse(
         content,

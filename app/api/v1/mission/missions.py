@@ -1,4 +1,4 @@
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Optional, Union, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
@@ -87,15 +87,15 @@ def get_rescue_recommendation(
 @router.put("/{mission_id}/assignments", status_code=status.HTTP_200_OK)
 def reset_mission_assignments(
     mission_id: str,
-    body: dict,
+    body: Dict[str, Any],
     current_user: Dict[str, Any] = Depends(require_permission("SYSTEM_ADMIN")),
-) -> dict:
+) -> Dict[str, Any]:
     """ADMIN REPAIR TOOL: replace all assignments of a mission. Ordinary
     operations must use POST /missions/{id}/teams (approval + capacity checks)."""
-    team_ids: list = body.get("team_ids", [])
+    team_ids = body.get("team_ids", [])
     if not isinstance(team_ids, list):
         raise HTTPException(status_code=422, detail="team_ids must be a list of team UUID strings")
-    return mission_service.reset_mission_assignments(mission_id, team_ids)
+    return mission_service.reset_mission_assignments(mission_id, cast(List[str], team_ids))
 
 
 @router.get("", response_model=Union[List[MissionResponse], Page[MissionResponse]])

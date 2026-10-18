@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from collections.abc import Callable
 from typing import Any
 
 import httpx
@@ -119,7 +120,12 @@ def get_hourly_conditions(lat: float, lng: float, hours: int = 72) -> HourlyCond
         return None
 
 
-def _batched(points: list[tuple[float, float]], url: str, params_for, parse) -> list[Any] | None:
+def _batched(
+    points: list[tuple[float, float]],
+    url: str,
+    params_for: Callable[[str, str], dict[str, Any]],
+    parse: Callable[[dict[str, Any]], Any],
+) -> list[Any] | None:
     """Multi-location requests (Open-Meteo accepts comma lists). None when the service is down."""
     out: list[Any] = []
     try:

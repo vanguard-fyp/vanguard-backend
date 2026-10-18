@@ -43,7 +43,7 @@ def handle_call_turn(
     *,
     is_ai: bool = True,
     thread_id: str | None = None,
-    origin: dict | None = None,
+    origin: dict[str, Any] | None = None,
 ) -> EmergencyCallTurnResult:
     """Run one per-turn emergency-call cycle and return a validated result.
 

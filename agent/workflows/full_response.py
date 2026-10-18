@@ -253,7 +253,7 @@ def build_full_response_graph() -> Any:
         The compiled LangGraph graph, checkpointed with the shared saver, ready
         to ``invoke`` with an initial :class:`FullResponseState`.
     """
-    graph: StateGraph = StateGraph(FullResponseState)
+    graph = StateGraph(FullResponseState)  # pyrefly: ignore[bad-specialization]  # TypedDict states are valid for LangGraph; checker limitation
 
     graph.add_node(_ASSESS_RISK, assess_risk_node)
     graph.add_node(_RECOMMEND_RESCUE, recommend_rescue_node)
@@ -293,10 +293,10 @@ def _dump(result: Any) -> Any:
 
 
 def run_full_response(
-    incident: dict,
+    incident: dict[str, Any],
     *,
     thread_id: str | None = None,
-) -> dict:
+) -> dict[str, Any]:
     """Run the full-response supervisor workflow and aggregate the results.
 
     The supervisor sequences a Verified incident through Risk Assessment and

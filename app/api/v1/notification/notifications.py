@@ -1,4 +1,4 @@
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Query, status
 
 from app.models.notification import (
@@ -6,7 +6,8 @@ from app.models.notification import (
     NotificationResponse,
     NotificationUpdate,
 )
-from app.services import notification_service, mobile_service
+from app.services.notification import notification_service
+from app.services.mobile import mobile_service
 
 router = APIRouter(prefix="/notifications", tags=["Notifications & System Alerts"])
 
@@ -41,10 +42,10 @@ def create_notification(payload: NotificationCreate) -> NotificationResponse:
 @router.patch("/{notification_id}/read", response_model=Dict[str, Any])
 def mark_notification_read(
     notification_id: str,
-    payload: NotificationUpdate,
+    payload: Optional[NotificationUpdate] = None,
 ) -> Dict[str, Any]:
     """Mark a specific notification as read or unread."""
-    is_read = payload.is_read if payload.is_read is not None else True
+    is_read = payload.is_read if (payload is not None and payload.is_read is not None) else True
     return notification_service.mark_notification_as_read(notification_id, is_read=is_read)
 
 

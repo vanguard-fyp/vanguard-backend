@@ -10,7 +10,7 @@ returned (Req 12.1, 12.3). Two conventions are enforced here:
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, Field
@@ -57,7 +57,7 @@ class RiskAssessmentResult(BaseModel):
     substitutions: list[str] = Field(default_factory=list)  # Req 2.7
     persistence_failed: bool = False  # Req 2.8
     # Per-factor breakdown from compute_priority: key, label, input, factor 0-1, weight, points.
-    factors: list[dict] = Field(default_factory=list)
+    factors: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class RankedTeam(BaseModel):
@@ -173,7 +173,7 @@ class EmergencyCallTurnResult(BaseModel):
     """Output of a single turn of the AI Emergency Call Agent (Req 7)."""
 
     steps: list[str] = Field(default_factory=list, max_length=3)  # <= 3 steps (Req 7.2)
-    extracted: dict  # {location, hazard_type} null-equivalent (Req 7.3)
+    extracted: dict[str, Any]  # {location, hazard_type} null-equivalent (Req 7.3)
     handover_requested: bool = False
     handover_delivered: bool | None = None
     # Conversational turn: the spoken reply, what the caller wanted, and any

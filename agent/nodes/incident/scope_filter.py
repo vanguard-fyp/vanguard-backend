@@ -21,6 +21,8 @@ without an API key. The only external touch is the pure-code Haversine helper
 
 from __future__ import annotations
 
+from typing import Any
+
 from agent.config.settings import agent_settings
 from agent.state.incident_state import IncidentState
 from agent.tools.gis import calculate_distance
@@ -88,7 +90,7 @@ def _coord(value: object) -> float | None:
         return None
 
 
-def _incident_latlng(incident: dict) -> tuple[float | None, float | None]:
+def _incident_latlng(incident: dict[str, Any]) -> tuple[float | None, float | None]:
     """Pull (lat, lng) from an incident dict, checking a nested ``location``."""
     lat = incident.get("lat")
     lng = incident.get("lng")
@@ -99,7 +101,7 @@ def _incident_latlng(incident: dict) -> tuple[float | None, float | None]:
     return _coord(lat), _coord(lng)
 
 
-def _incident_region(incident: dict, key: str) -> str:
+def _incident_region(incident: dict[str, Any], key: str) -> str:
     """Fetch a region field (``state``/``district``) from top level or location."""
     value = incident.get(key)
     if value is None:
@@ -109,7 +111,7 @@ def _incident_region(incident: dict, key: str) -> str:
     return _norm(value)
 
 
-def _in_requested_scope(incident: dict, scope: dict) -> bool:
+def _in_requested_scope(incident: dict[str, Any], scope: dict[str, Any]) -> bool:
     """True when the incident's location falls within the requested scope.
 
     ``scope`` may carry any of:
@@ -142,7 +144,7 @@ def _in_requested_scope(incident: dict, scope: dict) -> bool:
     return False
 
 
-def scope_filter(incidents: list[dict], scope: dict | None = None) -> list[dict]:
+def scope_filter(incidents: list[dict[str, Any]], scope: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Keep only incidents that qualify as Scoped_Insights (Req 1.12, 1.13).
 
     An incident is kept when it is **active AND at/above the critical severity
@@ -162,7 +164,7 @@ def scope_filter(incidents: list[dict], scope: dict | None = None) -> list[dict]
         order. Non-dict entries are skipped.
     """
     scope_dict = scope if isinstance(scope, dict) else None
-    kept: list[dict] = []
+    kept: list[dict[str, Any]] = []
     for incident in incidents:
         if not isinstance(incident, dict):
             continue

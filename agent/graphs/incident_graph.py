@@ -69,7 +69,7 @@ def build_incident_graph() -> Any:
         The compiled LangGraph graph, checkpointed with the shared saver, ready
         to ``invoke`` with an initial :class:`IncidentState`.
     """
-    graph: StateGraph = StateGraph(IncidentState)
+    graph = StateGraph(IncidentState)  # pyrefly: ignore[bad-specialization]  # TypedDict states are valid for LangGraph; checker limitation
 
     graph.add_node(_COLLECT, collect)
     graph.add_node(_VALIDATE, validate)

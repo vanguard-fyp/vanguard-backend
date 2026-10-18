@@ -55,7 +55,7 @@ def _resolve_incident_id(state: RiskState) -> str | None:
     inputs = state.get("scoring_inputs") or {}
     context = state.get("incident_context") or {}
     if not isinstance(context, dict):
-        context = {}
+        context = dict[str, Any]()
 
     for candidate in (inputs.get("incident_id"), context.get("incident_id")):
         if candidate is None:

@@ -40,7 +40,7 @@ def _material_change(prev: dict[str, Any], new: dict[str, Any]) -> bool:
         a, b = prev.get(key), new.get(key)
         if (a is None) != (b is None):
             return True
-        if a is not None and abs(float(a) - float(b)) > tol:
+        if a is not None and b is not None and abs(float(a) - float(b)) > tol:
             return True
     return prev.get("exposed_population") != new.get("exposed_population")
 
@@ -252,7 +252,7 @@ def _haze_scan(now_local: datetime | None = None) -> tuple[list[dict[str, Any]],
     for state, hits in by_state.items():
         hits.sort(key=lambda x: -x[1]["peak_pm25_24h"])
         worst_area, worst = hits[0]
-        exposed = [int(a.get("population")) for a, _ in hits if isinstance(a.get("population"), int)]
+        exposed: list[int] = [a["population"] for a, _ in hits if isinstance(a.get("population"), int)]
         score = haze_score(worst["peak_aqi"])
         confidence = min(90, round(40 + 50 * worst["exceed_hour_share"]))
         out.append(

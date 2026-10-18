@@ -64,7 +64,7 @@ def build_evacuation_graph() -> Any:
         The compiled LangGraph graph, checkpointed with the shared saver, ready
         to ``invoke`` with an initial :class:`EvacuationState`.
     """
-    graph: StateGraph = StateGraph(EvacuationState)
+    graph = StateGraph(EvacuationState)  # pyrefly: ignore[bad-specialization]  # TypedDict states are valid for LangGraph; checker limitation
 
     graph.add_node(_VALIDATE, validate_origin)
     graph.add_node(_SELECT, select_candidates)

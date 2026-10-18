@@ -39,7 +39,7 @@ _RECORD = "record_reply"
 
 def build_call_graph() -> Any:
     """Build and compile the per-turn emergency-call graph."""
-    graph: StateGraph = StateGraph(CallState)
+    graph = StateGraph(CallState)  # pyrefly: ignore[bad-specialization]  # TypedDict states are valid for LangGraph; checker limitation
 
     graph.add_node(_RECEIVE, receive_utterance)
     graph.add_node(_UNDERSTAND, understand_turn)

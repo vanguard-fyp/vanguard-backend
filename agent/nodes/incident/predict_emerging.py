@@ -90,8 +90,8 @@ def _population_factor(population: int | None) -> float:
 
 def _rainfall_factor(rain_24h_mm: float) -> float:
     """Weather corroboration in [0,1] from 24h rainfall vs MET thresholds."""
-    heavy = setting("RAINFALL_HEAVY_MM_24H")
-    extreme = agent_settings.RAINFALL_EXTREME_MM_24H
+    heavy = float(setting("RAINFALL_HEAVY_MM_24H"))
+    extreme = float(agent_settings.RAINFALL_EXTREME_MM_24H)
     if rain_24h_mm <= 0 or extreme <= heavy:
         return 0.0
     if rain_24h_mm >= extreme:

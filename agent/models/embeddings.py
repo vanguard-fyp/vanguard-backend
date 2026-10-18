@@ -26,6 +26,8 @@ also re-raises after logging rather than silently returning an empty result.
 
 from __future__ import annotations
 
+from typing import Any
+
 from google.genai.errors import APIError
 
 from app.core.logger import logger
@@ -59,7 +61,9 @@ def embed_texts(texts: list[str], *, model: str | None = None) -> list[list[floa
     client = get_client()
 
     try:
-        response = client.models.embed_content(model=resolved_model, contents=texts)
+        # The SDK's list types are invariant; a plain list of strings is valid input.
+        contents: list[Any] = list(texts)
+        response = client.models.embed_content(model=resolved_model, contents=contents)
     except APIError as exc:
         logger.error(
             "embed_texts failed for model %s (%d texts): %s",
