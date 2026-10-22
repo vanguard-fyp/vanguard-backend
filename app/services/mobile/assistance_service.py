@@ -1,5 +1,6 @@
 """Citizen emergency assistance (Rescue / Medical) requests."""
 
+import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, cast
 
@@ -147,15 +148,22 @@ def update_assistance_status(
     if new_status not in valid:
         raise HTTPException(status_code=422, detail=f"Invalid status '{new_status}'")
 
+    # `id` is a UUID column: querying it with a display id (SOS-YYYY-NNN)
+    # makes Postgres raise before the display_id fallback runs, so pick the
+    # column from the shape of the value.
+    try:
+        uuid.UUID(request_id)
+        column, op = "id", "eq"
+    except ValueError:
+        column, op = "display_id", "ilike"
+
     row = None
     try:
-        res = supabase.table("assistance_requests").select("*").eq("id", request_id).limit(1).execute()
+        query = supabase.table("assistance_requests").select("*")
+        query = query.eq(column, request_id) if op == "eq" else query.ilike(column, request_id)
+        res = query.limit(1).execute()
         if res.data:
             row = res.data[0]
-        else:
-            res2 = supabase.table("assistance_requests").select("*").ilike("display_id", request_id).limit(1).execute()
-            if res2.data:
-                row = res2.data[0]
     except Exception as e:
         logger.error(f"Assistance lookup error: {e}")
         raise HTTPException(status_code=500, detail=str(e))

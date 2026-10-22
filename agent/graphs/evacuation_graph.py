@@ -25,8 +25,10 @@ LangGraph API shape (mirrors ``agent/graphs/risk_graph.py``)
 * ``graph.add_edge(a, b)`` — ordinary sequential edge.
 * ``graph.compile(checkpointer=...)`` — returns the runnable compiled graph.
 
-The compiled graph is checkpointed with the shared saver from
-:func:`agent.memory.checkpointer.get_checkpointer`.
+The graph is compiled once and **without** a checkpointer: an evacuation plan
+is a short, stateless, linear run that is never resumed or inspected later, and
+checkpointing it to Postgres cost a remote write of the whole state (every
+candidate and route polyline) after each of the seven nodes.
 """
 
 from __future__ import annotations
@@ -35,7 +37,6 @@ from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
-from agent.memory.checkpointer import get_checkpointer
 from agent.nodes.evacuation import (
     assess_safety,
     compute_metrics,
@@ -57,13 +58,20 @@ _SAFETY = "assess_safety"
 _PERSIST = "persist"
 
 
+_compiled: Any = None
+
+
 def build_evacuation_graph() -> Any:
-    """Build and compile the evacuation-route graph.
+    """Build (once) and return the compiled evacuation-route graph.
 
     Returns:
-        The compiled LangGraph graph, checkpointed with the shared saver, ready
-        to ``invoke`` with an initial :class:`EvacuationState`.
+        The compiled LangGraph graph, ready to ``invoke`` with an initial
+        :class:`EvacuationState`.
     """
+    global _compiled
+    if _compiled is not None:
+        return _compiled
+
     graph = StateGraph(EvacuationState)  # pyrefly: ignore[bad-specialization]  # TypedDict states are valid for LangGraph; checker limitation
 
     graph.add_node(_VALIDATE, validate_origin)
@@ -84,7 +92,8 @@ def build_evacuation_graph() -> Any:
     graph.add_edge(_SAFETY, _PERSIST)
     graph.add_edge(_PERSIST, END)
 
-    return graph.compile(checkpointer=get_checkpointer())
+    _compiled = graph.compile()
+    return _compiled
 
 
 __all__ = ["build_evacuation_graph"]

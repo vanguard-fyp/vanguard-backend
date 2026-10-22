@@ -31,6 +31,7 @@ nearest-first candidate order untouched.
 from __future__ import annotations
 
 import math
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
@@ -138,12 +139,22 @@ def _type_fit(poi: dict[str, Any], need: str) -> float:
     return {"Pharmacy": 1.0, "Clinic": 0.7, "Hospital": 0.6, "Shelter": 0.1}.get(cat, 0.0)
 
 
+_ZONES_TTL_S = 30.0
+_zones_cache: tuple[float, list[dict[str, Any]]] | None = None
+
+
 def _hazard_zones() -> list[dict[str, Any]] | None:
     """Active incident impact circles (same source as the mobile map layer).
 
     Returns ``None`` (not ``[]``) when the zones could not be read, so no route
     is ever called "clear of hazards" when that was not actually checked.
+    A successful read is reused for a few seconds, so the planner's three tabs
+    (requested back to back) share one database query.
     """
+    global _zones_cache
+    now = time.monotonic()
+    if _zones_cache is not None and _zones_cache[0] > now:
+        return [dict(z) for z in _zones_cache[1]]
     try:
         from app.services.mobile import evacuation_service
 
@@ -164,7 +175,8 @@ def _hazard_zones() -> list[dict[str, Any]] | None:
                     "radius_km": radius_m / 1000.0,
                 }
             )
-        return zones
+        _zones_cache = (now + _ZONES_TTL_S, zones)
+        return [dict(z) for z in zones]
     except Exception as exc:  # noqa: BLE001 — ranking still works without zones
         logger.warning("evacuation.rank_options: hazard zones unavailable: %s", exc)
         return None
