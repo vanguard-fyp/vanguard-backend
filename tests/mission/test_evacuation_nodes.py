@@ -4,7 +4,7 @@ Validates: Requirements 6.1, 6.2, 6.4, 6.7
 
 These tests exercise the pure/deterministic evacuation nodes and the
 candidate-selection predicate. ``select_candidates`` is driven with a
-monkeypatched ``gis.get_nearby_shelters`` so no Supabase, OSRM, Nominatim, or
+monkeypatched ``gis.get_places`` so no Supabase, OSRM, Nominatim, or
 Gemini call is ever made. ``compute_metrics`` runs against a hand-built route
 dict. Importing the nodes performs no network or credential access.
 """

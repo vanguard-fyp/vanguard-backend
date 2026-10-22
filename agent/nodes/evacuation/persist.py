@@ -28,7 +28,6 @@ strip) and timestamped with ``get_myr_now_iso()`` — no parallel infrastructure
 
 from __future__ import annotations
 
-import uuid
 from typing import Any
 
 from app.core.logger import logger
@@ -125,20 +124,11 @@ def persist(state: EvacuationState) -> EvacuationState:
         )
         return state
 
-    # destination_poi_id is a map_pois FK; OSM destinations ("osm-way-…") have
-    # no row there, so only a real UUID is stored.
-    dest_poi = route_data.get("destination_poi_id")
-    try:
-        dest_poi = str(uuid.UUID(str(dest_poi))) if dest_poi else None
-    except ValueError:
-        dest_poi = None
-
     payload: dict[str, Any] = prepare_for_insert(
         {
             "name": _route_name(route_data, safety_level),
             "incident_id": state.get("incident_id"),
             "destination_name": route_data.get("destination_name"),
-            "destination_poi_id": dest_poi,
             "origin_lat": route_data.get("origin_lat"),
             "origin_lng": route_data.get("origin_lng"),
             "distance_km": distance_km,

@@ -21,9 +21,6 @@ from app.models.incident import (
     IncidentCreate,
     IncidentResponse,
     IncidentUpdate,
-    MapPOICreate,
-    MapPOIResponse,
-    MapPOIUpdate,
 )
 from app.models.common.common import DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT, Page
 from app.models.incident.incident import FACT_FIELDS, IncidentAnalysisRef
@@ -83,48 +80,8 @@ def list_administrative_areas(
 
 @router.get("/cities", response_model=List[Dict[str, Any]])
 def list_cities() -> List[Dict[str, Any]]:
-    """Return deduplicated geographic search index from incidents + POIs for the map search bar."""
+    """Return deduplicated geographic search index (districts with incidents) for the map search bar."""
     return incident_service.list_cities()
-
-
-# ─── Points of Interest (POIs) ────────────────────────────────────────────────
-
-@router.get("/pois", response_model=List[MapPOIResponse])
-def list_map_pois() -> List[MapPOIResponse]:
-    """Retrieve GIS Map Points of Interest (Shelters, Hospitals, Schools, Utilities, Road Closures)."""
-    pois = incident_service.list_map_pois()
-    return [MapPOIResponse.model_validate(poi) for poi in pois]
-
-
-@router.post("/pois", response_model=MapPOIResponse, status_code=status.HTTP_201_CREATED)
-def create_map_poi(
-    payload: MapPOICreate,
-    current_user: Dict[str, Any] = Depends(require_permission("MANAGE_INCIDENTS")),
-) -> MapPOIResponse:
-    """Register a new Map Point of Interest (Shelter, Hospital, Utility, etc.)."""
-    created = incident_service.create_map_poi(payload)
-    return MapPOIResponse.model_validate(created)
-
-
-@router.patch("/pois/{poi_id}", response_model=MapPOIResponse)
-def update_map_poi(
-    poi_id: str,
-    payload: MapPOIUpdate,
-    current_user: Dict[str, Any] = Depends(require_permission("MANAGE_INCIDENTS")),
-) -> MapPOIResponse:
-    """Update details, status, or capacity of a Map Point of Interest."""
-    updated = incident_service.update_map_poi(poi_id, payload)
-    return MapPOIResponse.model_validate(updated)
-
-
-@router.delete("/pois/{poi_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_map_poi(
-    poi_id: str,
-    current_user: Dict[str, Any] = Depends(require_permission("MANAGE_INCIDENTS")),
-) -> None:
-    """Delete a Map Point of Interest."""
-    incident_service.delete_map_poi(poi_id)
-    return None
 
 
 # ─── AI-Recommended Evacuation Routes ─────────────────────────────────────────

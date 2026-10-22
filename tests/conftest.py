@@ -45,6 +45,15 @@ def _default_system_settings(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_push_dispatch(monkeypatch):
+    """Tests never hand push jobs to a real worker, whatever .env.development
+    says; a test that needs dispatch sets the mode and stubs httpx itself."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "PUSH_DISPATCH_MODE", "off")
+
+
+@pytest.fixture(autouse=True)
 def _no_real_llm_providers(monkeypatch):
     """Tests never reach a real LLM: keys from .env.development are blanked.
 

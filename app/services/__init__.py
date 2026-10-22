@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 from app.services.base import require_supabase
 
 if TYPE_CHECKING:
-    from app.services.incident import map_poi_service, incident_service
+    from app.services.incident import incident_service
     from app.services.mission import rescue_team_service, mission_service, capacity_service
     from app.services.resource import resource_service
     from app.services.warehouse import warehouse_service
@@ -37,7 +37,6 @@ if TYPE_CHECKING:
 
 # Historical flat module name -> domain subpackage that now contains it.
 _MODULE_DOMAIN = {
-    "map_poi_service": "incident",
     "incident_service": "incident",
     "rescue_team_service": "mission",
     "mission_service": "mission",

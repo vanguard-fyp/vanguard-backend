@@ -53,6 +53,7 @@ def conn_factory():
         cut = schema.rfind("\n", 0, schema.rfind("--", 0, cut)) if cut > 0 else len(schema)
         c.execute(schema[:cut])
         c.execute((ROOT / "supabase/migrations/20261010_ai_pipeline_dispatch_media.sql").read_text())
+        c.execute((ROOT / "supabase/migrations/20261023_drop_mission_source_assessment.sql").read_text())
 
     def factory(autocommit: bool = True):
         return psycopg.connect(_dsn(DB), autocommit=autocommit)

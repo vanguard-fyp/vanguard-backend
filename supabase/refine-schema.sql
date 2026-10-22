@@ -311,56 +311,6 @@ CREATE TABLE IF NOT EXISTS system_settings (
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 -- ============================================================
--- Table: map_pois
--- ============================================================
--- need to link map in officer view and map in mobile view to view from here
-CREATE TABLE IF NOT EXISTS map_pois (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    name TEXT NOT NULL,
-    category VARCHAR(25) NOT NULL CHECK (
-        category IN (
-            'Shelter',
-            'Hospital',
-            'School',
-            'Utility',
-            'Road Closure',
-            'Fire Station',
-            'Police Station',
-            'Other'
-        )
-    ),
-    lat NUMERIC(10, 6) NOT NULL,
-    lng NUMERIC(10, 6) NOT NULL,
-    status VARCHAR(20) NOT NULL CHECK (
-        status IN (
-            'Operational',
-            'Near Capacity',
-            'Full',
-            'Damaged',
-            'Active'
-        )
-    ),
-    capacity_current INT,
-    capacity_max INT,
-    details TEXT NOT NULL,
-    contact TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    CONSTRAINT chk_capacity CHECK (
-        (
-            capacity_current IS NULL
-            AND capacity_max IS NULL
-        )
-        OR (
-            capacity_current IS NOT NULL
-            AND capacity_max IS NOT NULL
-            AND capacity_current >= 0
-            AND capacity_max > 0
-            AND capacity_current <= capacity_max
-        )
-    )
-);
--- ============================================================
 -- Table: warehouses
 -- Strategic disaster relief logistics depots across Malaysia
 -- ============================================================
@@ -373,7 +323,6 @@ CREATE TABLE IF NOT EXISTS warehouses (
     full_address TEXT NOT NULL,
     lat NUMERIC(10, 6) NOT NULL,
     lng NUMERIC(10, 6) NOT NULL,
-    administrative_area_id UUID REFERENCES administrative_areas(id) ON DELETE SET NULL,
     contact_number VARCHAR(30) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -519,11 +468,11 @@ CREATE TABLE IF NOT EXISTS missions (
     recommended_personnel INT CHECK (
         recommended_personnel IS NULL OR recommended_personnel >= 0
     ),
-    -- Human dispatch approval (approver taken from the JWT, never the body).
+    -- Who approved creating/dispatching the mission (from the JWT, never the
+    -- body). Each team's own approval is on mission_assignments.
     approved_by_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
     approved_at TIMESTAMPTZ,
     dispatch_idempotency_key TEXT,
-    source_assessment_id UUID REFERENCES incident_assessments(id) ON DELETE SET NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -553,6 +502,9 @@ CREATE TABLE IF NOT EXISTS mission_assignments (
     selection_source VARCHAR(10) CHECK (
         selection_source IS NULL OR selection_source IN ('ai', 'officer')
     ),
+    -- Who approved committing THIS team, and when. Equal to the mission's
+    -- approver for teams sent at dispatch; differs for reinforcements added
+    -- later (POST /missions/{id}/teams) or a team re-assigned after release.
     approved_by_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
     approved_at TIMESTAMPTZ,
     released_at TIMESTAMPTZ,
@@ -676,8 +628,6 @@ CREATE TABLE IF NOT EXISTS evacuation_routes (
     name TEXT NOT NULL,
     incident_id UUID REFERENCES incidents(id) ON DELETE CASCADE,
     destination_name TEXT,
-    destination_poi_id UUID REFERENCES map_pois(id) ON DELETE
-    SET NULL,
         origin_lat NUMERIC(10, 6),
         origin_lng NUMERIC(10, 6),
         distance_km NUMERIC(6, 2) CHECK (distance_km >= 0),
@@ -929,7 +879,6 @@ CREATE INDEX IF NOT EXISTS idx_admin_areas_state ON administrative_areas(state);
 CREATE INDEX IF NOT EXISTS idx_admin_areas_district ON administrative_areas(district);
 CREATE INDEX IF NOT EXISTS idx_admin_areas_state_code ON administrative_areas(state_code);
 CREATE INDEX IF NOT EXISTS idx_admin_areas_district_code ON administrative_areas(district_code);
-CREATE INDEX IF NOT EXISTS idx_warehouses_admin_area ON warehouses(administrative_area_id);
 CREATE INDEX IF NOT EXISTS idx_rescue_teams_status ON rescue_teams(status);
 CREATE INDEX IF NOT EXISTS idx_rescue_teams_agency ON rescue_teams(agency);
 CREATE INDEX IF NOT EXISTS idx_rescue_teams_display_id ON rescue_teams(display_id);
@@ -958,8 +907,6 @@ CREATE INDEX IF NOT EXISTS idx_announcements_severity ON announcements(severity)
 CREATE INDEX IF NOT EXISTS idx_announcements_disaster_type ON announcements(disaster_type_id);
 CREATE INDEX IF NOT EXISTS idx_announcements_target_type ON announcements(target_type);
 CREATE INDEX IF NOT EXISTS idx_announcements_issued_by ON announcements(issued_by_user_id);
-CREATE INDEX IF NOT EXISTS idx_map_pois_category ON map_pois(category);
-CREATE INDEX IF NOT EXISTS idx_map_pois_status ON map_pois(status);
 CREATE INDEX IF NOT EXISTS idx_incident_logs_incident ON incident_logs(incident_id);
 CREATE INDEX IF NOT EXISTS idx_incident_logs_logged_at ON incident_logs(logged_at DESC);
 CREATE INDEX IF NOT EXISTS idx_incident_logs_actor ON incident_logs(actor_user_id);
@@ -987,7 +934,6 @@ CREATE INDEX IF NOT EXISTS idx_assistance_handled_by ON assistance_requests(hand
 CREATE INDEX IF NOT EXISTS idx_evac_routes_active ON evacuation_routes(is_active);
 CREATE INDEX IF NOT EXISTS idx_evac_routes_safety ON evacuation_routes(safety_level);
 CREATE INDEX IF NOT EXISTS idx_evac_routes_incident ON evacuation_routes(incident_id);
-CREATE INDEX IF NOT EXISTS idx_evac_routes_destination_poi ON evacuation_routes(destination_poi_id);
 CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON device_tokens(user_id);
 CREATE INDEX IF NOT EXISTS idx_device_tokens_active ON device_tokens(is_active);
 CREATE INDEX IF NOT EXISTS idx_device_tokens_area ON device_tokens(state, district) WHERE is_active;
@@ -1025,7 +971,7 @@ COMMENT ON COLUMN voice_rooms.ai_context IS
 DO $$
 DECLARE t TEXT;
 BEGIN FOREACH t IN ARRAY ARRAY [
-        'users', 'incidents', 'administrative_areas', 'map_pois', 'warehouses',
+        'users', 'incidents', 'administrative_areas', 'warehouses',
         'resource_types', 'warehouse_inventory', 'resource_requests',
         'rescue_teams', 'missions', 'announcements', 'assistance_requests',
         'evacuation_routes', 'device_tokens', 'incident_assessments', 'push_jobs'
@@ -1062,7 +1008,7 @@ DO $$
 DECLARE t TEXT;
 BEGIN FOREACH t IN ARRAY ARRAY [
         'users', 'disaster_types', 'incidents', 'administrative_areas',
-        'map_pois', 'warehouses', 'resource_types', 'warehouse_inventory',
+        'warehouses', 'resource_types', 'warehouse_inventory',
         'resource_requests', 'rescue_teams', 'missions', 'mission_assignments',
         'announcements', 'assistance_requests', 'evacuation_routes',
         'device_tokens', 'notifications', 'user_availability', 'matching_queue',
@@ -1575,7 +1521,7 @@ BEGIN
     INSERT INTO missions (
         display_id, title, incident_id, priority, status, estimated_completion,
         objective, recommended_personnel, approved_by_user_id, approved_at,
-        dispatch_idempotency_key, source_assessment_id
+        dispatch_idempotency_key
     ) VALUES (
         v_display,
         p_payload->>'title',
@@ -1587,8 +1533,7 @@ BEGIN
         NULLIF(p_payload->>'recommended_personnel', '')::int,
         (p_payload->>'approver_id')::uuid,
         NOW(),
-        v_key,
-        NULLIF(p_payload->>'source_assessment_id', '')::uuid
+        v_key
     ) RETURNING id INTO v_mission_id;
 
     INSERT INTO incident_logs (

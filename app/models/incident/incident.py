@@ -258,53 +258,6 @@ class IncidentResponse(IncidentBase):
 # -------------------------------------------------------------
 # Map POI Schemas
 # -------------------------------------------------------------
-class POICapacity(BaseModel):
-    current: int
-    max: int
-
-
-class MapPOIBase(BaseModel):
-    name: str
-    category: Literal["Shelter", "Hospital", "School", "Utility", "Rescue Team", "Road Closure", "Fire Station", "Police Station", "Other"]
-    coordinates: Tuple[float, float]
-    status: Literal["Operational", "Near Capacity", "Full", "Damaged", "Active"]
-    capacity: Optional[POICapacity] = None
-    details: str
-    contact: Optional[str] = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def _merge_lat_lng(cls, data: Any) -> Any:
-        """Convert Supabase lat/lng columns into the coordinates tuple."""
-        if isinstance(data, dict) and "lat" in data and "lng" in data and "coordinates" not in data:
-            data = dict(data)
-            cap_cur = data.pop("capacity_current", None)
-            cap_max = data.pop("capacity_max", None)
-            if cap_cur is not None and cap_max is not None and "capacity" not in data:
-                data["capacity"] = {"current": cap_cur, "max": cap_max}
-            data["coordinates"] = (data.pop("lat"), data.pop("lng"))
-        return data
-
-
-class MapPOICreate(MapPOIBase):
-    pass
-
-
-class MapPOIUpdate(BaseModel):
-    name: Optional[str] = None
-    category: Optional[Literal["Shelter", "Hospital", "School", "Utility", "Rescue Team", "Road Closure", "Fire Station", "Police Station", "Other"]] = None
-    coordinates: Optional[Tuple[float, float]] = None
-    status: Optional[Literal["Operational", "Near Capacity", "Full", "Damaged", "Active"]] = None
-    capacity: Optional[POICapacity] = None
-    details: Optional[str] = None
-    contact: Optional[str] = None
-
-
-class MapPOIResponse(MapPOIBase):
-    id: str
-
-
-# -------------------------------------------------------------
 # Evacuation Route Schemas (AI-recommended routes for the map)
 # -------------------------------------------------------------
 class RoutePoint(BaseModel):

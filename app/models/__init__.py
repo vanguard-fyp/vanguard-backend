@@ -26,11 +26,6 @@ from app.models.incident import (
     IncidentCreate,
     IncidentUpdate,
     IncidentResponse,
-    POICapacity,
-    MapPOIBase,
-    MapPOICreate,
-    MapPOIUpdate,
-    MapPOIResponse,
 )
 
 # Mission & Rescue Team Schemas
@@ -117,11 +112,6 @@ __all__ = [
     "IncidentCreate",
     "IncidentUpdate",
     "IncidentResponse",
-    "POICapacity",
-    "MapPOIBase",
-    "MapPOICreate",
-    "MapPOIUpdate",
-    "MapPOIResponse",
     # Mission
     "RescueTeamBase",
     "RescueTeamCreate",

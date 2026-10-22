@@ -7,7 +7,7 @@
 --   <table-code>-0000-4000-8000-<row-sequence>
 -- purely so rows are traceable by eye while cross-referencing FKs below.
 -- Table codes: 00000001 users | 00000002 disaster_types | 00000003 incidents
--- 00000004 map_pois | 00000005 warehouses | 00000006 resource_types
+-- 00000005 warehouses | 00000006 resource_types
 -- 00000009 rescue_teams | 0000000a missions | 0000000c announcements
 -- Tables whose id is never referenced elsewhere (warehouse_inventory,
 -- resource_requests, mission_assignments, assistance_requests,
@@ -49,7 +49,6 @@ warehouse_inventory,
 rescue_teams,
 resource_types,
 warehouses,
-map_pois,
 incidents,
 disaster_types,
 user_availability,
@@ -1064,97 +1063,6 @@ VALUES
         '2025-12-18T11:02:40+08:00'
     );
 -- ============================================================
--- 4. map_pois
--- NOTE: your category list dropped 'Rescue Team' and 'Warehouse' as valid
--- values — the old "SMART Team Heavy Rescue Staging Post" POI is remapped
--- to 'Other' below so it still passes the CHECK constraint. Add 'Rescue
--- Team' back to the list if you still want it categorized distinctly.
--- ============================================================
-INSERT INTO map_pois (
-        id,
-        name,
-        category,
-        lat,
-        lng,
-        status,
-        capacity_current,
-        capacity_max,
-        details,
-        contact
-    )
-VALUES (
-        '00000004-0000-4000-8000-000000000001',
-        'Hospital Universiti Sains Malaysia (HUSM)',
-        'Hospital',
-        6.108400,
-        102.287200,
-        'Operational',
-        410,
-        500,
-        'Trauma & Emergency Unit on High Alert. 12 ICUs reserved for disaster victims.',
-        '+609-7673000'
-    ),
-    (
-        '00000004-0000-4000-8000-000000000002',
-        'Dewan Jubli Perak Evacuation Shelter',
-        'Shelter',
-        6.130200,
-        102.241500,
-        'Near Capacity',
-        850,
-        1000,
-        'Equipped with medical bay, JKM food distribution center, and clean water tankers.',
-        '+609-7441234'
-    ),
-    (
-        '00000004-0000-4000-8000-000000000003',
-        'SMART Team Heavy Rescue Staging Post',
-        'Other',
-        6.141500,
-        102.254000,
-        'Active',
-        NULL,
-        NULL,
-        'Deploying amphibious assault boats and search dogs to flood sectors.',
-        'SMART Base Op Centre'
-    ),
-    (
-        '00000004-0000-4000-8000-000000000004',
-        'SK Temerloh Disaster Relief Center',
-        'School',
-        3.451000,
-        102.421000,
-        'Operational',
-        320,
-        600,
-        'Primary evacuation shelter for Temerloh North district.',
-        '+609-2961122'
-    ),
-    (
-        '00000004-0000-4000-8000-000000000005',
-        'TNB Main Substation Kota Bharu East',
-        'Utility',
-        6.118000,
-        102.261000,
-        'Damaged',
-        NULL,
-        NULL,
-        'Submerged under 1.2m water. Emergency generator fallback active.',
-        'TNB Careline 15454'
-    ),
-    (
-        '00000004-0000-4000-8000-000000000006',
-        'Jalan Hulu Langat B14 Closure',
-        'Road Closure',
-        3.109500,
-        101.794800,
-        'Damaged',
-        NULL,
-        NULL,
-        'Total road block due to 4,000 cu.m soil slide. Heavy machinery clearing.',
-        'JKR Disaster Hotline'
-    );
--- ============================================================
 -- 5. warehouses
 -- ============================================================
 INSERT INTO warehouses (
@@ -1785,7 +1693,6 @@ INSERT INTO evacuation_routes (
         name,
         incident_id,
         destination_name,
-        destination_poi_id,
         origin_lat,
         origin_lng,
         distance_km,
@@ -1800,7 +1707,6 @@ VALUES (
         'Kota Bharu → Dewan Jubli Perak',
         '00000003-0000-4000-8000-000000000001',
         'Dewan Jubli Perak Evacuation Shelter',
-        '00000004-0000-4000-8000-000000000002',
         6.125400,
         102.238100,
         2.40,
@@ -1815,7 +1721,6 @@ VALUES (
         'Kota Bharu → HUSM Trauma Centre',
         '00000003-0000-4000-8000-000000000001',
         'Hospital Universiti Sains Malaysia (HUSM)',
-        '00000004-0000-4000-8000-000000000001',
         6.125400,
         102.238100,
         6.10,
@@ -1830,7 +1735,6 @@ VALUES (
         'Temerloh → SK Temerloh Relief Center',
         '00000003-0000-4000-8000-000000000002',
         'SK Temerloh Disaster Relief Center',
-        '00000004-0000-4000-8000-000000000004',
         3.448200,
         102.417600,
         1.80,

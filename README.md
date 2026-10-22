@@ -32,7 +32,7 @@ vanguard-backend/
 │   ├── models/                         # Domain Pydantic schemas (Validation & Response DTOs)
 │   │   ├── common.py                   # Shared Enums/Literals (SeverityLevel, DisasterType, etc.)
 │   │   ├── auth.py                     # LoginRequest, TokenResponse
-│   │   ├── incident.py                 # IncidentBase/Create/Update/Response, MapPOI schemas
+│   │   ├── incident.py                 # IncidentBase/Create/Update/Response schemas
 │   │   ├── mission.py                  # RescueTeam & Mission schemas
 │   │   ├── resource.py                 # ResourceItem & ResourceRequest schemas
 │   │   ├── announcement.py             # Public broadcast alert schemas

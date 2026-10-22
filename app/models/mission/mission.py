@@ -159,7 +159,6 @@ class MissionDispatchRequest(BaseModel):
     teams: List[TeamSelection] = Field(min_length=1, max_length=20)
     approval: DispatchApproval
     idempotency_key: Optional[str] = Field(default=None, max_length=100)
-    source_assessment_id: Optional[str] = None
     recommended_personnel: Optional[int] = Field(default=None, ge=1)
 
 

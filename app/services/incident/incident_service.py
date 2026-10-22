@@ -5,18 +5,10 @@ from fastapi import HTTPException, status
 
 from app.core.cache import ttl_cache
 from app.services.base import run_parallel
-from app.models.incident import IncidentCreate, IncidentUpdate, MapPOICreate, MapPOIUpdate
+from app.models.incident import IncidentCreate, IncidentUpdate
 from app.services.base import require_supabase, prepare_for_insert, prepare_for_update
 from app.core.cache import clear_cache
 from app.core.logger import logger
-
-# Map POI CRUD lives in map_poi_service; re-exported for backward compatibility.
-from app.services.incident.map_poi_service import (
-    create_map_poi,
-    delete_map_poi,
-    list_map_pois,
-    update_map_poi,
-)
 
 # In-process cache: disaster type name → UUID, populated on first use.
 _disaster_type_cache: Dict[str, str] = {}
@@ -990,7 +982,7 @@ def delete_incident(incident_id: str) -> None:
 
 def list_cities() -> List[Dict[str, Any]]:
     """
-    Return a deduplicated geographic search index from incidents + POIs.
+    Return a deduplicated geographic search index (districts with incidents).
     Used by the Disaster Intelligence map search bar.
     """
     supabase = require_supabase()
@@ -1025,21 +1017,6 @@ def list_cities() -> List[Dict[str, Any]]:
                 "subtitle": f"District · {acc['state']}",
                 "lat": avg_lat,
                 "lng": avg_lng,
-            })
-
-        # POI locations
-        poi_res = supabase.table("map_pois").select("name, category, lat, lng").execute()
-        for poi in (poi_res.data or []):
-            poi_key = f"{poi.get('name', '')}|poi"
-            if poi_key in seen:
-                continue
-            seen.add(poi_key)
-            results.append({
-                "id": f"poi-{poi_key}",
-                "title": poi.get("name", ""),
-                "subtitle": f"{poi.get('category', '')} · Point of Interest",
-                "lat": float(poi.get("lat", 4.0)),
-                "lng": float(poi.get("lng", 108.0)),
             })
 
         return results
