@@ -101,6 +101,12 @@ REGISTRY: tuple[SettingDef, ...] = (
         "0 turns the automatic scan off.",
         minimum=0, maximum=1440, step=15,
     ),
+    SettingDef(
+        "PUSH_PREDICTION_MIN_SCORE", "early_warning", "Push to phones at", "/ 100", "choice",
+        _const(80),
+        "AI warnings this strong are sent to citizens in the district.",
+        options=((0, "Off"), (70, "70 · More warnings"), (80, "80 · Balanced"), (90, "90 · Only the strongest")),
+    ),
     # --- B. What counts as dangerous ----------------------------------------------
     SettingDef(
         "RAINFALL_HEAVY_MM_24H", "hazard", "Heavy rain", "mm / 24 h", "float",

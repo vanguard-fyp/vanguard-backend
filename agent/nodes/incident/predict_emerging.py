@@ -206,12 +206,19 @@ def _rule_advisory(signals: dict[str, Any]) -> str:
         measured.append(f"gusts up to {signals['max_gust_kmh']:.0f} km/h")
     if signals.get("rainfall_24h_mm"):
         measured.append(f"{signals['rainfall_24h_mm']} mm rain in 24 h")
+    if signals.get("worst_indicator"):
+        measured.append(f"{signals.get('worst_station')} at {signals['worst_indicator']} level "
+                        f"({signals.get('river_level_m')} m, alert {signals.get('alert_level_m')} m)")
+    if signals.get("gauge_rain_last_hour_mm"):
+        measured.append(f"{signals['gauge_rain_last_hour_mm']} mm in the last hour at {signals.get('worst_station')}")
     family = hazard_family(signals.get("hazard_type"))
+    observed = signals.get("basis") == "observed"
     return (
-        f"Early warning: possible {signals.get('hazard_type') or 'hazard'} "
+        f"{'Observed now (JPS gauges)' if observed else 'Early warning'}: possible "
+        f"{signals.get('hazard_type') or 'hazard'} "
         f"affecting {signals.get('district')}, {signals.get('state')} "
-        f"(~{signals.get('population') or 'unknown'} residents) within "
-        f"{signals.get('projected_within_hours')} h"
+        f"(~{signals.get('population') or 'unknown'} residents)"
+        + ("" if observed else f" within {signals.get('projected_within_hours')} h")
         + (f" — {', '.join(measured)}" if measured else "")
         + ". "
         + _RULE_PRECAUTIONS.get(family, "Monitor conditions, pre-position response assets, and advise residents to prepare.")

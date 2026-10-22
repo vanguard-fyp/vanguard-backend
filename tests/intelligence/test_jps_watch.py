@@ -1,0 +1,102 @@
+"""Observed flood conditions from JPS gauges: parsing, data hygiene, rules."""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from app.services.intelligence import jps_watch as jw
+
+NOW = datetime(2026, 10, 22, 19, 10, tzinfo=jw.MYT)
+KL = {"id": "kl", "state": "W.p. Kuala Lumpur", "district": "Kuala Lumpur", "centroid_lat": 3.14, "centroid_lng": 101.69}
+GOMBAK = {"id": "gb", "state": "Selangor", "district": "Gombak", "centroid_lat": 3.3, "centroid_lng": 101.6}
+PETALING = {"id": "pt", "state": "Selangor", "district": "Petaling", "centroid_lat": 3.1, "centroid_lng": 101.6}
+AREAS = [KL, GOMBAK, PETALING]
+
+
+def _wl_row(n, name, district, when, level, normal, alert, warning, danger):
+    # As published: rows are not closed, cells follow the "No" cell.
+    return (f"<td data-th='No'>{n}<td data-th='Station ID'>ID{n}<td>{name}<td>{district}<td>Sungai Klang<td>Sg. X"
+            f"<td>{when}<td><a href='#'>{level}</a><td>{normal}<td>{alert}<td>{warning}<td>{danger}")
+
+
+def _rf_row(n, name, district, when, today, last_hour):
+    days = "".join("<td>1.0" for _ in range(6))
+    return f"<td data-th='No'>{n}<td data-th='Station ID'>R{n}<td>{name}<td>{district}<td>{when}{days}<td>{today}<td class='info'>{last_hour}"
+
+
+def _page(rows):
+    return "<table><thead><tr><th>No.</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table>"
+
+
+def test_water_levels_classified_and_bad_readings_dropped():
+    page = _page([
+        _wl_row(1, "Sg. Batu (outlet)", "Gombak (WPKL)", "22/10/2026 19:00", "68.21", "60.00", "68.00", "68.50", "69.20"),
+        _wl_row(2, "Sg. Klang di Lembah Keramat", "Kuala Lumpur", "22/10/2026 19:00", "44.99", "44.75", "45.17", "46.17", "47.17"),
+        _wl_row(3, "Sg. Bunus (faulty)", "Kuala Lumpur", "22/10/2026 19:15", "0.00", "31.00", "35.00", "35.50", "36.00"),
+        _wl_row(4, "Sg. Gombak (stale)", "Kuala Lumpur", "22/10/2026 08:30", "40.00", "25.00", "28.98", "29.98", "30.98"),
+        _wl_row(5, "Sg. Kinta", "Kinta", "22/10/2026 19:00", "12.63", "9.0", "10.5", "11.2", "11.70"),
+    ])
+    rows = jw.parse_water_levels(page, NOW)
+    assert [(r["station"], r["indicator"]) for r in rows] == [
+        ("Sg. Batu (outlet)", "ALERT"), ("Sg. Klang di Lembah Keramat", "NORMAL"), ("Sg. Kinta", "DANGER")]
+    assert rows[0]["district"] == "Gombak"  # "(WPKL)" suffix removed
+
+
+def test_rainfall_parsed_and_no_data_marker_ignored():
+    page = _page([
+        _rf_row(1, "Lembah Keramat", "Kuala Lumpur", "22/10/2026 19:00:00", "45.5", "11.0"),
+        _rf_row(2, "Pandan Indah", "Hulu Langat (WPKL)", "22/10/2026 19:00:00", "-9999.0", "-9999.0"),
+        _rf_row(3, "Old gauge", "Kuala Lumpur", "21/10/2026 10:00:00", "80.0", "40.0"),
+    ])
+    rows = jw.parse_rainfall(page, NOW)
+    assert [(r["station"], r["today_mm"], r["last_hour_mm"]) for r in rows] == [("Lembah Keramat", 45.5, 11.0)]
+
+
+def _lv(station, district, indicator, level=70.0, alert=68.0):
+    return {"station_id": station, "station": station, "district": district, "river": "Sg. Batu", "level_m": level,
+            "normal_m": 60.0, "alert_m": alert, "warning_m": 68.5, "danger_m": 69.2, "indicator": indicator,
+            "updated": (NOW - timedelta(minutes=10)).isoformat()}
+
+
+def _rf(station, district, today, last_hour):
+    return {"station_id": station, "station": station, "district": district, "today_mm": today,
+            "last_hour_mm": last_hour, "updated": (NOW - timedelta(minutes=10)).isoformat()}
+
+
+def test_kl_river_alert_plus_heavy_gauge_rain_is_an_observed_flood():
+    out = jw.evaluate_state("WLH", [_lv("Sg. Batu", "Gombak", "ALERT"), _lv("Sg. Klang", "Kuala Lumpur", "NORMAL")],
+                            [_rf("Lembah Keramat", "Kuala Lumpur", 78.0, 14.5)], AREAS, NOW.isoformat())
+    [flood] = out
+    assert flood["prediction_key"] == "observed_flood:W.p. Kuala Lumpur"
+    assert flood["district"] == "Kuala Lumpur"  # one-district state: WPKL-filed Gombak station counts for KL
+    assert flood["hazard_type"] == "Flood" and flood["projected_within_hours"] == 0.0
+    assert flood["signals"]["basis"] == "observed" and flood["signals"]["worst_indicator"] == "ALERT"
+    assert flood["hazard_score"] == 74  # alert line crossed + heavy rain since midnight agreeing
+
+
+def test_cloudburst_at_a_gauge_is_an_observed_flash_flood():
+    out = jw.evaluate_state("SEL", [], [_rf("Taman Desa Kundang", "Gombak", 50.0, 42.5)], AREAS, NOW.isoformat())
+    [flash] = out
+    assert flash["prediction_key"] == "observed_flash_flood:Selangor" and flash["district"] == "Gombak"
+    assert flash["signals"]["gauge_rain_last_hour_mm"] == 42.5
+
+
+def test_normal_rivers_and_light_rain_raise_nothing():
+    assert jw.evaluate_state("WLH", [_lv("Sg. Klang", "Kuala Lumpur", "NORMAL")],
+                             [_rf("Ampang", "Kuala Lumpur", 24.5, 6.5)], AREAS, NOW.isoformat()) == []
+
+
+def test_danger_scores_higher_than_alert():
+    alert = jw.evaluate_state("WLH", [_lv("A", "Kuala Lumpur", "ALERT")], [], AREAS, NOW.isoformat())[0]
+    danger = jw.evaluate_state("WLH", [_lv("A", "Kuala Lumpur", "DANGER")], [], AREAS, NOW.isoformat())[0]
+    assert danger["hazard_score"] > alert["hazard_score"] >= 55
+
+
+def test_unreadable_state_marks_source_unavailable(monkeypatch):
+    jw.clear_cache()
+    monkeypatch.setattr(jw, "_fetch_state", lambda code: {"code": code, "levels": None if code == "KEL" else [],
+                                                          "rain": []})
+    monkeypatch.setattr("app.services.geo.administrative_area_service._cached_areas", lambda: tuple(AREAS))
+    cands, ok = jw.compute_observed_candidates()
+    assert cands == [] and ok is False  # so observed predictions are not expired this scan
+    jw.clear_cache()

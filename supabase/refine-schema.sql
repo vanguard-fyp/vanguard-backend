@@ -715,10 +715,17 @@ CREATE TABLE IF NOT EXISTS evacuation_routes (
 -- ============================================================
 CREATE TABLE IF NOT EXISTS device_tokens (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_id UUID REFERENCES users(id) ON DELETE CASCADE, -- NULL: device not signed in
     token TEXT NOT NULL UNIQUE,
     platform VARCHAR(15) NOT NULL DEFAULT 'android' CHECK (platform IN ('android', 'ios', 'web')),
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    -- Device area for push targeting (only with the citizen's consent).
+    state VARCHAR(50),
+    district VARCHAR(50),
+    administrative_area_id UUID REFERENCES administrative_areas(id) ON DELETE SET NULL,
+    lat NUMERIC(10, 6),
+    lng NUMERIC(10, 6),
+    location_updated_at TIMESTAMPTZ,
     last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -750,6 +757,41 @@ CREATE TABLE IF NOT EXISTS notifications (
         link TEXT,
         is_read BOOLEAN NOT NULL DEFAULT false,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+-- ============================================================
+-- Table: push_jobs
+-- One row per citizen push (announcement, AI prediction, manual). The API
+-- queues it; the push worker (cloud/push_worker) sends it through FCM and
+-- writes the counts back. Backend-only (service role), see RLS below.
+-- ============================================================
+CREATE TABLE IF NOT EXISTS push_jobs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    kind VARCHAR(20) NOT NULL CHECK (kind IN ('announcement', 'prediction', 'manual')),
+    source_id TEXT,
+    dedupe_key TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    data JSONB NOT NULL DEFAULT '{}'::jsonb,
+    severity VARCHAR(10) CHECK (severity IS NULL OR severity IN ('Critical', 'High', 'Medium', 'Low')),
+    is_advisory BOOLEAN NOT NULL DEFAULT FALSE,
+    target JSONB NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'queued' CHECK (status IN (
+        'queued', 'dispatched', 'dispatch_failed', 'sending',
+        'sent', 'partial', 'failed', 'no_recipients', 'expired', 'cancelled'
+    )),
+    dispatch_attempts INT NOT NULL DEFAULT 0,
+    recipients INT,
+    success_count INT,
+    failure_count INT,
+    invalid_tokens INT,
+    last_error TEXT,
+    created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+    expires_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    dispatched_at TIMESTAMPTZ,
+    started_at TIMESTAMPTZ,
+    completed_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 -- ============================================================
 -- Tables (mobile, Supabase-managed): voice matching
@@ -948,6 +990,11 @@ CREATE INDEX IF NOT EXISTS idx_evac_routes_incident ON evacuation_routes(inciden
 CREATE INDEX IF NOT EXISTS idx_evac_routes_destination_poi ON evacuation_routes(destination_poi_id);
 CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON device_tokens(user_id);
 CREATE INDEX IF NOT EXISTS idx_device_tokens_active ON device_tokens(is_active);
+CREATE INDEX IF NOT EXISTS idx_device_tokens_area ON device_tokens(state, district) WHERE is_active;
+CREATE INDEX IF NOT EXISTS idx_device_tokens_point ON device_tokens(lat, lng) WHERE is_active AND lat IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_push_jobs_pending ON push_jobs(created_at)
+    WHERE status IN ('queued', 'dispatched', 'dispatch_failed');
+CREATE INDEX IF NOT EXISTS idx_push_jobs_kind ON push_jobs(kind, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_unread ON notifications(user_id, is_read);
 CREATE INDEX IF NOT EXISTS idx_notifications_related_announcement ON notifications(related_announcement_id);
@@ -981,7 +1028,7 @@ BEGIN FOREACH t IN ARRAY ARRAY [
         'users', 'incidents', 'administrative_areas', 'map_pois', 'warehouses',
         'resource_types', 'warehouse_inventory', 'resource_requests',
         'rescue_teams', 'missions', 'announcements', 'assistance_requests',
-        'evacuation_routes', 'device_tokens', 'incident_assessments'
+        'evacuation_routes', 'device_tokens', 'incident_assessments', 'push_jobs'
     ] LOOP EXECUTE format(
     'DROP TRIGGER IF EXISTS trg_set_updated_at ON %I;',
     t
@@ -1052,7 +1099,7 @@ END $$;
 -- ============================================================
 DO $$
 DECLARE t TEXT;
-BEGIN FOREACH t IN ARRAY ARRAY ['incident_assessments', 'hazard_predictions', 'system_settings'] LOOP
+BEGIN FOREACH t IN ARRAY ARRAY ['incident_assessments', 'hazard_predictions', 'system_settings', 'push_jobs'] LOOP
 EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY;', t);
 EXECUTE format('REVOKE ALL ON %I FROM anon, authenticated;', t);
 EXECUTE format('DROP POLICY IF EXISTS "service_role_all_%1$s" ON %1$I;', t);
@@ -1214,6 +1261,10 @@ SET public = false;
 -- a member of the publication.
 DO $$ BEGIN
     ALTER PUBLICATION supabase_realtime ADD TABLE voice_rooms;
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+-- announcements: live lists on the web console and the citizen app.
+DO $$ BEGIN
+    ALTER PUBLICATION supabase_realtime ADD TABLE announcements;
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- ============================================================

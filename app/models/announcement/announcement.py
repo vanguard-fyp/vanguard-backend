@@ -1,4 +1,4 @@
-from typing import List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict
 
 from app.models.common import SeverityLevel
@@ -26,7 +26,8 @@ class AnnouncementBase(BaseModel):
 
 
 class AnnouncementCreate(AnnouncementBase):
-    pass
+    # Queue a push to citizens' phones in the target area (not stored on the row).
+    notify_citizens: bool = True
 
 
 class AnnouncementUpdate(BaseModel):
@@ -44,6 +45,8 @@ class AnnouncementUpdate(BaseModel):
     active: Optional[bool] = None
     expires_at: Optional[str] = None
     display_id: Optional[str] = None
+    # Push this update to citizens again ("Update: ..."). Off by default so edits do not spam.
+    notify_citizens: bool = False
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -57,5 +60,7 @@ class AnnouncementResponse(AnnouncementBase):
     created_at: Optional[str] = None
     # Enriched at query time — resolved from issued_by_user_id → users.name
     issued_by: Optional[str] = None
+    # Set on create/update when a citizen push was queued: {id, status, mode}
+    push_job: Optional[Dict[str, Any]] = None
 
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)

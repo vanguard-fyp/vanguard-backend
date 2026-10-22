@@ -77,8 +77,11 @@ def update_announcement(
     payload: AnnouncementUpdate,
     current_user: Dict[str, Any] = Depends(require_approver("BROADCAST_ALERTS")),
 ) -> AnnouncementResponse:
-    """Update announcement details or toggle active status."""
-    return AnnouncementResponse.model_validate(announcement_service.update_announcement(announcement_id, payload))
+    """Update announcement details or toggle active status. ``notify_citizens``
+    re-sends it to phones in the target area as an update."""
+    return AnnouncementResponse.model_validate(
+        announcement_service.update_announcement(announcement_id, payload, editor=current_user)
+    )
 
 
 @router.delete("/{announcement_id}", status_code=status.HTTP_204_NO_CONTENT)

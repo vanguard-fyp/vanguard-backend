@@ -184,6 +184,11 @@ def publish(
     state["published"] = True
     state["announcement_id"] = insert_payload["id"]
     state["error"] = None
+
+    # Same as POST /announcements: queue the citizen push (the worker sends it).
+    from app.services.notification import push_service
+
+    push_service.push_for_announcement(insert_payload, created_by=issued_by_user_id)
     logger.info(
         "communication.publish: wrote active announcement %s (category=%s).",
         insert_payload["id"],

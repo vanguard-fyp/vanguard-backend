@@ -79,6 +79,18 @@ def run_prediction_scan(
     return prediction_service.start_scan()
 
 
+@router.get("/predictions/accuracy", response_model=Dict[str, Any])
+def prediction_accuracy(
+    days: int = Query(30, ge=7, le=365),
+    current_user: Dict[str, Any] = Depends(require_permission("VIEW_ALL")),
+) -> Dict[str, Any]:
+    """How early warnings compared with confirmed incidents: hits, misses, false
+    alarms and warning time, overall, per hazard and per data source."""
+    from app.services.intelligence.accuracy_service import accuracy_report
+
+    return accuracy_report(days)
+
+
 @router.get("/predictions/scan", response_model=Dict[str, Any])
 def prediction_scan_status(
     current_user: Dict[str, Any] = Depends(require_permission("VIEW_ALL")),

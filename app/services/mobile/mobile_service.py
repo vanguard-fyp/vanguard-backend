@@ -16,7 +16,7 @@ from app.services.mobile.assistance_service import (
     update_assistance_status,
 )
 from app.services.mobile.facility_service import list_nearby_facilities
-from app.services.mobile.device_token_service import register_device_token
+from app.services.mobile.device_token_service import register_device_token, unregister_device_token
 
 __all__ = [
     "_normalise_points",
@@ -28,4 +28,5 @@ __all__ = [
     "update_assistance_status",
     "list_nearby_facilities",
     "register_device_token",
+    "unregister_device_token",
 ]

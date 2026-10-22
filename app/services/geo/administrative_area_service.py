@@ -54,7 +54,11 @@ def list_administrative_areas(include_geometry: bool = True) -> list[dict[str, A
             .order("district")
             .execute()
         )
-        return list(res.data or [])
+        data = res.data or []
+        # An error body (a dict) would otherwise become a list of its key names.
+        if not isinstance(data, list) or any(not isinstance(r, dict) for r in data):
+            raise ValueError(f"unexpected administrative_areas response: {type(data).__name__}")
+        return list(data)
     except Exception as e:
         logger.error(f"administrative_areas list error: {e}")
         raise HTTPException(status_code=500, detail=str(e)) from e

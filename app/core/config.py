@@ -44,6 +44,21 @@ class Settings(BaseSettings):
     # Show the "run prediction scan now" test control in non-production builds.
     ALLOW_MANUAL_PREDICTION_SCAN: bool = True
 
+    # Citizen push notifications. The API only queues jobs in push_jobs; the
+    # worker in cloud/push_worker (Cloud Run / Cloud Functions) sends them.
+    #   off    — queue only (jobs wait as "queued" until a worker sweeps them)
+    #   http   — POST {"job_id"} to PUSH_DISPATCH_URL (worker's HTTP trigger)
+    #   pubsub — publish {"job_id"} to PUSH_PUBSUB_TOPIC (worker's Pub/Sub trigger)
+    PUSH_DISPATCH_MODE: str = "off"
+    PUSH_DISPATCH_URL: str = ""
+    # Shared secret sent as X-Push-Secret (http mode); the worker checks it.
+    PUSH_DISPATCH_SECRET: str = ""
+    # http mode on GCP: also send a Google ID token so the worker can require IAM auth.
+    PUSH_DISPATCH_USE_ID_TOKEN: bool = False
+    # Full topic name: projects/<project-id>/topics/<topic>
+    PUSH_PUBSUB_TOPIC: str = ""
+    PUSH_DISPATCH_TIMEOUT_SECONDS: int = 30
+
     @property
     def cors_origins_list(self) -> List[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]

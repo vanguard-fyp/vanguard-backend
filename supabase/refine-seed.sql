@@ -33,7 +33,8 @@
 -- as your old file did — that's mobile-app runtime state, not reference data.
 -- (voice_rooms.ai_context — AI handover notes — is runtime state too.)
 -- =============================================================================
-TRUNCATE TABLE notifications,
+TRUNCATE TABLE push_jobs,
+notifications,
 hazard_predictions,
 incident_assessments,
 incident_logs,
@@ -1694,7 +1695,7 @@ INSERT INTO announcements (
         issued_at
     )
 VALUES (
-        'BULLETIN-2026-001',
+        'BCAST-2026-001',
         'RED ALERT: MANDATORY EVACUATION ORDER FOR KOTA BHARU FLOOD ZONES',
         'Evacuation Order',
         '00000002-0000-4000-8000-000000000001',
@@ -1708,7 +1709,7 @@ VALUES (
         '2026-08-01 21:30:00+08'
     ),
     (
-        'BULLETIN-2026-002',
+        'BCAST-2026-002',
         'TRAVEL ADVISORY: JALAN HULU LANGAT B14 CLOSED DUE TO LANDSLIDE',
         'Safety Announcement',
         '00000002-0000-4000-8000-000000000002',

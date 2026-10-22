@@ -314,50 +314,90 @@ def run_scan(*, with_advisory: bool = True) -> dict[str, Any]:
                 if row["prediction_key"] not in live:
                     supabase.table(TABLE).update({"status": "expired"}).eq("id", row["id"]).execute()
                     expired += 1
+        failed: list[str] = []
         for cand in candidates:
-            cur = (
-                supabase.table(TABLE).select("*").eq("prediction_key", cand["prediction_key"])
-                .eq("is_current", True).limit(1).execute()
-            ).data or []
-            prev = cur[0] if cur else None
-            if prev and not _material_change(prev, cand):
-                unchanged += 1
-                continue
-            advisory, adv_src = None, None
-            if with_advisory:
-                from agent.nodes.incident.predict_emerging import advisory_with_source
-
-                signals = {**cand["signals"], "hazard_type": cand["hazard_type"], "district": cand["district"],
-                           "state": cand["state"], "population": cand["exposed_population"],
-                           "projected_within_hours": cand["projected_within_hours"]}
-                advisory, adv_src = advisory_with_source(signals)
-            row = {**cand, "advisory": advisory, "advisory_source": adv_src,
-                   "version": (int(prev["version"]) + 1) if prev else 1,
-                   "is_current": True, "status": "active",
-                   "generated_at": datetime.now(UTC).isoformat()}
-            if prev:
-                supabase.table(TABLE).update({"is_current": False}).eq("id", prev["id"]).execute()
+            # One bad candidate (a write conflict, a timeout) must not stop the others.
             try:
-                supabase.table(TABLE).insert(row).execute()
+                outcome = _write_candidate(supabase, cand, with_advisory=with_advisory)
+            except Exception:  # noqa: BLE001
+                logger.exception("prediction write failed for %s", cand.get("prediction_key"))
+                failed.append(str(cand.get("prediction_key")))
+                continue
+            if outcome == "unchanged":
+                unchanged += 1
+            elif outcome == "written":
                 written += 1
-            except Exception as exc:  # noqa: BLE001 — keep previous current on failure
-                logger.warning("prediction insert failed for %s: %s", cand["prediction_key"], exc)
-                if prev:
-                    supabase.table(TABLE).update({"is_current": True}).eq("id", prev["id"]).execute()
-        result = {"status": "ok", "candidates": len(candidates), "written": written, "unchanged": unchanged,
-                  "expired": expired, "sources": sources,
+            else:
+                failed.append(str(cand.get("prediction_key")))
+        result = {"status": "ok" if not failed else "partial", "candidates": len(candidates),
+                  "written": written, "unchanged": unchanged, "expired": expired, "failed": failed,
+                  "sources": sources,
                   "haze_forecast_available": sources["air_quality"],
                   "scanned_at": datetime.now(UTC).isoformat()}
         _last_scan.update(result=result)
         return result
     except Exception as exc:  # noqa: BLE001
-        logger.error("prediction scan failed: %s", exc)
-        failed = {"status": "failed", "reason": "Prediction scan failed; see server logs.",
-                  "scanned_at": datetime.now(UTC).isoformat()}
-        _last_scan.update(result=failed)
-        return failed
+        logger.exception("prediction scan failed")  # full traceback in the server log
+        failure = {"status": "failed", "reason": f"Prediction scan failed: {str(exc)[:200]}",
+                   "scanned_at": datetime.now(UTC).isoformat()}
+        _last_scan.update(result=failure)
+        return failure
     finally:
         _scan_lock.release()
+
+
+def _write_candidate(supabase: Any, cand: dict[str, Any], *, with_advisory: bool) -> str:
+    """Write a new version of one prediction when it materially changed.
+
+    Returns ``"written"``, ``"unchanged"`` or ``"failed"``. Several backend
+    processes can scan at once (each runs the scheduler), so a conflicting
+    insert is expected: the previous row is made current again only when no
+    other scan has already written a current row for this key.
+    """
+    key = cand["prediction_key"]
+
+    def current() -> dict[str, Any] | None:
+        rows = (supabase.table(TABLE).select("*").eq("prediction_key", key)
+                .eq("is_current", True).limit(1).execute()).data or []
+        return rows[0] if rows else None
+
+    prev = current()
+    if prev and not _material_change(prev, cand):
+        return "unchanged"
+    advisory, adv_src = None, None
+    if with_advisory:
+        from agent.nodes.incident.predict_emerging import advisory_with_source
+
+        signals = {**cand["signals"], "hazard_type": cand["hazard_type"], "district": cand["district"],
+                   "state": cand["state"], "population": cand["exposed_population"],
+                   "projected_within_hours": cand["projected_within_hours"]}
+        advisory, adv_src = advisory_with_source(signals)
+    row = {**cand, "advisory": advisory, "advisory_source": adv_src,
+           "version": (int(prev["version"]) + 1) if prev else 1,
+           "is_current": True, "status": "active",
+           "generated_at": datetime.now(UTC).isoformat()}
+    if prev:
+        supabase.table(TABLE).update({"is_current": False}).eq("id", prev["id"]).execute()
+    try:
+        inserted = supabase.table(TABLE).insert(row).execute()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("prediction insert failed for %s: %s", key, exc)
+        if prev and current() is None:  # nobody else wrote a newer version: keep the old one
+            supabase.table(TABLE).update({"is_current": True}).eq("id", prev["id"]).execute()
+        return "failed"
+    # Outside the insert's error handling: a push problem must not undo the write.
+    try:
+        _notify_citizens((inserted.data or [row])[0])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("citizen push not queued for %s: %s", key, exc)
+    return "written"
+
+
+def _notify_citizens(prediction: dict[str, Any]) -> None:
+    """Queue the citizen early-warning push (once per prediction, above the push threshold)."""
+    from app.services.notification import push_service
+
+    push_service.push_for_prediction(prediction)
 
 
 def start_scan() -> dict[str, Any]:
@@ -382,9 +422,14 @@ def compute_all_candidates() -> tuple[list[dict[str, Any]], dict[str, bool]]:
     forecast = [c for c in forecast if c["hazard_score"] >= threshold]
     haze, haze_ok = _haze_scan()
     gdacs, gdacs_ok = compute_gdacs_candidates()
+    # What JPS gauges measure now: catches local storms the forecast models miss.
+    from app.services.intelligence.jps_watch import compute_observed_candidates
+
+    observed, jps_ok = compute_observed_candidates()
+    observed = [c for c in observed if c["hazard_score"] >= threshold]
     sources = {"forecast": fw["forecast"], "river": fw["river"], "fire_satellite": fw["fires"],
-               "air_quality": haze_ok, "gdacs": gdacs_ok}
-    return forecast + haze + gdacs, sources
+               "air_quality": haze_ok, "gdacs": gdacs_ok, "jps_gauges": jps_ok}
+    return forecast + haze + gdacs + observed, sources
 
 
 def _expiry_prefixes(sources: dict[str, bool]) -> dict[str, bool]:
@@ -393,6 +438,8 @@ def _expiry_prefixes(sources: dict[str, bool]) -> dict[str, bool]:
     out = {fam: sources["forecast"] for fam in WATCHED}
     out["haze"] = sources["air_quality"]
     out["gdacs"] = sources["gdacs"]
+    # Only when every JPS state answered: a state that could not be read keeps its rows.
+    out["observed_flood"] = out["observed_flash_flood"] = bool(sources.get("jps_gauges"))
     return out
 
 

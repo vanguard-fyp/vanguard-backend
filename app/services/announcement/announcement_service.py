@@ -175,6 +175,8 @@ def create_announcement(payload: AnnouncementCreate, issuer: Optional[Dict[str, 
         clear_cache()
         created = _enrich_with_issuer(supabase, res.data[0])
         logger.info(f"Published broadcast {created.get('display_id')}: {payload.title}")
+        if payload.notify_citizens:
+            _queue_push(created, update=False, created_by=data.get("issued_by_user_id"))
         return created
     except HTTPException:
         raise
@@ -183,9 +185,25 @@ def create_announcement(payload: AnnouncementCreate, issuer: Optional[Dict[str, 
         raise HTTPException(status_code=500, detail=str(e))
 
 
-def update_announcement(announcement_id: str, payload: AnnouncementUpdate) -> Dict[str, Any]:
-    """Update announcement details or toggle active status."""
+def _queue_push(ann: Dict[str, Any], *, update: bool, created_by: Optional[str]) -> None:
+    """Queue the citizen push; the push worker sends it (never blocks publishing)."""
+    from app.services.notification import push_service
+
+    job = push_service.push_for_announcement(ann, update=update, created_by=created_by)
+    ann["push_job"] = (
+        {"id": job.get("id"), "status": job.get("status"), "mode": push_service.dispatch_mode()} if job else None
+    )
+
+
+def update_announcement(
+    announcement_id: str, payload: AnnouncementUpdate, editor: Optional[Dict[str, Any]] = None
+) -> Dict[str, Any]:
+    """Update announcement details or toggle active status.
+
+    ``notify_citizens`` re-sends the announcement to citizens as "Update: ...";
+    it may be the only field (re-send without changes)."""
     supabase = require_supabase()
+    editor_id = str(editor.get("id")) if editor else None
     raw = payload.model_dump(by_alias=False)
     raw.pop("issued_by_user_id", None)  # issuer is immutable after publication
     if raw.get("target_state") is not None or raw.get("target_districts") is not None:
@@ -198,15 +216,19 @@ def update_announcement(announcement_id: str, payload: AnnouncementUpdate) -> Di
             raw.get("target_districts") if raw.get("target_districts") is not None else existing.get("target_districts"),
         ))
     data = _build_db_payload(raw)
-    if not data:
+    if not data and not payload.notify_citizens:
         raise HTTPException(status_code=422, detail="No valid fields to update")
     try:
-        res = supabase.table("announcements").update(data).eq("id", announcement_id).execute()
+        if payload.notify_citizens:
+            data["updated_at"] = get_myr_now_iso()  # each re-send is a new push version
+        res =supabase.table("announcements").update(data).eq("id", announcement_id).execute()
         if not res.data:
             raise HTTPException(status_code=404, detail=f"Announcement {announcement_id} not found")
         clear_cache()
         updated = _enrich_with_issuer(supabase, res.data[0])
         logger.info(f"Updated announcement {announcement_id}: {list(data.keys())}")
+        if payload.notify_citizens:
+            _queue_push(updated, update=True, created_by=editor_id)
         return updated
     except HTTPException:
         raise
