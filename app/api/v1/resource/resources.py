@@ -116,7 +116,9 @@ def create_resource_request(
     """Submit a new emergency relief resource request."""
     if current_user.get("auth_source") != "dev_fallback" and current_user.get("id"):
         payload.requested_by_user_id = str(current_user["id"])  # type: ignore[attr-defined]
-    return ResourceRequestResponse.model_validate(resource_service.create_resource_request(payload))
+    return ResourceRequestResponse.model_validate(
+        resource_service.create_resource_request(payload, actor=current_user)
+    )
 
 
 @router.get("/requests/{request_id}/recommendation", response_model=Dict[str, Any])
@@ -154,6 +156,7 @@ def approve_resource_request(
         approver_name=current_user.get("name"),
         approver_user_id=str(current_user["id"]),
         warehouse_id=payload.warehouse_id if payload else None,
+        actor=current_user,
     )
     return ResourceRequestResponse.model_validate(approved)
 
@@ -170,6 +173,7 @@ def reject_resource_request(
         approver_name=current_user.get("name"),
         approver_user_id=str(current_user["id"]),
         rejection_reason=payload.rejection_reason if payload else None,
+        actor=current_user,
     )
     return ResourceRequestResponse.model_validate(rejected)
 
@@ -184,7 +188,9 @@ def update_resource_request_status(
 
     Approval/rejection use their own endpoints. Delivering a replenishment adds
     the received quantity to the warehouse stock."""
-    return ResourceRequestResponse.model_validate(resource_service.advance_resource_request(request_id, status))
+    return ResourceRequestResponse.model_validate(
+        resource_service.advance_resource_request(request_id, status, actor=current_user)
+    )
 
 
 @router.delete("/requests/{request_id}", status_code=status.HTTP_204_NO_CONTENT)

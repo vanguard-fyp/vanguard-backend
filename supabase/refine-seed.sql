@@ -29,7 +29,7 @@
 -- trimmed the 12 historical 2025 incidents down to 5 representative ones
 -- (one per disaster type in play) rather than transcribing all 12 — same
 -- story, less to maintain. Say the word if you want the rest back in.
--- user_availability / matching_queue / voice_rooms are left unseeded, same
+-- user_availability / voice_rooms are left unseeded, same
 -- as your old file did — that's mobile-app runtime state, not reference data.
 -- (voice_rooms.ai_context — AI handover notes — is runtime state too.)
 -- =============================================================================
@@ -52,7 +52,6 @@ warehouses,
 incidents,
 disaster_types,
 user_availability,
-matching_queue,
 voice_rooms,
 incident_impact_snapshots CASCADE;
 -- ============================================================

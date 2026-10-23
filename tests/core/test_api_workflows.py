@@ -650,6 +650,33 @@ def test_requisition_deducts_on_approval_and_needs_an_incident(fake_db, as_user)
     assert fake_db.tables["warehouse_inventory"][0]["stock_level"] == 35  # delivery does not touch depot stock
 
 
+def test_requisition_steps_are_logged_on_the_incident_with_the_officer(fake_db, as_user):
+    _seed_inventory(fake_db)
+    c = as_user(OFFICER)
+    base = {"agency": "APM", "district": "Kota Bharu", "resource_type_id": "RT1", "warehouse_id": "W1",
+            "quantity_requested": 5, "urgency": "High", "justification": "x", "request_type": "requisition",
+            "incident_id": INCIDENT_ID}
+    done = c.post("/api/v1/resources/requests", json=base).json()
+    c.post(f"/api/v1/resources/requests/{done['id']}/approve")
+    c.patch(f"/api/v1/resources/requests/{done['id']}/status", params={"status": "Dispatched"})
+    c.patch(f"/api/v1/resources/requests/{done['id']}/status", params={"status": "Delivered"})
+    refused = c.post("/api/v1/resources/requests", json=base).json()
+    c.post(f"/api/v1/resources/requests/{refused['id']}/reject", json={"rejection_reason": "Duplicate"})
+
+    logs = [r for r in fake_db.tables["incident_logs"] if r["action"].startswith("Resource")]
+    assert [r["action"] for r in logs] == [
+        "Resource Requested", "Resource Allocated", "Resource Dispatched", "Resource Delivered",
+        "Resource Requested", "Resource Rejected",
+    ]
+    assert all(r["incident_id"] == INCIDENT_ID and r["actor_user_id"] == OFFICER_ID for r in logs)
+    assert all(r["actor_name_snapshot"] == "Officer A" for r in logs)
+    assert done["display_id"] in logs[0]["detail"] and "Duplicate" in logs[-1]["detail"]
+    # Depot replenishments have no incident: nothing goes on an incident timeline.
+    fake_db.tables["incident_logs"].clear()
+    c.post("/api/v1/resources/requests", json={**base, "incident_id": None, "request_type": "replenishment"})
+    assert fake_db.tables["incident_logs"] == []
+
+
 def test_request_without_depot_lists_depots_and_is_approved_from_the_chosen_one(fake_db, as_user):
     _seed_inventory(fake_db)
     fake_db.tables["resource_requests"][0]["warehouse_id"] = None  # R1: 60 packs, no depot

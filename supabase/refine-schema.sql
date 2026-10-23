@@ -526,7 +526,7 @@ CREATE TABLE IF NOT EXISTS announcements (
     ),
     disaster_type_id UUID REFERENCES disaster_types(id) ON DELETE RESTRICT,
     target_type VARCHAR(20) NOT NULL DEFAULT 'District' CHECK (target_type IN ('State', 'District', 'Radius')),
-    target_state TEXT,
+    target_state VARCHAR(50),
     target_districts TEXT [] NOT NULL DEFAULT '{}',
     lat NUMERIC(10, 6),
     lng NUMERIC(10, 6),
@@ -752,31 +752,6 @@ CREATE TABLE IF NOT EXISTS user_availability (
     is_available BOOLEAN NOT NULL DEFAULT FALSE,
     last_active TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-CREATE TABLE IF NOT EXISTS matching_queue (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    role VARCHAR(20) NOT NULL CHECK (role IN ('requester', 'helper')),
-    status VARCHAR(20) NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'matched', 'cancelled')),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    matched_at TIMESTAMPTZ,
-    cancelled_at TIMESTAMPTZ,
-    CONSTRAINT chk_matching_queue_timestamps CHECK (
-        (
-            status = 'waiting'
-            AND matched_at IS NULL
-            AND cancelled_at IS NULL
-        )
-        OR (
-            status = 'matched'
-            AND matched_at IS NOT NULL
-            AND cancelled_at IS NULL
-        )
-        OR (
-            status = 'cancelled'
-            AND cancelled_at IS NOT NULL
-        )
-    )
-);
 CREATE TABLE IF NOT EXISTS voice_rooms (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     room_id TEXT NOT NULL UNIQUE,
@@ -840,7 +815,9 @@ CREATE TABLE IF NOT EXISTS incident_logs (
                 'Mission Status Updated',
                 'Resource Requested',
                 'Resource Allocated',
+                'Resource Rejected',
                 'Resource Dispatched',
+                'Resource Delivered',
                 'Incident Resolved',
                 'Incident Closed'
             )
@@ -944,9 +921,6 @@ CREATE INDEX IF NOT EXISTS idx_push_jobs_kind ON push_jobs(kind, created_at DESC
 CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id);
 CREATE INDEX IF NOT EXISTS idx_notifications_unread ON notifications(user_id, is_read);
 CREATE INDEX IF NOT EXISTS idx_notifications_related_announcement ON notifications(related_announcement_id);
-CREATE INDEX IF NOT EXISTS idx_matching_queue_status ON matching_queue(status);
-CREATE UNIQUE INDEX IF NOT EXISTS uq_matching_queue_active_user ON matching_queue(user_id)
-WHERE status = 'waiting';
 CREATE INDEX IF NOT EXISTS idx_voice_rooms_status ON voice_rooms(status);
 CREATE INDEX IF NOT EXISTS idx_voice_rooms_requester ON voice_rooms(requester_id);
 CREATE INDEX IF NOT EXISTS idx_voice_rooms_helper ON voice_rooms(helper_id);
@@ -964,7 +938,7 @@ COMMENT ON COLUMN voice_rooms.ai_context IS
 -- Only tables that actually have an updated_at column go here — adding a
 -- table without one just throws when the trigger fires, so this list is
 -- kept in sync with your current table set (disaster_types, mission_assignments,
--- notifications, incident_logs, user_availability, matching_queue,
+-- notifications, incident_logs, user_availability,
 -- voice_rooms and hazard_predictions are intentionally excluded — none of
 -- them have the column).
 -- ============================================================
@@ -1011,7 +985,7 @@ BEGIN FOREACH t IN ARRAY ARRAY [
         'warehouses', 'resource_types', 'warehouse_inventory',
         'resource_requests', 'rescue_teams', 'missions', 'mission_assignments',
         'announcements', 'assistance_requests', 'evacuation_routes',
-        'device_tokens', 'notifications', 'user_availability', 'matching_queue',
+        'device_tokens', 'notifications', 'user_availability',
         'voice_rooms', 'incident_logs'
     ] LOOP EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY;', t);
 -- service_role bypass

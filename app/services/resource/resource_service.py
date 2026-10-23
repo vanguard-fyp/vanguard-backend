@@ -575,7 +575,38 @@ def _insert_request(supabase: Any, data: Dict[str, Any]) -> Any:
         return supabase.table("resource_requests").insert(legacy).execute()
 
 
-def create_resource_request(payload: ResourceRequestCreate) -> Dict[str, Any]:
+def _log_requisition(
+    supabase: Any, row: Dict[str, Any], action: str, detail: str, actor: Optional[Dict[str, Any]]
+) -> None:
+    """Add a step of an incident requisition to that incident's timeline.
+
+    Replenishments restock a depot (no incident); their trail is on the request
+    row itself (requested_by, approved_by and the step timestamps). The actor
+    is the signed-in user; the development fallback identity is not a real
+    user row, so only its name is kept. Never fails the action itself.
+    """
+    if not row.get("incident_id"):
+        return
+    actor = actor or {}
+    real = actor.get("auth_source") != "dev_fallback"
+    try:
+        supabase.table("incident_logs").insert({
+            "incident_id": row["incident_id"],
+            "actor_user_id": actor.get("id") if real else None,
+            "actor_name_snapshot": actor.get("name") or "Unknown officer",
+            "actor_role_snapshot": actor.get("role"),
+            "actor_agency_snapshot": actor.get("agency"),
+            "action": action,
+            "detail": detail,
+            "logged_at": get_myr_now_iso(),
+        }).execute()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("incident log (%s) failed for %s: %s", action, row.get("display_id"), exc)
+
+
+def create_resource_request(
+    payload: ResourceRequestCreate, actor: Optional[Dict[str, Any]] = None
+) -> Dict[str, Any]:
     """Submit a new emergency relief resource request."""
     supabase = require_supabase()
     
@@ -622,6 +653,9 @@ def create_resource_request(payload: ResourceRequestCreate) -> Dict[str, Any]:
             raise HTTPException(status_code=500, detail="Failed to create resource request in database")
         clear_cache()
         row = cast(Dict[str, Any], res.data[0])
+        _log_requisition(supabase, row, "Resource Requested",
+                         f"Requisition {row.get('display_id')} submitted: {row.get('quantity_requested')} units "
+                         f"({row.get('urgency')} urgency).", actor)
         return _enrich_resource_requests(supabase, [row])[0]
     except HTTPException:
         raise
@@ -635,6 +669,7 @@ def approve_resource_request(
     approver_name: Optional[str] = None,
     approver_user_id: Optional[str] = None,
     warehouse_id: Optional[str] = None,
+    actor: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Approve an emergency resource requisition and automatically deduct requested quantity from warehouse inventory."""
     supabase = require_supabase()
@@ -714,20 +749,11 @@ def approve_resource_request(
                 raise HTTPException(status_code=409, detail="Request was already processed; inventory was not deducted")
             logger.info(f"Deducted {qty} units from inventory {inv_row['id']}. New stock: {current_stock - qty}")
 
-        # Add log to incident_logs if linked to incident
-        if existing.get("incident_id"):
-            try:
-                supabase.table("incident_logs").insert({
-                    "incident_id": existing["incident_id"],
-                    "actor_name_snapshot": approver_name or "Resource Manager",
-                    "actor_role_snapshot": "Resource Manager",
-                    "actor_agency_snapshot": "NADMA EOC",
-                    "action": "Resource Allocated",
-                    "detail": f"Requisition {existing.get('display_id') or existing.get('request_id')} approved ({qty} units allocated).",
-                    "logged_at": get_myr_now_iso(),
-                }).execute()
-            except Exception as le:
-                logger.warning(f"Incident log on resource approve failed: {le}")
+        _log_requisition(
+            supabase, existing, "Resource Allocated",
+            f"Requisition {existing.get('display_id')} approved ({qty} units allocated).",
+            actor or {"id": approver_user_id, "name": approver_name},
+        )
 
         clear_cache()
         row = cast(Dict[str, Any], res.data[0])
@@ -744,6 +770,7 @@ def reject_resource_request(
     approver_name: Optional[str] = None,
     approver_user_id: Optional[str] = None,
     rejection_reason: Optional[str] = None,
+    actor: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Reject an emergency resource requisition."""
     supabase = require_supabase()
@@ -767,6 +794,12 @@ def reject_resource_request(
             raise HTTPException(status_code=404, detail=f"Request {request_id} not found")
         clear_cache()
         row = cast(Dict[str, Any], res.data[0])
+        _log_requisition(
+            supabase, existing, "Resource Rejected",
+            f"Requisition {existing.get('display_id')} rejected"
+            + (f": {rejection_reason}" if rejection_reason else "."),
+            actor or {"id": approver_user_id, "name": approver_name},
+        )
         return _enrich_resource_requests(supabase, [row])[0]
     except HTTPException:
         raise
@@ -802,7 +835,9 @@ def _add_stock(supabase: Any, warehouse_id: str, resource_type_id: str, qty: int
         }).execute()
 
 
-def advance_resource_request(request_id: str, new_status: str) -> Dict[str, Any]:
+def advance_resource_request(
+    request_id: str, new_status: str, actor: Optional[Dict[str, Any]] = None
+) -> Dict[str, Any]:
     """Move an approved request along its flow.
 
     requisition   : Approved (stock reserved) -> Dispatched (left depot) -> Delivered (at incident)
@@ -846,6 +881,12 @@ def advance_resource_request(request_id: str, new_status: str) -> Dict[str, Any]
                 supabase.table("resource_requests").update({"status": current}).eq("id", real_id).execute()
                 raise
         clear_cache()
+        _log_requisition(
+            supabase, existing, "Resource Dispatched" if new_status == "Dispatched" else "Resource Delivered",
+            f"Requisition {existing.get('display_id')} "
+            + ("left the depot." if new_status == "Dispatched" else "delivered to the incident."),
+            actor,
+        )
         return _enrich_resource_requests(supabase, [cast(Dict[str, Any], res.data[0])])[0]
     except HTTPException:
         raise
@@ -854,9 +895,11 @@ def advance_resource_request(request_id: str, new_status: str) -> Dict[str, Any]
         raise HTTPException(status_code=500, detail=str(e))
 
 
-def update_resource_request_status(request_id: str, new_status: str) -> Dict[str, Any]:
+def update_resource_request_status(
+    request_id: str, new_status: str, actor: Optional[Dict[str, Any]] = None
+) -> Dict[str, Any]:
     """Backward-compatible alias: only valid flow transitions are accepted."""
-    return advance_resource_request(request_id, new_status)
+    return advance_resource_request(request_id, new_status, actor)
 
 
 def delete_resource_request(request_id: str) -> None:
