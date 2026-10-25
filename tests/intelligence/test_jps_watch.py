@@ -100,3 +100,21 @@ def test_unreadable_state_marks_source_unavailable(monkeypatch):
     cands, ok = jw.compute_observed_candidates()
     assert cands == [] and ok is False  # so observed predictions are not expired this scan
     jw.clear_cache()
+
+
+def test_current_site_markup_with_closed_rows_and_commented_cells():
+    # Layout since the Oct 2026 redesign: plain <tr> rows, no data-th markers,
+    # and a commented-out cell before the "since midnight" column.
+    wl = ("<table><tbody id='waterlevel-data'><tr><td>1</td><td>0000391WL</td><td>SG. KEMBONG</td><td>KLANG</td>"
+          "<td>Sungai Sembilang</td><td>Sg. Sembilang</td><td>22/10/2026 19:00:00</td>"
+          "<td class='state-cell'><a href='#'>1.60</a></td><td>0.00</td><td>1.25</td><td>1.50</td><td>2.00</td></tr>"
+          "</tbody></table>")
+    rows = jw.parse_water_levels(wl, NOW)
+    assert [(r["station"], r["level_m"], r["indicator"]) for r in rows] == [("SG. KEMBONG", 1.6, "WARNING")]
+
+    days = "".join("<td>1.00</td>" for _ in range(6))
+    rf = ("<table><tbody id='rainfall-data'><tr><td>1</td><td>0000391RF</td><td>SG. KEMBONG</td><td>KLANG</td>"
+          f"<td>22/10/2026 19:00:00</td>{days}<!-- <td>99.00</td> -->"
+          "<td class='graph'><a href='#'>35.00</a></td><td class='state-cell'>4.50</td></tr></tbody></table>")
+    rows = jw.parse_rainfall(rf, NOW)
+    assert [(r["station"], r["today_mm"], r["last_hour_mm"]) for r in rows] == [("SG. KEMBONG", 35.0, 4.5)]

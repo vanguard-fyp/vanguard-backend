@@ -32,7 +32,10 @@ def list_announcements(
         return Page[AnnouncementResponse](
             items=[AnnouncementResponse.model_validate(r) for r in rows], total=total, limit=limit, offset=offset
         )
-    return [AnnouncementResponse.model_validate(ann) for ann in announcement_service.list_announcements()]
+    return [
+        AnnouncementResponse.model_validate(ann)
+        for ann in announcement_service.list_announcements(active=active)
+    ]
 
 
 @router.post("", response_model=AnnouncementResponse, status_code=status.HTTP_201_CREATED)

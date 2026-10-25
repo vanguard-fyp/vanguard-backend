@@ -93,8 +93,15 @@ def group_incidents(incidents: list[dict[str, Any]]) -> list[list[dict[str, Any]
     return [g for g in groups.values() if len(g) >= 2]
 
 
-def summarise_event(members: list[dict[str, Any]], assessments: dict[str, dict[str, Any]]) -> dict[str, Any]:
-    """Totals, suggested level and combined priority for one group (pure apart from the risk model)."""
+def summarise_event(
+    members: list[dict[str, Any]], assessments: dict[str, dict[str, Any]], score: bool = True
+) -> dict[str, Any]:
+    """Totals, suggested level and combined priority for one group (pure apart from the risk model).
+
+    ``score=False`` skips the combined risk score (``combined_priority`` is None):
+    running the risk model per group is the slow part, and callers that only
+    need the spread / under-declared check do not use it.
+    """
     from agent.agents.risk_agent import run_risk_assessment
 
     states = sorted({str(m.get("state")) for m in members if m.get("state")})
@@ -137,10 +144,11 @@ def summarise_event(members: list[dict[str, Any]], assessments: dict[str, dict[s
     if access:
         inputs["accessibility_score"] = min(access)
     combined = None
-    try:
-        combined = run_risk_assessment(inputs, incident_id=None).priority_score
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("wider event scoring failed: %s", exc)
+    if score:
+        try:
+            combined = run_risk_assessment(inputs, incident_id=None).priority_score
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("wider event scoring failed: %s", exc)
 
     family = hazard_family(members[0].get("type"))
     kind = FAMILY_LABEL.get(_GROUP_OF.get(family, family), "Hazard")
@@ -193,10 +201,10 @@ def _load(supabase: Any) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]
     return rows, usable
 
 
-def list_events() -> list[dict[str, Any]]:
-    """All current wider events, most urgent first."""
+def list_events(score: bool = True) -> list[dict[str, Any]]:
+    """All current wider events, most urgent first (``score`` as in :func:`summarise_event`)."""
     rows, assessments = _load(require_supabase())
-    events = [summarise_event(g, assessments) for g in group_incidents(rows)]
+    events = [summarise_event(g, assessments, score=score) for g in group_incidents(rows)]
     events.sort(key=lambda e: (not e["under_declared"], -(e["combined_priority"] or 0), -e["incident_count"]))
     return events
 

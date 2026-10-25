@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 from app.core.security import get_current_user
 from app.services.copilot import copilot_service
+from app.services.base import get_myr_now_iso
 
 router = APIRouter(prefix="/copilot", tags=["EOC AI Copilot & Daily Tasks"])
 
@@ -83,7 +84,7 @@ def chat_with_copilot(
     if verdict.decision != "allow":
         return CopilotChatResponse(
             reply=verdict.reply or "I can't help with that request.",
-            timestamp=datetime.now(timezone.utc).isoformat(),
+            timestamp=get_myr_now_iso(),
             role=current_user.get("role", ""),
             suggestions=[],
             guardrail=verdict.decision,

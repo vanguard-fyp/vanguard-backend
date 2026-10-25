@@ -1,11 +1,10 @@
 """FCM device token registration for push fan-out."""
 
-from datetime import datetime, timezone
 from typing import Any, Dict, Optional, cast
 
 from fastapi import HTTPException
 
-from app.services.base import require_supabase
+from app.services.base import get_myr_now_iso, require_supabase
 from app.core.logger import logger
 
 
@@ -39,7 +38,7 @@ def _location(
             if canonical is None:
                 raise HTTPException(status_code=422, detail=f"Unknown state '{state}'")
             return {"state": canonical, "district": None, "administrative_area_id": None,
-                    "lat": None, "lng": None, "location_updated_at": datetime.now(timezone.utc).isoformat()}
+                    "lat": None, "lng": None, "location_updated_at": get_myr_now_iso()}
     else:
         return {}
     return {
@@ -48,7 +47,7 @@ def _location(
         "administrative_area_id": area.get("id") if area else None,
         "lat": point.get("lat"),
         "lng": point.get("lng"),
-        "location_updated_at": datetime.now(timezone.utc).isoformat(),
+        "location_updated_at": get_myr_now_iso(),
     }
 
 
@@ -76,7 +75,7 @@ def register_device_token(
         "platform": platform if platform in ("android", "ios", "web") else "android",
         "user_id": user_id,
         "is_active": True,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "updated_at": get_myr_now_iso(),
     }
     if clear_location:
         payload.update(state=None, district=None, administrative_area_id=None, lat=None, lng=None,

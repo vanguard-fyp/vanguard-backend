@@ -41,6 +41,8 @@ FCM_BATCH = 500   # FCM multicast limit
 PAGE = 1000       # tokens read per query
 SWEEP_LIMIT = 25  # jobs per sweep call
 ANDROID_CHANNEL = "disaster_alerts"  # created by the mobile app
+ANDROID_ICON = "ic_stat_vanguard"  # white Vanguard logo bundled in the app
+ANDROID_COLOR = "#1565D8"
 
 _db: Any = None
 
@@ -114,7 +116,9 @@ def _message(job: dict[str, Any], tokens: list[str]) -> messaging.MulticastMessa
         data=data,
         android=messaging.AndroidConfig(
             priority="high", ttl=ttl,
-            notification=messaging.AndroidNotification(channel_id=ANDROID_CHANNEL),
+            notification=messaging.AndroidNotification(
+                channel_id=ANDROID_CHANNEL, icon=ANDROID_ICON, color=ANDROID_COLOR,
+            ),
         ),
         apns=messaging.APNSConfig(headers={"apns-priority": "10"}),
     )

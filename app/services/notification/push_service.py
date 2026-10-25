@@ -27,7 +27,7 @@ from fastapi import HTTPException
 
 from app.core.config import settings
 from app.core.logger import logger
-from app.services.base import require_supabase
+from app.services.base import get_myr_now_iso, require_supabase
 
 TABLE = "push_jobs"
 TARGET_TYPES = ("State", "District", "Radius", "All")
@@ -219,7 +219,7 @@ def dispatch(job_id: str) -> dict[str, Any]:
         supabase.table(TABLE).update({
             "status": new_status, "last_error": error,
             "dispatch_attempts": int(rows[0].get("dispatch_attempts") or 0) + 1,
-            "dispatched_at": datetime.now(UTC).isoformat(),
+            "dispatched_at": get_myr_now_iso(),
         }).eq("id", job_id).in_("status", list(PENDING)).execute()
     except Exception as exc:  # noqa: BLE001
         logger.warning("push dispatch: could not record attempt for %s: %s", job_id, exc)

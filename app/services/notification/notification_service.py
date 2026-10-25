@@ -1,10 +1,9 @@
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, cast
 import uuid
 from fastapi import HTTPException
 
 from app.models.notification import NotificationCreate, NotificationUpdate
-from app.services.base import require_supabase, prepare_for_insert, to_snake_case_dict
+from app.services.base import get_myr_now_iso, prepare_for_insert, require_supabase, to_snake_case_dict
 from app.core.logger import logger
 
 
@@ -53,7 +52,7 @@ def create_notification(payload: NotificationCreate) -> Dict[str, Any]:
     data = prepare_for_insert(payload.model_dump())
     if "id" not in data or not data["id"]:
         data["id"] = f"notif-{uuid.uuid4()}"
-    data["created_at"] = data.get("created_at") or datetime.now(timezone.utc).isoformat()
+    data["created_at"] = data.get("created_at") or get_myr_now_iso()
     try:
         res = supabase.table("notifications").insert(data).execute()
         if res.data:

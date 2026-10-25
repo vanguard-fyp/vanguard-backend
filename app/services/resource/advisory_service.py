@@ -21,7 +21,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from app.core.logger import logger
-from app.services.base import require_supabase
+from app.services.base import get_myr_now_iso, require_supabase
 from app.services.system.settings_service import setting
 
 STALE_INVENTORY_DAYS = 30  # default; runtime value: setting("STALE_INVENTORY_DAYS")
@@ -225,7 +225,7 @@ def get_stock_advisory(warehouse_id: str | None = None, *, explain: bool = False
         if explain else NOT_REQUESTED
     )
     return {
-        "generated_at": datetime.now(UTC).isoformat(),
+        "generated_at": get_myr_now_iso(),
         "method": (
             "Deterministic: pending demand = Pending Approval requests per (type, warehouse); "
             "shortfall = max(0, pending − stock); risk critical if stock = 0, high if shortfall > 0, "
@@ -457,7 +457,7 @@ def get_request_recommendation(request_id: str, *, explain: bool = False) -> dic
         "explanation": explanation,
         "advisory_only": True,
         "note": "Recommendation only. Approval by an authorised officer is required and stock is re-checked at approval time.",
-        "generated_at": datetime.now(UTC).isoformat(),
+        "generated_at": get_myr_now_iso(),
     }
 
 
@@ -513,7 +513,7 @@ def _recommend_depot(supabase: Any, req: dict[str, Any], requested: int) -> dict
         "explanation": {"status": "unavailable", "reason": "Choose a depot first."},
         "advisory_only": True,
         "note": "Recommendation only. Approval by an authorised officer is required and stock is re-checked at approval time.",
-        "generated_at": datetime.now(UTC).isoformat(),
+        "generated_at": get_myr_now_iso(),
     }
 
 

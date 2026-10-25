@@ -24,11 +24,11 @@ The LLM only writes the advisory text. Differences from the old ``run_prediction
 from __future__ import annotations
 
 import threading
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
 from app.core.logger import logger
-from app.services.base import require_supabase
+from app.services.base import get_myr_now_iso, require_supabase
 from app.services.system.settings_service import setting
 
 TABLE = "hazard_predictions"
@@ -298,7 +298,7 @@ def run_scan(*, with_advisory: bool = True) -> dict[str, Any]:
     try:
         supabase = require_supabase()
         candidates, sources = compute_all_candidates()
-        _last_scan.update(sources=sources, scanned_at=datetime.now(UTC).isoformat())
+        _last_scan.update(sources=sources, scanned_at=get_myr_now_iso())
         written = unchanged = expired = 0
         # A prediction no longer produced by a source that DID answer is expired
         # (kept for audit). Sources that were down keep their rows untouched.
@@ -333,13 +333,13 @@ def run_scan(*, with_advisory: bool = True) -> dict[str, Any]:
                   "written": written, "unchanged": unchanged, "expired": expired, "failed": failed,
                   "sources": sources,
                   "haze_forecast_available": sources["air_quality"],
-                  "scanned_at": datetime.now(UTC).isoformat()}
+                  "scanned_at": get_myr_now_iso()}
         _last_scan.update(result=result)
         return result
     except Exception as exc:  # noqa: BLE001
         logger.exception("prediction scan failed")  # full traceback in the server log
         failure = {"status": "failed", "reason": f"Prediction scan failed: {str(exc)[:200]}",
-                   "scanned_at": datetime.now(UTC).isoformat()}
+                   "scanned_at": get_myr_now_iso()}
         _last_scan.update(result=failure)
         return failure
     finally:
@@ -375,7 +375,7 @@ def _write_candidate(supabase: Any, cand: dict[str, Any], *, with_advisory: bool
     row = {**cand, "advisory": advisory, "advisory_source": adv_src,
            "version": (int(prev["version"]) + 1) if prev else 1,
            "is_current": True, "status": "active",
-           "generated_at": datetime.now(UTC).isoformat()}
+           "generated_at": get_myr_now_iso()}
     if prev:
         supabase.table(TABLE).update({"is_current": False}).eq("id", prev["id"]).execute()
     try:

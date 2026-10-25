@@ -32,6 +32,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         # The interval is an admin setting (0 = off) and is re-read every cycle.
         scan_task = asyncio.create_task(_prediction_scheduler())
         logger.info("Emerging-hazard prediction scheduler started.")
+        # Prepare the Copilot "Today's briefing" so the first sign-in shows it at once.
+        from app.services.copilot.copilot_service import warm_cache
+        asyncio.create_task(asyncio.to_thread(warm_cache))
     yield
     if scan_task:
         scan_task.cancel()

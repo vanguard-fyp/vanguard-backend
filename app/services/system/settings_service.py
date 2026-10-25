@@ -16,13 +16,12 @@ from typing import cast
 import threading
 import time
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from typing import Any, Callable, Literal
 
 from fastapi import HTTPException
 
 from app.core.logger import logger
-from app.services.base import require_supabase
+from app.services.base import get_myr_now_iso, require_supabase
 
 TABLE = "system_settings"
 CACHE_SECONDS = 60.0
@@ -257,7 +256,7 @@ def update_setting(key: str, value: Any, user: dict[str, Any]) -> dict[str, Any]
     try:
         require_supabase().table(TABLE).upsert({
             "key": key, "value": val, "updated_by": user.get("id"),
-            "updated_at": datetime.now(UTC).isoformat(),
+            "updated_at": get_myr_now_iso(),
         }, on_conflict="key").execute()
     except Exception as exc:  # noqa: BLE001
         logger.error("saving setting %s failed: %s", key, exc)

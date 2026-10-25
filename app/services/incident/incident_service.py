@@ -4,7 +4,7 @@ from typing import Any, Callable, Dict, List, Optional, Set, cast
 from fastapi import HTTPException, status
 
 from app.core.cache import ttl_cache
-from app.services.base import run_parallel
+from app.services.base import get_myr_now, get_myr_now_iso, run_parallel
 from app.models.incident import IncidentCreate, IncidentUpdate
 from app.services.base import require_supabase, prepare_for_insert, prepare_for_update
 from app.core.cache import clear_cache
@@ -200,7 +200,7 @@ def _write_incident_log(
             "action": action,
             "detail": detail,
             "actor_user_id": meta.get("user_id") or actor_user_id,
-            "logged_at": datetime.now(timezone.utc).isoformat(),
+            "logged_at": get_myr_now_iso(),
         }
         _insert_with_schema_fallback(supabase, "incident_logs", log_payload)
     except Exception as log_err:
@@ -665,7 +665,7 @@ def create_incident(
         _apply_admin_area(data, _resolve_admin_area(data.get("lat"), data.get("lng"), raw.get("administrative_area_id")))
 
         data["status"] = data.get("status") or "Unverified"
-        data["occurred_at"] = data.get("occurred_at") or datetime.now(timezone.utc).isoformat()
+        data["occurred_at"] = data.get("occurred_at") or get_myr_now_iso()
 
         # Resolve type name → disaster_type_id UUID (new schema requirement)
         type_name = raw_type
@@ -710,7 +710,7 @@ def create_incident(
         # Generate sequential display_id (e.g. INC-2026-001) if not provided
         if not data.get("display_id"):
             try:
-                curr_year = datetime.now(timezone.utc).year
+                curr_year = get_myr_now().year
                 prefix = f"INC-{curr_year}-"
                 existing_res = supabase.table("incidents").select("display_id").ilike("display_id", f"{prefix}%").execute()
                 max_num = 0
@@ -722,7 +722,7 @@ def create_incident(
                             max_num = max(max_num, int(num_part))
                 data["display_id"] = f"{prefix}{max_num + 1:03d}"
             except Exception:
-                curr_year = datetime.now(timezone.utc).year
+                curr_year = get_myr_now().year
                 import uuid
                 data["display_id"] = f"INC-{curr_year}-{uuid.uuid4().hex[:4].upper()}"
 
@@ -735,7 +735,7 @@ def create_incident(
         # Client-sent status / verifier fields are ignored (see is_officer above).
         if is_officer and user_id:
             data["status"] = "Verified"
-            data["verified_at"] = datetime.now(timezone.utc).isoformat()
+            data["verified_at"] = get_myr_now_iso()
             data["verified_by_user_id"] = user_id
         else:
             data["status"] = "Unverified"
@@ -797,7 +797,7 @@ def resolve_incident(
     notes = outcome_notes or "Disaster containment achieved. Search and rescue operations completed."
     
     try:
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = get_myr_now_iso()
         # 1. Update incident status to Resolved and record resolution end date
         update_data: Dict[str, Any] = {
             "status": "Resolved",
@@ -903,7 +903,7 @@ def update_incident(
     # Automatically record verified_at and verified_by_user_id when verifying
     if data.get("status") == "Verified":
         if not data.get("verified_at"):
-            data["verified_at"] = datetime.now(timezone.utc).isoformat()
+            data["verified_at"] = get_myr_now_iso()
         if not data.get("verified_by_user_id") and actor_id:
             data["verified_by_user_id"] = actor_id
 
@@ -918,7 +918,7 @@ def update_incident(
     # Automatically record resolved_at when resolving or closing
     if data.get("status") in ("Resolved", "Closed"):
         if not data.get("resolved_at"):
-            data["resolved_at"] = datetime.now(timezone.utc).isoformat()
+            data["resolved_at"] = get_myr_now_iso()
         if not data.get("resolved_by_user_id") and actor_id:
             data["resolved_by_user_id"] = actor_id
 

@@ -6,7 +6,6 @@ Generates CSV and PDF executive reports from live Supabase data.
 """
 import csv
 import io
-from datetime import datetime, timezone
 from typing import IO, Any, Dict, Generator, List
 
 from fastapi import HTTPException
@@ -20,6 +19,7 @@ except ImportError:
 
 from app.services.analytics import analytics_service
 from app.core.logger import logger
+from app.services.base import get_myr_now
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -66,7 +66,7 @@ def generate_csv(year: str) -> Generator[str, None, None]:
 
     writer.writerow(["Vanguard EDMS — Analytics Export Report"])
     writer.writerow([f"Year: {year}"])
-    writer.writerow([f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}"])
+    writer.writerow([f"Generated: {get_myr_now().strftime('%Y-%m-%d %H:%M MYT')}"])
     writer.writerow([])
     yield flush()
 
@@ -187,7 +187,7 @@ def generate_excel(year: str) -> IO[bytes]:
     ws1.sheet_view.showGridLines = True
 
     ws1.cell(row=1, column=1, value=f"Vanguard EDMS — Monthly Incident & Resolution Trends ({year})").font = title_font
-    ws1.cell(row=2, column=1, value=f"Generated: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')} | Confidential").font = subtitle_font
+    ws1.cell(row=2, column=1, value=f"Generated: {get_myr_now().strftime('%Y-%m-%d %H:%M MYT')} | Confidential").font = subtitle_font
 
     headers_1 = ["Month", "Total Incidents", "Resolved Incidents", "Resolution Rate (%)"]
     for col_idx, h in enumerate(headers_1, start=1):
@@ -658,7 +658,7 @@ def generate_pdf(year: str) -> IO[bytes]:
         return t
 
     elements: List[Any] = []
-    gen_ts = datetime.now(timezone.utc).strftime("%d %B %Y, %H:%M UTC")
+    gen_ts = get_myr_now().strftime("%d %B %Y, %H:%M MYT")
 
     elements.append(Paragraph("VANGUARD EDMS", title_style))
     elements.append(Paragraph(f"Executive Disaster Intelligence & Response Analytics Report — {year}", subtitle_style))
@@ -795,7 +795,7 @@ def generate_state_summary_csv(year: str) -> Generator[str, None, None]:
 
     writer.writerow(["Vanguard EDMS — State Disaster Impact & Performance Summary"])
     writer.writerow([f"Evaluation Year: {year}"])
-    writer.writerow([f"Generated At: {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}"])
+    writer.writerow([f"Generated At: {get_myr_now().strftime('%Y-%m-%d %H:%M MYT')}"])
     writer.writerow([])
     writer.writerow(["State / Territory", "Total Incidents", "Highest Severity", "Resolved %", "Avg Hours to Resolve", "Affected Population (reported)", "District Breakdown"])
 
@@ -871,7 +871,7 @@ def generate_sitrep_pdf(incident_id: str) -> IO[bytes]:
     header_data = [
         [
             Paragraph("AGENSI PENGURUSAN BENCANA NEGARA (NADMA)<br/><font size=8 color='#475569'>JABATAN PERDANA MENTERI · MALAYSIA</font>", header_title_style),
-            Paragraph(f"<b>TERHAD / RESTRICTED</b><br/><font color='#64748b'>REF: {public_id}</font><br/><font color='#64748b'>TARIKH: {datetime.now(timezone.utc).strftime('%d/%m/%Y %H:%M')}</font>", doc_ref_style)
+            Paragraph(f"<b>TERHAD / RESTRICTED</b><br/><font color='#64748b'>REF: {public_id}</font><br/><font color='#64748b'>TARIKH: {get_myr_now().strftime('%d/%m/%Y %H:%M')}</font>", doc_ref_style)
         ]
     ]
     t_head = Table(header_data, colWidths=[12.5 * cm, 5.5 * cm])

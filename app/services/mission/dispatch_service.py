@@ -14,7 +14,7 @@ errors to user-facing HTTP errors.
 from __future__ import annotations
 
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from typing import Any
 
 from fastapi import HTTPException
@@ -22,7 +22,7 @@ from fastapi import HTTPException
 from app.core.cache import clear_cache
 from app.core.logger import logger
 from app.models.mission import AddTeamsRequest, MissionDispatchRequest, TeamSelection
-from app.services.base import require_supabase
+from app.services.base import get_myr_now, require_supabase
 
 _ERR = re.compile(r"(DISPATCH_[A-Z_]+)(?::([^\s\"',}]+))?")
 
@@ -96,7 +96,7 @@ def dispatch(req: MissionDispatchRequest, approver: dict[str, Any]) -> dict[str,
         "priority": req.priority,
         "objective": req.objective.strip()
         + (f"\n\n[Approval note] {req.approval.note.strip()}" if req.approval.note else ""),
-        "estimated_completion": (datetime.now(UTC) + timedelta(hours=req.duration_hours)).isoformat(),
+        "estimated_completion": (get_myr_now() + timedelta(hours=req.duration_hours)).isoformat(),
         "recommended_personnel": req.recommended_personnel,
         "idempotency_key": req.idempotency_key,
         "approver_id": str(approver["id"]),

@@ -83,16 +83,17 @@ def list_announcements_page(
     return [_enrich_with_issuer(supabase, r) for r in rows], total
 
 
-def list_announcements() -> List[Dict[str, Any]]:
-    """Retrieve all published disaster alerts, evacuation orders, and safety broadcasts."""
+def list_announcements(active: Optional[bool] = None) -> List[Dict[str, Any]]:
+    """Retrieve published disaster alerts, evacuation orders, and safety broadcasts.
+
+    ``active=True`` leaves out retracted ones (the citizen app asks for this).
+    """
     supabase = require_supabase()
     try:
-        res = (
-            supabase.table("announcements")
-            .select("*")
-            .order("issued_at", desc=True)
-            .execute()
-        )
+        q = supabase.table("announcements").select("*")
+        if active is not None:
+            q = q.eq("active", active)
+        res = q.order("issued_at", desc=True).execute()
         return [_enrich_with_issuer(supabase, item) for item in (res.data or [])]
     except HTTPException:
         raise

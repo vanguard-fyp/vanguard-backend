@@ -29,14 +29,13 @@ the run marked ``failed`` with a user-safe message.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from math import asin, cos, radians, sin, sqrt
 from typing import Any
 
 from agent.config.settings import agent_settings
 from app.core.cache import clear_cache
 from app.core.logger import logger
-from app.services.base import require_supabase
+from app.services.base import get_myr_now_iso, require_supabase
 from app.services.intelligence import deterministic as det
 from app.services.intelligence import repository as repo
 from app.services.intelligence.contract import (
@@ -56,7 +55,7 @@ FORECAST_WINDOW_HOURS = 72
 
 
 def _now_iso() -> str:
-    return datetime.now(UTC).isoformat()
+    return get_myr_now_iso()
 
 
 def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:

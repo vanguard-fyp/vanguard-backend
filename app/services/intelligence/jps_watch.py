@@ -27,14 +27,17 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import quote
 
 from app.core.logger import logger
 from app.services.system.settings_service import setting
 
 MODEL = "jps-observed-v1"
 BASE = "https://publicinfobanjir.water.gov.my"
-WATER_LEVEL_URL = BASE + "/aras-air/data-paras-air/aras-air-data/"
-RAINFALL_URL = BASE + "/wp-content/themes/shapely/agency/searchresultrainfall.php"
+# Per-state pages (site redesign, Oct 2026): /waterleveldata/<State name>.
+WATER_LEVEL_URL = BASE + "/waterleveldata/{state}"
+RAINFALL_URL = BASE + "/rainfalldata/{state}"
+FAILED_RETRY_SECONDS = 2 * 60  # when every state failed, wait a little before retrying
 REFRESH_SECONDS = 10 * 60  # stations report every 15 min; do not hammer the public site
 STALE_HOURS = 3.0
 FLASH_BURST_MM_H = 30.0  # same planning line as the forecast watch
@@ -47,6 +50,15 @@ STATES = {
     "WLH": "kuala lumpur", "PTJ": "putrajaya", "NSN": "negeri sembilan", "MLK": "melaka",
     "JHR": "johor", "PHG": "pahang", "TRG": "terengganu", "KEL": "kelantan", "SRK": "sarawak", "SAB": "sabah",
 }
+# JPS state code → the state name used in the site's page URLs. Putrajaya has
+# no page of its own (its gauges are listed under Kuala Lumpur).
+JPS_PAGE = {
+    "PLS": "Perlis", "KDH": "Kedah", "PNG": "Pulau Pinang", "PRK": "Perak", "SEL": "Selangor",
+    "WLH": "Wilayah Persekutuan Kuala Lumpur", "NSN": "Negeri Sembilan", "MLK": "Melaka",
+    "JHR": "Johor", "PHG": "Pahang", "TRG": "Terengganu", "KEL": "Kelantan", "SRK": "Sarawak", "SAB": "Sabah",
+    "LBN": "Wilayah Persekutuan Labuan",
+}
+STATES.setdefault("LBN", "labuan")
 LEVELS = ("ALERT", "WARNING", "DANGER")
 LEVEL_INTENSITY = {"ALERT": 1.0, "WARNING": 1.5, "DANGER": 2.0}
 
@@ -62,20 +74,40 @@ def clear_cache() -> None:
 # ---------------------------------------------------------------------------
 # Parsing (pure)
 # ---------------------------------------------------------------------------
+def _cell(raw: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", raw)).strip()
+
+
 def _table_rows(page: str) -> list[list[str]]:
-    """Data rows of a JPS result table. Each row starts at its "No" cell; the
-    site does not always close rows, so cells are grouped by that marker."""
+    """Data rows of a JPS result table.
+
+    Older pages did not always close rows, so cells are grouped from each
+    row's "No" cell. Current pages use ordinary ``<tr>`` rows. Commented-out
+    cells (the site leaves some in) are dropped first so columns stay aligned.
+    """
+    page = re.sub(r"<!--.*?-->", "", page, flags=re.S)
     start = page.find("<tbody")
     body = page[start:] if start >= 0 else page
-    rows: list[list[str]] = []
-    current: list[str] | None = None
-    for attr, raw in re.findall(r"<td([^>]*)>(.*?)(?=<td|</tr|</tbody|</table|$)", body, flags=re.S):
-        if re.search(r"data-th=['\"]No['\"]", attr):
-            current = []
-            rows.append(current)
-        if current is not None:
-            current.append(html.unescape(re.sub(r"<[^>]+>", "", raw)).strip())
-    return rows
+    end = body.find("</tbody>")
+    if end >= 0:
+        body = body[:end]
+
+    if re.search(r"<td[^>]*data-th=['\"]No['\"]", body):
+        rows: list[list[str]] = []
+        current: list[str] | None = None
+        for attr, raw in re.findall(r"<td([^>]*)>(.*?)(?=<td|</tr|</tbody|</table|$)", body, flags=re.S):
+            if re.search(r"data-th=['\"]No['\"]", attr):
+                current = []
+                rows.append(current)
+            if current is not None:
+                current.append(_cell(raw))
+        return rows
+
+    return [
+        [_cell(raw) for raw in re.findall(r"<td[^>]*>(.*?)(?=<td|</tr|$)", tr, flags=re.S)]
+        for tr in re.findall(r"<tr[^>]*>(.*?)(?=<tr|$)", body, flags=re.S)
+        if "<td" in tr
+    ]
 
 
 def _num(text: str) -> float | None:
@@ -151,10 +183,10 @@ def parse_rainfall(page: str, now: datetime) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 # Fetch (cached)
 # ---------------------------------------------------------------------------
-def _get(url: str, params: dict[str, str]) -> str:
+def _get(url: str) -> str:
     import httpx
 
-    resp = httpx.get(url, params=params, timeout=TIMEOUT_SECONDS, follow_redirects=True,
+    resp = httpx.get(url, timeout=TIMEOUT_SECONDS, follow_redirects=True,
                      headers={"User-Agent": "Vanguard-EOC/1.0 (disaster early warning; FYP)"})
     resp.raise_for_status()
     return resp.text
@@ -164,14 +196,11 @@ def _fetch_state(code: str) -> dict[str, Any]:
     now = datetime.now(MYT)
     out: dict[str, Any] = {"code": code, "levels": None, "rain": None}
     try:
-        out["levels"] = parse_water_levels(
-            _get(WATER_LEVEL_URL, {"state": code, "district": "ALL", "station": "ALL", "lang": "en"}), now)
+        out["levels"] = parse_water_levels(_get(WATER_LEVEL_URL.format(state=quote(JPS_PAGE[code]))), now)
     except Exception as exc:  # noqa: BLE001 — that state is reported unavailable
         logger.warning("JPS water levels unavailable for %s: %s", code, exc)
     try:
-        out["rain"] = parse_rainfall(
-            _get(RAINFALL_URL, {"state": code, "district": "ALL", "station": "ALL", "loginStatus": "0", "language": "1"}),
-            now)
+        out["rain"] = parse_rainfall(_get(RAINFALL_URL.format(state=quote(JPS_PAGE[code]))), now)
     except Exception as exc:  # noqa: BLE001
         logger.warning("JPS rainfall unavailable for %s: %s", code, exc)
     return out
@@ -185,11 +214,13 @@ def fetch_observations() -> dict[str, Any]:
         if cached is not None and now - _cache["at"] < REFRESH_SECONDS:
             return cached
     with ThreadPoolExecutor(max_workers=4) as pool:
-        states = list(pool.map(_fetch_state, STATES))
+        states = list(pool.map(_fetch_state, JPS_PAGE))
     data = {"states": states, "fetched_at": datetime.now(MYT).isoformat()}
-    if any(s["levels"] is not None or s["rain"] is not None for s in states):
-        with _lock:
-            _cache.update(at=now, data=data)
+    ok = any(s["levels"] is not None or s["rain"] is not None for s in states)
+    with _lock:
+        # A total failure (site down) is kept briefly too, so callers do not
+        # re-request every state on each call and flood the log.
+        _cache.update(at=now if ok else now - REFRESH_SECONDS + FAILED_RETRY_SECONDS, data=data)
     return data
 
 

@@ -15,12 +15,12 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 
 from app.core.logger import logger
+from app.services.base import get_myr_now_iso
 
 _BASE = "https://gisdev.planmalaysia.gov.my/server/rest/services"
 _TIMEOUT = 15.0
@@ -193,7 +193,7 @@ def get_layer(key: str) -> dict[str, Any]:
         "source_url": f"{_BASE}/{defn.service_path}",
         "coverage": defn.coverage,
         "notes": defn.notes,
-        "fetched_at": datetime.now(UTC).isoformat(),
+        "fetched_at": get_myr_now_iso(),
         "message": f"{invalid} feature(s) dropped for invalid geometry." if invalid else None,
     }
     with _lock:

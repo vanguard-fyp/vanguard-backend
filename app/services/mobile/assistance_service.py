@@ -1,13 +1,12 @@
 """Citizen emergency assistance (Rescue / Medical) requests."""
 
 import uuid
-from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, cast
 
 from fastapi import HTTPException
 
 from app.models.incident import AssistanceRequestCreate
-from app.services.base import require_supabase, prepare_for_insert
+from app.services.base import get_myr_now, get_myr_now_iso, prepare_for_insert, require_supabase
 from app.core.logger import logger
 
 _ASSIST_PRIORITY = {
@@ -107,7 +106,7 @@ def create_assistance_request(
     # Sequential display_id SOS-YYYY-NNN
     if not data.get("display_id"):
         try:
-            curr_year = datetime.now(timezone.utc).year
+            curr_year = get_myr_now().year
             prefix = f"SOS-{curr_year}-"
             existing = supabase.table("assistance_requests").select("display_id").ilike("display_id", f"{prefix}%").execute()
             max_num = 0
@@ -120,7 +119,7 @@ def create_assistance_request(
             data["display_id"] = f"{prefix}{max_num + 1:03d}"
         except Exception:
             import uuid
-            data["display_id"] = f"SOS-{datetime.now(timezone.utc).year}-{uuid.uuid4().hex[:4].upper()}"
+            data["display_id"] = f"SOS-{get_myr_now().year}-{uuid.uuid4().hex[:4].upper()}"
 
     try:
         res = supabase.table("assistance_requests").insert(data).execute()
@@ -171,7 +170,7 @@ def update_assistance_status(
     if not row:
         raise HTTPException(status_code=404, detail=f"Assistance request {request_id} not found")
 
-    update: Dict[str, Any] = {"status": new_status, "updated_at": datetime.now(timezone.utc).isoformat()}
+    update: Dict[str, Any] = {"status": new_status, "updated_at": get_myr_now_iso()}
     if linked_incident_id:
         update["linked_incident_id"] = linked_incident_id
     try:

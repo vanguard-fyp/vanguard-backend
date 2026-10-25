@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 from typing import Any
 
-from app.services.base import require_supabase
+from app.services.base import get_myr_now_iso, require_supabase
 from app.services.intelligence import repository as repo
 from app.services.intelligence.contract import (
     IntelligenceOverview,
@@ -94,7 +93,7 @@ def get_overview(status_filter: str = "active", limit: int = 25, offset: int = 0
         total=len(ordered),
         limit=limit,
         offset=offset,
-        generated_at=datetime.now(UTC).isoformat(),
+        generated_at=get_myr_now_iso(),
     )
 
 

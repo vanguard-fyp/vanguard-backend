@@ -35,6 +35,7 @@ from typing import Any
 
 from app.core.logger import logger
 from app.services.system.settings_service import setting
+from app.services.base import get_myr_now_iso
 
 MODEL = "forecast-watch-v1"
 REFRESH_SECONDS = 3 * 3600  # forecast models update every few hours
@@ -91,7 +92,7 @@ def fetch_watch_data() -> dict[str, Any]:
         "river": weather.get_river_discharge_batch(points) if points else None,
         # 7 days of detections so persistent industrial heat (gas flares) can be told apart.
         "fires": weather.get_fire_hotspots_bbox(*MALAYSIA_BBOX, days=FIRE_HISTORY_DAYS) if points else None,
-        "fetched_at": datetime.now(UTC).isoformat(),
+        "fetched_at": get_myr_now_iso(),
     }
     # Only cache a usable fetch; a failed one is retried on the next scan.
     if data["conditions"] is not None:
