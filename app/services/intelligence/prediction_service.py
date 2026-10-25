@@ -461,5 +461,39 @@ def list_current(limit: int = 50) -> list[dict[str, Any]]:
     )
 
 
-__all__ = ["run_scan", "list_current", "compute_candidates", "compute_gdacs_candidates", "compute_all_candidates",
+# Fields a citizen may see: what, where, when, how sure, and the advisory text.
+# Scores, signals, evidence and review state stay officer-only.
+_PUBLIC_FIELDS = (
+    "id", "hazard_type", "state", "district", "lat", "lng",
+    "projected_within_hours", "confidence", "advisory", "generated_at",
+)
+
+
+def list_public(limit: int = 20) -> list[dict[str, Any]]:
+    """Warning-level predictions for the citizen app.
+
+    Only predictions at or above PUSH_PREDICTION_MIN_SCORE — the bar at which
+    the system already pushes an AI early warning to citizens — so the app
+    never shows a weaker signal than a push would. With pushes off (0), none.
+    """
+    from app.services.system.settings_service import setting
+
+    minimum = int(setting("PUSH_PREDICTION_MIN_SCORE") or 0)
+    if not minimum:
+        return []
+    out: list[dict[str, Any]] = []
+    for row in list_current(200):
+        score = row.get("hazard_score")
+        if score is None or float(score) < minimum:
+            continue
+        item = {k: row.get(k) for k in _PUBLIC_FIELDS}
+        # "observed" = JPS gauges show it now, not a forecast.
+        item["observed"] = (row.get("signals") or {}).get("basis") == "observed"
+        out.append(item)
+        if len(out) >= limit:
+            break
+    return out
+
+
+__all__ = ["run_scan", "list_current", "list_public", "compute_candidates", "compute_gdacs_candidates", "compute_all_candidates",
            "compute_haze_candidates", "last_scan_sources", "start_scan", "scan_status"]

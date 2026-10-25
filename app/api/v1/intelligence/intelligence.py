@@ -65,6 +65,16 @@ def list_predictions(
     return prediction_service.list_current(limit)
 
 
+@router.get("/predictions/public", response_model=List[Dict[str, Any]])
+def list_public_predictions(
+    limit: int = Query(20, ge=1, le=50),
+    current_user: Dict[str, Any] = Depends(require_permission("VIEW_PUBLIC_ALERTS")),
+) -> List[Dict[str, Any]]:
+    """AI early warnings for the citizen app: warning-level predictions only
+    (the push threshold), with public fields only. Advisory, not confirmed."""
+    return prediction_service.list_public(limit)
+
+
 @router.post("/predictions/scan", response_model=Dict[str, Any])
 def run_prediction_scan(
     current_user: Dict[str, Any] = Depends(require_permission("MANAGE_INCIDENTS")),
