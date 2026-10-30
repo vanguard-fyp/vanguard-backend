@@ -1,0 +1,3090 @@
+
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <script src="https://code.jquery.com/jquery-3.5.1.min.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Data Hujan - Laman Web Rasmi Public Infobanjir</title>
+    <!-- <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet"> -->
+</head>
+<style>
+    .color-box {
+        width: 20px;
+        height: 20px;
+        display: inline-block;
+    }
+    .state-cell.renyai {
+        background-color: #008000;
+    }
+    .state-cell.sederhana {
+        background-color: #ffff00;
+    }
+    .state-cell.lebat {
+        background-color: #ff9900;
+    }
+    .state-cell.sangatlebat {
+        background-color: #ff0000;
+        color: white;
+    }
+    .graph a{ 
+            text-align: center; 
+            text-decoration: none; /* Removes underline */
+            color: inherit; /* Inherits the text color from .state-cell */
+            display: block; /* Makes the link take up the full cell for easier clicking */
+            width: 100%; /* Ensures proper alignment */
+            height: 100%;
+        }
+        .sitename {
+            background: url(/bg-head-left-abstract.png) 0 100% no-repeat!important;
+            position: relative!important;
+            border-top: 1px solid #bababa!important;
+        }
+        .sitename .layer {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    background-color: rgba(13, 62, 91, 0.90) !important;
+}
+.sitename h1 {
+            color: #FFF!important;
+            margin: 0!important;
+            padding: .4em 0!important;
+            font-size: 1.4em!important;
+            font-family: inherit
+        }
+        .breadcrumbs {
+    background-color: #e8e8e8 !important;
+    padding: 0 0 6px !important;
+}
+.breadcrumb a {
+    background: transparent;
+    color: #6f6f6f;
+    text-decoration: auto;
+}
+.breadcrumbs {
+            background-color: #e8e8e8!important;
+            /* padding: 0 0 6px!important; */
+            padding: 0 !important;
+    margin-bottom: 0 !important;
+    display: block !important;
+    padding-top: .2em !important;
+    color: #6f6f6f !important;
+        }
+        .normaltable tr:nth-child(odd) {
+        background-color: #EAF3F3;
+        }
+        .normaltable td{
+            border: 1px solid #a6a6a6 !important;
+        }
+        .normaltable th{
+    padding:5px !important;
+    border: 5px;
+}
+
+.form-group {
+    margin-bottom: 3px !important;
+}
+.control-label{
+    align-self: center;
+}
+        </style>
+<body>
+    <!DOCTYPE html>
+<html lang="en">
+<head>
+    <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.5.3/dist/umd/popper.min.js"></script>
+    <script src="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Official Web of Public InfoBanjir</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://publicinfobanjir.water.gov.my/css/responsive.css">
+    <link rel="stylesheet" href="https://publicinfobanjir.water.gov.my/css/css-table.css">
+    <link rel="stylesheet" href="https://publicinfobanjir.water.gov.my/css/style.css">
+    <link rel="stylesheet" href="https://publicinfobanjir.water.gov.my/css/w3.css">
+    <link rel="stylesheet" href="https://publicinfobanjir.water.gov.my/css/page-mapsfdc-2.css">
+    <link rel="stylesheet" href="https://publicinfobanjir.water.gov.my/css/page-mapsfdc.css">
+    <link rel="shortcut icon" href="https://publicinfobanjir.water.gov.my/favicon.ico" type="image/x-icon">
+    <style>
+        header {
+            background: url('https://publicinfobanjir.water.gov.my/bg3.jpg');
+            overflow:hidden;
+        }
+        /* .Head1 {
+            font-weight: 900;
+            font-size: 230%;
+            color: midnightblue;
+        }
+        .Head2 {
+            font-weight: 600;
+            font-size: 112%;
+            color: midnightblue;
+        } */
+        /* .header_info_wrap{
+            width: 70%;
+            float: right;
+            text-align: center;
+        } */
+        /* .header-logo {
+            width: 25%;
+            float: left;
+        }
+        .header-content {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            flex-wrap: wrap;
+        } 
+        .header-subtitle {
+            margin: 0;
+            font-size: 1em;
+        }
+        nav {
+            margin-top: 20px;
+            padding:0px;
+            background: #0066b2;
+        } */
+        .carousel-inner{
+  display: none;
+}
+#main {
+    background: url('https://publicinfobanjir.water.gov.my/bg3.jpg');
+}
+#wrapper{
+  background: white;
+}
+
+.marqueeAnn p:hover{
+  -moz-animation-play-state: paused;
+  -webkit-animation-play-state: paused;
+  animation-play-state: paused;
+}
+.marqueeAnn {
+  display: inline-block;
+max-height: 100px;
+overflow: hidden;
+}
+.marqueeAnn p {
+    padding-top: 100px;
+    animation: marqueeAnn 20s linear infinite;
+}
+@keyframes marqueeAnn {
+  100% {
+      margin-top: -200px;
+    }
+}
+ .annclose {
+  z-index: 1100;
+  cursor: pointer;
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin: 1.2rem;
+  padding: 0.6rem;
+  background: rgba(0,0,0,0.3);
+  border-radius: 50%;
+  transition: all 0.5s cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .annclose svg {
+    width: 24px;
+    fill: #fff;
+    pointer-events: none;
+    vertical-align: top;
+  }
+  .annmodal-content {
+    border-radius: 6px;
+    outline: 0;
+    top: 5%;
+    position: relative;
+    background-color: #fefefe;
+    margin: auto;
+    padding: 0;
+    border: 1px solid #888;
+    width: 70%;
+    box-shadow: 0 4px 8px 0 rgba(0, 0, 0, 0.2), 0 6px 20px 0 rgba(0, 0, 0, 0.19);
+    -webkit-animation-name: animatetop;
+    -webkit-animation-duration: 0.4s;
+    animation-name: animatetop;
+    animation-duration: 0.4s;
+}
+
+    .leaflet-top .leaflet-control {
+     margin-top: 4px;
+    }
+    </style>
+</head>
+<body>
+    <div id="main">
+    <!-- <header id="masthead" class="site-header"> -->
+        <!-- <div class="container"> -->
+        <div class="ak-container">
+            <div class="logo_info_wrap">
+                <div class="header-logo-container">
+                <img src="https://publicinfobanjir.water.gov.my/new.png" alt="Coat of Arms of Malaysia">
+                </div>
+                <div class="header_info_wrap">
+                    <h3 class="Head1">LAMAN WEB RASMI PUBLIC BANJIR</h3>
+                    <h5 class="Head2">JABATAN PENGAIRAN DAN SALIRAN MALAYSIA, KEMENTERIAN PERALIHAN TENAGA DAN TRANSFORMASI AIR</h5>
+                </div>
+            </div>
+        </div>
+        <!-- test sj -->
+        <nav id="site-navigation" class="main-navigation center top" role="navigation">
+			<div class="ak-container-fluid">
+                <!-- <div class="mb-ham">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </div> -->
+
+                <div class="menu-menu-1-container mmenu-wrapper">
+                    <ul id="primary-menu" class="menu sf-js-enabled sf-arrows">
+<li id="menu-item-2282" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-has-children menu-item-2282"><a href="https://publicinfobanjir.water.gov.my" class="sf-with-ul">Utama</a>
+</li>
+<li id="menu-item-4366" class="menu-item menu-item-type-post_type menu-item-object-page current-menu-item page_item page-item-72 current_page_item menu-item-4366"><a href="https://publicinfobanjir.water.gov.my/rainfall">Hujan</a></li>
+<li id="menu-item-4372" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-4372"><a href="https://publicinfobanjir.water.gov.my/waterlevel">Aras Air</a></li>
+</li>
+</ul>
+</li>
+</ul></div>            </div>
+		</nav>
+    </div>
+</body>
+</html>
+
+    <div class="sitename ms-dialogHidden">
+    <div class="layer"></div>
+    <div class="container" style="position:relative;">
+        <h1>Data Hujan</h1>
+    </div>
+</div>
+<div class="breadcrumbs ms-dialogHidden">
+        <div class="breadcrumb">
+            <div class="container pb-1">
+<span property="itemListElement" typeof="ListItem"><a property="item" typeof="WebPage" title="Go to Laman Web Rasmi Public Infobanjir." href="https://publicinfobanjir.water.gov.my" class="home"><span property="name">Utama</span></a><meta property="position" content="1"></span> / <span property="itemListElement" typeof="ListItem"><span property="name">Hujan</span><meta property="position" content="2"></span> / <span property="itemListElement" typeof="ListItem"><span property="name">Data Hujan</span><meta property="position" content="2"></span>				                            
+</div>
+        </div>
+    </div>
+        <div class="theiaStickySidebar" style="padding-top: 0px; padding-bottom: 1px; position: static;">
+           
+    <div class = "container-fluid" style="margin-top:10px; margin:5px;">
+       <table class='normaltable' border="1" style="margin-bottom:5px;">
+        <thead> 
+           <tr>
+           <th style="background-color:#f0eeeb; padding:7px;">
+        <div class="form-group">
+            <div class="row">
+                <label for="state1" class="col-md-1 control-label">Negeri:</label>
+                <div class="col-md-3">
+                    <select name="state1" id="state1" class="form-select">
+                                                <option value="Perlis" >
+                        Perlis
+                    </option>
+                                                <option value="Kedah" >
+                        Kedah
+                    </option>
+                                                <option value="Pulau Pinang" >
+                        Pulau Pinang
+                    </option>
+                                                <option value="Perak" >
+                        Perak
+                    </option>
+                                                <option value="Selangor" >
+                        Selangor
+                    </option>
+                                                <option value="Wilayah Persekutuan Kuala Lumpur" >
+                        Wilayah Persekutuan Kuala Lumpur
+                    </option>
+                                                <option value="Negeri Sembilan" >
+                        Negeri Sembilan
+                    </option>
+                                                <option value="Melaka" >
+                        Melaka
+                    </option>
+                                                <option value="Johor" >
+                        Johor
+                    </option>
+                                                <option value="Pahang" selected>
+                        Pahang
+                    </option>
+                                                <option value="Terengganu" >
+                        Terengganu
+                    </option>
+                                                <option value="Kelantan" >
+                        Kelantan
+                    </option>
+                                                <option value="Sarawak" >
+                        Sarawak
+                    </option>
+                                                <option value="Sabah" >
+                        Sabah
+                    </option>
+                                                <option value="Wilayah Persekutuan Labuan" >
+                        Wilayah Persekutuan Labuan
+                    </option>
+                                            </select>
+                </div>
+
+                    <label for="district1" class="col-md-1 control-label">Daerah:</label>
+                    <div class="col-md-3">
+                    <select name="district1" id="district1" class="form-select">
+                    <option value="ALL">ALL</option>
+                                                    <option value="Pekan" >
+                                Pekan
+                            </option>
+                                                    <option value="Kuantan" >
+                                Kuantan
+                            </option>
+                                                    <option value="Temerloh" >
+                                Temerloh
+                            </option>
+                                                    <option value="Maran" >
+                                Maran
+                            </option>
+                                                    <option value="Bera" >
+                                Bera
+                            </option>
+                                                    <option value="Bentong" >
+                                Bentong
+                            </option>
+                                                    <option value="Lipis" >
+                                Lipis
+                            </option>
+                                                    <option value="Cameron Highlands" >
+                                Cameron Highlands
+                            </option>
+                                                    <option value="Rompin" >
+                                Rompin
+                            </option>
+                                                    <option value="Raub" >
+                                Raub
+                            </option>
+                                                    <option value="Jerantut" >
+                                Jerantut
+                            </option>
+                                            </select>
+                </div>
+
+                    <label for="station1" class="col-md-1 control-label">Stesen:</label>
+                    <div class="col-md-2">
+                    <select id="station1" name="station1" class="form-select">
+                        <option value="ALL">ALL</option>
+                                                <option value="Batu Malim" >
+                                Batu Malim
+                            </option>
+                                                <option value="Pej. Ramsar (F1)" >
+                                Pej. Ramsar (F1)
+                            </option>
+                                                <option value="Merapoh" >
+                                Merapoh
+                            </option>
+                                                <option value="Pej. Felda Triang 2 (F1)" >
+                                Pej. Felda Triang 2 (F1)
+                            </option>
+                                                <option value="Gunung Nuang@Janda Baik di Hulu Sg Benus (N)" >
+                                Gunung Nuang@Janda Baik di Hulu Sg Benus (N)
+                            </option>
+                                                <option value="Kampung Salang, Pulau Tioman" >
+                                Kampung Salang, Pulau Tioman
+                            </option>
+                                                <option value="Ladang Teh Sg. Palas (F1)" >
+                                Ladang Teh Sg. Palas (F1)
+                            </option>
+                                                <option value="Kuala Sg. Chini (F1)" >
+                                Kuala Sg. Chini (F1)
+                            </option>
+                                                <option value="Kuala MARONG (F1)" >
+                                Kuala MARONG (F1)
+                            </option>
+                                                <option value="JKR Tranum (F1)" >
+                                JKR Tranum (F1)
+                            </option>
+                                                <option value="Taman Negara Santuari Ikan Kelah (F1)" >
+                                Taman Negara Santuari Ikan Kelah (F1)
+                            </option>
+                                                <option value="Pejabat FGV Selanchar 9 (N)" >
+                                Pejabat FGV Selanchar 9 (N)
+                            </option>
+                                                <option value="Kg Sg  Penjuring" >
+                                Kg Sg  Penjuring
+                            </option>
+                                                <option value="Sg.Triang di Jambatan Keretapi (F1)" >
+                                Sg.Triang di Jambatan Keretapi (F1)
+                            </option>
+                                                <option value="Bukit Betong(F1)" >
+                                Bukit Betong(F1)
+                            </option>
+                                                <option value="Pasir Kemudi" >
+                                Pasir Kemudi
+                            </option>
+                                                <option value="Blue Valley (F1)" >
+                                Blue Valley (F1)
+                            </option>
+                                                <option value="Jerantut Feri (F1)" >
+                                Jerantut Feri (F1)
+                            </option>
+                                                <option value="Sg. Tanum di Jam. Chegar Perah (F1)" >
+                                Sg. Tanum di Jam. Chegar Perah (F1)
+                            </option>
+                                                <option value="Balai Raya Kampung  Ganoh" >
+                                Balai Raya Kampung  Ganoh
+                            </option>
+                                                <option value="Sri Damai (F2)" >
+                                Sri Damai (F2)
+                            </option>
+                                                <option value="Felcra Bohor Baru (F1)" >
+                                Felcra Bohor Baru (F1)
+                            </option>
+                                                <option value="Stesen Timbang JPJ Kedaik" >
+                                Stesen Timbang JPJ Kedaik
+                            </option>
+                                                <option value="Stesen Keretapi Mentakab" >
+                                Stesen Keretapi Mentakab
+                            </option>
+                                                <option value="Sungai Anak Endau di Kampung Denai" >
+                                Sungai Anak Endau di Kampung Denai
+                            </option>
+                                                <option value="Bukit Kuantan (F2)" >
+                                Bukit Kuantan (F2)
+                            </option>
+                                                <option value="Sungai Endau di Kastam Tg. Gemuk" >
+                                Sungai Endau di Kastam Tg. Gemuk
+                            </option>
+                                                <option value="Kg. Pulau Manis (F1)" >
+                                Kg. Pulau Manis (F1)
+                            </option>
+                                                <option value="Sg.Ikan (F1)" >
+                                Sg.Ikan (F1)
+                            </option>
+                                                <option value="Kg. Sungai Ular (F2)" >
+                                Kg. Sungai Ular (F2)
+                            </option>
+                                                <option value="Sungai Rompin di Kampung Aur" >
+                                Sungai Rompin di Kampung Aur
+                            </option>
+                                                <option value="Pos Iskandar (F1)" >
+                                Pos Iskandar (F1)
+                            </option>
+                                                <option value="JPS Stor Raub (F1)" >
+                                JPS Stor Raub (F1)
+                            </option>
+                                                <option value="Kg. Peruas (F1)" >
+                                Kg. Peruas (F1)
+                            </option>
+                                                <option value="Felda Tersang 2 (F1)" >
+                                Felda Tersang 2 (F1)
+                            </option>
+                                                <option value="Cherating" >
+                                Cherating
+                            </option>
+                                                <option value="Tringkap (F1)" >
+                                Tringkap (F1)
+                            </option>
+                                                <option value="Kg. Bantal Seberang (F1)" >
+                                Kg. Bantal Seberang (F1)
+                            </option>
+                                                <option value="Kg. Lengkong" >
+                                Kg. Lengkong
+                            </option>
+                                                <option value="Jam. Sg. Kundang (F1)" >
+                                Jam. Sg. Kundang (F1)
+                            </option>
+                                                <option value="MARDI Cameron Highlands (F1)" >
+                                MARDI Cameron Highlands (F1)
+                            </option>
+                                                <option value="Kg. Pos (F1)" >
+                                Kg. Pos (F1)
+                            </option>
+                                                <option value="Paloh Inai" >
+                                Paloh Inai
+                            </option>
+                                                <option value="Janda Baik (F1)" >
+                                Janda Baik (F1)
+                            </option>
+                                                <option value="Pos Leryar (F1)" >
+                                Pos Leryar (F1)
+                            </option>
+                                                <option value="Sg.Cherating (F2)" >
+                                Sg.Cherating (F2)
+                            </option>
+                                                <option value="Bukit Betong" >
+                                Bukit Betong
+                            </option>
+                                                <option value="Bukit Sagu (F2)" >
+                                Bukit Sagu (F2)
+                            </option>
+                                                <option value="Gunung Brinchang (F1)" >
+                                Gunung Brinchang (F1)
+                            </option>
+                                                <option value="Ladang Mentiga (F2)" >
+                                Ladang Mentiga (F2)
+                            </option>
+                                                <option value="Kg Sg Puteri (N)" >
+                                Kg Sg Puteri (N)
+                            </option>
+                                                <option value="Cherok Paloh" >
+                                Cherok Paloh
+                            </option>
+                                                <option value="Sg.Kuantan di Bukit Kenau_A (F2)" >
+                                Sg.Kuantan di Bukit Kenau_A (F2)
+                            </option>
+                                                <option value="Pos Sungai Dua (F1)" >
+                                Pos Sungai Dua (F1)
+                            </option>
+                                                <option value="Sek. Keb. Aur Gading (F1)" >
+                                Sek. Keb. Aur Gading (F1)
+                            </option>
+                                                <option value="Jambatan Sg. Keratong di Kg. Lubuk Batu (N)" >
+                                Jambatan Sg. Keratong di Kg. Lubuk Batu (N)
+                            </option>
+                                                <option value="Sg.Kenau di Sg.Rimau (F2)" >
+                                Sg.Kenau di Sg.Rimau (F2)
+                            </option>
+                                                <option value="Jambatan Gelugor (F1)" >
+                                Jambatan Gelugor (F1)
+                            </option>
+                                                <option value="Kg. Chenor" >
+                                Kg. Chenor
+                            </option>
+                                                <option value="Pos Terisu (F1)" >
+                                Pos Terisu (F1)
+                            </option>
+                                                <option value="Brinchang" >
+                                Brinchang
+                            </option>
+                                                <option value="Sg. Ikan" >
+                                Sg. Ikan
+                            </option>
+                                                <option value="Kg. Balok (F2)" >
+                                Kg. Balok (F2)
+                            </option>
+                                                <option value="FELDA Panching Utara (F2)" >
+                                FELDA Panching Utara (F2)
+                            </option>
+                                                <option value="Ladang Boh (Kwsn. Selatan) (F1)" >
+                                Ladang Boh (Kwsn. Selatan) (F1)
+                            </option>
+                                                <option value="Sri Damai" >
+                                Sri Damai
+                            </option>
+                                                <option value="SK Lipat Kajang (F1)" >
+                                SK Lipat Kajang (F1)
+                            </option>
+                                                <option value="Beserah" >
+                                Beserah
+                            </option>
+                                                <option value="Kg. Temai Hilir (F1)" >
+                                Kg. Temai Hilir (F1)
+                            </option>
+                                                <option value="Kg. Jawi-Jawi (F1)" >
+                                Kg. Jawi-Jawi (F1)
+                            </option>
+                                                <option value="Ladang Mentakab (F1)" >
+                                Ladang Mentakab (F1)
+                            </option>
+                                                <option value="Kuala Tembeling" >
+                                Kuala Tembeling
+                            </option>
+                                                <option value="Paya Gintong (F1)" >
+                                Paya Gintong (F1)
+                            </option>
+                                                <option value="Sg,Kuantan di Kuantan Bypass (F2)" >
+                                Sg,Kuantan di Kuantan Bypass (F2)
+                            </option>
+                                                <option value="Pekan" >
+                                Pekan
+                            </option>
+                                                <option value="Middle Sg Kepasing (N)" >
+                                Middle Sg Kepasing (N)
+                            </option>
+                                                <option value="Ladang Boh (Kwsn. Boh) (F1)" >
+                                Ladang Boh (Kwsn. Boh) (F1)
+                            </option>
+                                                <option value="Felda Panching Utara" >
+                                Felda Panching Utara
+                            </option>
+                                                <option value="Kg Sg Chalit" >
+                                Kg Sg Chalit
+                            </option>
+                                                <option value="Peninjau" >
+                                Peninjau
+                            </option>
+                                                <option value="Kg. Merting (F1)" >
+                                Kg. Merting (F1)
+                            </option>
+                                                <option value="Bukit Peninjau (F1)" >
+                                Bukit Peninjau (F1)
+                            </option>
+                                                <option value="Telemong (RHN)" >
+                                Telemong (RHN)
+                            </option>
+                                                <option value="Kuala Sg.Chini" >
+                                Kuala Sg.Chini
+                            </option>
+                                                <option value="Ladang Boh (Kwsn. Kilang) (F1)" >
+                                Ladang Boh (Kwsn. Kilang) (F1)
+                            </option>
+                                                <option value="Sungai Kuantan di Kem Pesona" >
+                                Sungai Kuantan di Kem Pesona
+                            </option>
+                                                <option value="Sungai Anak Endau di Rumah Pam Setajam" >
+                                Sungai Anak Endau di Rumah Pam Setajam
+                            </option>
+                                                <option value="MARDI CH" >
+                                MARDI CH
+                            </option>
+                                                <option value="Felda Mengkarak 1 (F1)" >
+                                Felda Mengkarak 1 (F1)
+                            </option>
+                                                <option value="Kuala Tahan" >
+                                Kuala Tahan
+                            </option>
+                                            </select>
+                </div>
+                </th>
+            </tr>
+            </thead> 
+        </table>
+
+
+        <!-- <div class="form-group">
+        <form class="border border-dark p-3 bg-light rounded my-3">
+            <div class="row">
+                <div class="col-md-4">
+                    <label for="state1" class="form-label">Negeri:</label>
+                    <select name="state1" id="state1" class="form-select">
+                                                    <option value="Perlis" >
+                                Perlis
+                            </option>
+                                                    <option value="Kedah" >
+                                Kedah
+                            </option>
+                                                    <option value="Pulau Pinang" >
+                                Pulau Pinang
+                            </option>
+                                                    <option value="Perak" >
+                                Perak
+                            </option>
+                                                    <option value="Selangor" >
+                                Selangor
+                            </option>
+                                                    <option value="Wilayah Persekutuan Kuala Lumpur" >
+                                Wilayah Persekutuan Kuala Lumpur
+                            </option>
+                                                    <option value="Negeri Sembilan" >
+                                Negeri Sembilan
+                            </option>
+                                                    <option value="Melaka" >
+                                Melaka
+                            </option>
+                                                    <option value="Johor" >
+                                Johor
+                            </option>
+                                                    <option value="Pahang" selected>
+                                Pahang
+                            </option>
+                                                    <option value="Terengganu" >
+                                Terengganu
+                            </option>
+                                                    <option value="Kelantan" >
+                                Kelantan
+                            </option>
+                                                    <option value="Sarawak" >
+                                Sarawak
+                            </option>
+                                                    <option value="Sabah" >
+                                Sabah
+                            </option>
+                                                    <option value="Wilayah Persekutuan Labuan" >
+                                Wilayah Persekutuan Labuan
+                            </option>
+                                            </select>
+                </div>
+
+                <div class="col-md-4">
+                    <label for="district1" class="form-label">Daerah:</label>
+                    <select name="district1" id="district1" class="form-select">
+                    <option value="ALL">ALL</option>
+                                                    <option value="Pekan" >
+                                Pekan
+                            </option>
+                                                    <option value="Kuantan" >
+                                Kuantan
+                            </option>
+                                                    <option value="Temerloh" >
+                                Temerloh
+                            </option>
+                                                    <option value="Maran" >
+                                Maran
+                            </option>
+                                                    <option value="Bera" >
+                                Bera
+                            </option>
+                                                    <option value="Bentong" >
+                                Bentong
+                            </option>
+                                                    <option value="Lipis" >
+                                Lipis
+                            </option>
+                                                    <option value="Cameron Highlands" >
+                                Cameron Highlands
+                            </option>
+                                                    <option value="Rompin" >
+                                Rompin
+                            </option>
+                                                    <option value="Raub" >
+                                Raub
+                            </option>
+                                                    <option value="Jerantut" >
+                                Jerantut
+                            </option>
+                                            </select>
+                </div>
+
+                <div class="col-md-4">
+                    <label for="station1" class="form-label">Stesen:</label>
+                    <select id="station1" name="station1" class="form-select">
+                        <option value="ALL">ALL</option>
+                                                    <option value="Batu Malim" >
+                                Batu Malim
+                            </option>
+                                                    <option value="Pej. Ramsar (F1)" >
+                                Pej. Ramsar (F1)
+                            </option>
+                                                    <option value="Merapoh" >
+                                Merapoh
+                            </option>
+                                                    <option value="Pej. Felda Triang 2 (F1)" >
+                                Pej. Felda Triang 2 (F1)
+                            </option>
+                                                    <option value="Gunung Nuang@Janda Baik di Hulu Sg Benus (N)" >
+                                Gunung Nuang@Janda Baik di Hulu Sg Benus (N)
+                            </option>
+                                                    <option value="Kampung Salang, Pulau Tioman" >
+                                Kampung Salang, Pulau Tioman
+                            </option>
+                                                    <option value="Ladang Teh Sg. Palas (F1)" >
+                                Ladang Teh Sg. Palas (F1)
+                            </option>
+                                                    <option value="Kuala Sg. Chini (F1)" >
+                                Kuala Sg. Chini (F1)
+                            </option>
+                                                    <option value="Kuala MARONG (F1)" >
+                                Kuala MARONG (F1)
+                            </option>
+                                                    <option value="JKR Tranum (F1)" >
+                                JKR Tranum (F1)
+                            </option>
+                                                    <option value="Taman Negara Santuari Ikan Kelah (F1)" >
+                                Taman Negara Santuari Ikan Kelah (F1)
+                            </option>
+                                                    <option value="Pejabat FGV Selanchar 9 (N)" >
+                                Pejabat FGV Selanchar 9 (N)
+                            </option>
+                                                    <option value="Kg Sg  Penjuring" >
+                                Kg Sg  Penjuring
+                            </option>
+                                                    <option value="Sg.Triang di Jambatan Keretapi (F1)" >
+                                Sg.Triang di Jambatan Keretapi (F1)
+                            </option>
+                                                    <option value="Bukit Betong(F1)" >
+                                Bukit Betong(F1)
+                            </option>
+                                                    <option value="Pasir Kemudi" >
+                                Pasir Kemudi
+                            </option>
+                                                    <option value="Blue Valley (F1)" >
+                                Blue Valley (F1)
+                            </option>
+                                                    <option value="Jerantut Feri (F1)" >
+                                Jerantut Feri (F1)
+                            </option>
+                                                    <option value="Sg. Tanum di Jam. Chegar Perah (F1)" >
+                                Sg. Tanum di Jam. Chegar Perah (F1)
+                            </option>
+                                                    <option value="Balai Raya Kampung  Ganoh" >
+                                Balai Raya Kampung  Ganoh
+                            </option>
+                                                    <option value="Sri Damai (F2)" >
+                                Sri Damai (F2)
+                            </option>
+                                                    <option value="Felcra Bohor Baru (F1)" >
+                                Felcra Bohor Baru (F1)
+                            </option>
+                                                    <option value="Stesen Timbang JPJ Kedaik" >
+                                Stesen Timbang JPJ Kedaik
+                            </option>
+                                                    <option value="Stesen Keretapi Mentakab" >
+                                Stesen Keretapi Mentakab
+                            </option>
+                                                    <option value="Sungai Anak Endau di Kampung Denai" >
+                                Sungai Anak Endau di Kampung Denai
+                            </option>
+                                                    <option value="Bukit Kuantan (F2)" >
+                                Bukit Kuantan (F2)
+                            </option>
+                                                    <option value="Sungai Endau di Kastam Tg. Gemuk" >
+                                Sungai Endau di Kastam Tg. Gemuk
+                            </option>
+                                                    <option value="Kg. Pulau Manis (F1)" >
+                                Kg. Pulau Manis (F1)
+                            </option>
+                                                    <option value="Sg.Ikan (F1)" >
+                                Sg.Ikan (F1)
+                            </option>
+                                                    <option value="Kg. Sungai Ular (F2)" >
+                                Kg. Sungai Ular (F2)
+                            </option>
+                                                    <option value="Sungai Rompin di Kampung Aur" >
+                                Sungai Rompin di Kampung Aur
+                            </option>
+                                                    <option value="Pos Iskandar (F1)" >
+                                Pos Iskandar (F1)
+                            </option>
+                                                    <option value="JPS Stor Raub (F1)" >
+                                JPS Stor Raub (F1)
+                            </option>
+                                                    <option value="Kg. Peruas (F1)" >
+                                Kg. Peruas (F1)
+                            </option>
+                                                    <option value="Felda Tersang 2 (F1)" >
+                                Felda Tersang 2 (F1)
+                            </option>
+                                                    <option value="Cherating" >
+                                Cherating
+                            </option>
+                                                    <option value="Tringkap (F1)" >
+                                Tringkap (F1)
+                            </option>
+                                                    <option value="Kg. Bantal Seberang (F1)" >
+                                Kg. Bantal Seberang (F1)
+                            </option>
+                                                    <option value="Kg. Lengkong" >
+                                Kg. Lengkong
+                            </option>
+                                                    <option value="Jam. Sg. Kundang (F1)" >
+                                Jam. Sg. Kundang (F1)
+                            </option>
+                                                    <option value="MARDI Cameron Highlands (F1)" >
+                                MARDI Cameron Highlands (F1)
+                            </option>
+                                                    <option value="Kg. Pos (F1)" >
+                                Kg. Pos (F1)
+                            </option>
+                                                    <option value="Paloh Inai" >
+                                Paloh Inai
+                            </option>
+                                                    <option value="Janda Baik (F1)" >
+                                Janda Baik (F1)
+                            </option>
+                                                    <option value="Pos Leryar (F1)" >
+                                Pos Leryar (F1)
+                            </option>
+                                                    <option value="Sg.Cherating (F2)" >
+                                Sg.Cherating (F2)
+                            </option>
+                                                    <option value="Bukit Betong" >
+                                Bukit Betong
+                            </option>
+                                                    <option value="Bukit Sagu (F2)" >
+                                Bukit Sagu (F2)
+                            </option>
+                                                    <option value="Gunung Brinchang (F1)" >
+                                Gunung Brinchang (F1)
+                            </option>
+                                                    <option value="Ladang Mentiga (F2)" >
+                                Ladang Mentiga (F2)
+                            </option>
+                                                    <option value="Kg Sg Puteri (N)" >
+                                Kg Sg Puteri (N)
+                            </option>
+                                                    <option value="Cherok Paloh" >
+                                Cherok Paloh
+                            </option>
+                                                    <option value="Sg.Kuantan di Bukit Kenau_A (F2)" >
+                                Sg.Kuantan di Bukit Kenau_A (F2)
+                            </option>
+                                                    <option value="Pos Sungai Dua (F1)" >
+                                Pos Sungai Dua (F1)
+                            </option>
+                                                    <option value="Sek. Keb. Aur Gading (F1)" >
+                                Sek. Keb. Aur Gading (F1)
+                            </option>
+                                                    <option value="Jambatan Sg. Keratong di Kg. Lubuk Batu (N)" >
+                                Jambatan Sg. Keratong di Kg. Lubuk Batu (N)
+                            </option>
+                                                    <option value="Sg.Kenau di Sg.Rimau (F2)" >
+                                Sg.Kenau di Sg.Rimau (F2)
+                            </option>
+                                                    <option value="Jambatan Gelugor (F1)" >
+                                Jambatan Gelugor (F1)
+                            </option>
+                                                    <option value="Kg. Chenor" >
+                                Kg. Chenor
+                            </option>
+                                                    <option value="Pos Terisu (F1)" >
+                                Pos Terisu (F1)
+                            </option>
+                                                    <option value="Brinchang" >
+                                Brinchang
+                            </option>
+                                                    <option value="Sg. Ikan" >
+                                Sg. Ikan
+                            </option>
+                                                    <option value="Kg. Balok (F2)" >
+                                Kg. Balok (F2)
+                            </option>
+                                                    <option value="FELDA Panching Utara (F2)" >
+                                FELDA Panching Utara (F2)
+                            </option>
+                                                    <option value="Ladang Boh (Kwsn. Selatan) (F1)" >
+                                Ladang Boh (Kwsn. Selatan) (F1)
+                            </option>
+                                                    <option value="Sri Damai" >
+                                Sri Damai
+                            </option>
+                                                    <option value="SK Lipat Kajang (F1)" >
+                                SK Lipat Kajang (F1)
+                            </option>
+                                                    <option value="Beserah" >
+                                Beserah
+                            </option>
+                                                    <option value="Kg. Temai Hilir (F1)" >
+                                Kg. Temai Hilir (F1)
+                            </option>
+                                                    <option value="Kg. Jawi-Jawi (F1)" >
+                                Kg. Jawi-Jawi (F1)
+                            </option>
+                                                    <option value="Ladang Mentakab (F1)" >
+                                Ladang Mentakab (F1)
+                            </option>
+                                                    <option value="Kuala Tembeling" >
+                                Kuala Tembeling
+                            </option>
+                                                    <option value="Paya Gintong (F1)" >
+                                Paya Gintong (F1)
+                            </option>
+                                                    <option value="Sg,Kuantan di Kuantan Bypass (F2)" >
+                                Sg,Kuantan di Kuantan Bypass (F2)
+                            </option>
+                                                    <option value="Pekan" >
+                                Pekan
+                            </option>
+                                                    <option value="Middle Sg Kepasing (N)" >
+                                Middle Sg Kepasing (N)
+                            </option>
+                                                    <option value="Ladang Boh (Kwsn. Boh) (F1)" >
+                                Ladang Boh (Kwsn. Boh) (F1)
+                            </option>
+                                                    <option value="Felda Panching Utara" >
+                                Felda Panching Utara
+                            </option>
+                                                    <option value="Kg Sg Chalit" >
+                                Kg Sg Chalit
+                            </option>
+                                                    <option value="Peninjau" >
+                                Peninjau
+                            </option>
+                                                    <option value="Kg. Merting (F1)" >
+                                Kg. Merting (F1)
+                            </option>
+                                                    <option value="Bukit Peninjau (F1)" >
+                                Bukit Peninjau (F1)
+                            </option>
+                                                    <option value="Telemong (RHN)" >
+                                Telemong (RHN)
+                            </option>
+                                                    <option value="Kuala Sg.Chini" >
+                                Kuala Sg.Chini
+                            </option>
+                                                    <option value="Ladang Boh (Kwsn. Kilang) (F1)" >
+                                Ladang Boh (Kwsn. Kilang) (F1)
+                            </option>
+                                                    <option value="Sungai Kuantan di Kem Pesona" >
+                                Sungai Kuantan di Kem Pesona
+                            </option>
+                                                    <option value="Sungai Anak Endau di Rumah Pam Setajam" >
+                                Sungai Anak Endau di Rumah Pam Setajam
+                            </option>
+                                                    <option value="MARDI CH" >
+                                MARDI CH
+                            </option>
+                                                    <option value="Felda Mengkarak 1 (F1)" >
+                                Felda Mengkarak 1 (F1)
+                            </option>
+                                                    <option value="Kuala Tahan" >
+                                Kuala Tahan
+                            </option>
+                                            </select>
+                </div>
+            </div>
+        </form>
+    </div> -->
+    <div class="custyle" style="overflow:auto;">
+        <table class="normaltable" id="normaltable1">
+        <thead>
+            <tr>
+                <th rowspan="2" style="background-color: #2d7fc7; color: white;">Bil.</th>
+                <th rowspan="2" style="background-color: #2d7fc7; color: white;">ID Stesen</th>
+                <th rowspan="2" style="background-color: #2d7fc7; color: white;">Nama Stesen</th>
+                <th rowspan="2" style="background-color: #2d7fc7; color: white;">Daerah</th>
+                <th rowspan="2" style="background-color: #2d7fc7; color: white;">Kemaskini Terakhir</th>
+                <th colspan="6" style="background-color: #2d7fc7; color: white;">Taburan Hujan Harian</th>
+                <th rowspan="2" style="background-color: #2d7fc7; color: white;">Taburan Hujan dari Tengah Malam(30/10/2026)</th>
+                <th rowspan="2" style="background-color: #2d7fc7; color: white;">Jumlah 1 Jam (Terkini)</th>
+            </tr>
+            <tr>
+                <th style="background-color:#aed9e5; color: black;">24/10/2026</th>
+                <th style="background-color:#aed9e5; color: black;">25/10/2026</th>
+                <th style="background-color:#aed9e5; color: black;">26/10/2026</th>
+                <th style="background-color:#aed9e5; color: black;">27/10/2026</th>
+                <th style="background-color:#aed9e5; color: black;">28/10/2026</th>
+                <th style="background-color:#aed9e5; color: black;">29/10/2026</th>
+            </tr>
+        </thead> 
+        <tbody id="rainfall-data">
+                                                <tr>
+                        <td>1</td>
+                        <td>0552401RF</td>
+                        <td>Jerantut Feri (F1)</td>
+                        <td>Jerantut</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>0.00</td>
+                        <td>11.00</td>
+                        <td>1.50</td>
+                        <td>42.00</td>
+                        <td>0.00</td>
+                        <td>1.00</td>
+                        <!-- <td>1.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/214?districtId=0" target="_blank">1.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>2</td>
+                        <td>0553481RF</td>
+                        <td>Kuala Tembeling</td>
+                        <td>Jerantut</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>7.00</td>
+                        <td>5.50</td>
+                        <td>0.00</td>
+                        <td>26.50</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/344?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>3</td>
+                        <td>0570211RF</td>
+                        <td>Sri Damai (F2)</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>14.00</td>
+                        <td>18.00</td>
+                        <td>2.50</td>
+                        <td>37.50</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/298?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>4</td>
+                        <td>11111RF</td>
+                        <td>Cherok Paloh</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>4.00</td>
+                        <!-- <td>0.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/397?districtId=0" target="_blank">0.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>5</td>
+                        <td>12345RF</td>
+                        <td>Stesen Keretapi Mentakab</td>
+                        <td>Temerloh</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td>4.50</td>
+                        <td>1.00</td>
+                        <td>0.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/394?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>6</td>
+                        <td>12345RF</td>
+                        <td>Beserah</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td>10.00</td>
+                        <td>0.00</td>
+                        <td>1.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/396?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>7</td>
+                        <td>12345RF</td>
+                        <td>Kg Sg Chalit</td>
+                        <td>Raub</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td>22.00</td>
+                        <td>31.00</td>
+                        <td>2.50</td>
+                        <!-- <td>11.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/400?districtId=0" target="_blank">11.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>8</td>
+                        <td>2920032</td>
+                        <td>Kg. Chenor</td>
+                        <td>Maran</td>
+                        <td>29/10/2026 11:00:00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>4.00</td>
+                        <td>0.00</td>
+                        <td>2.00</td>
+                        <td>6.50</td>
+                        <!-- <td>6.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/218?districtId=0" target="_blank">6.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>9</td>
+                        <td>3133001</td>
+                        <td>Cherating</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>4.50</td>
+                        <td>29.00</td>
+                        <td>9.00</td>
+                        <td>70.00</td>
+                        <td>0.00</td>
+                        <td>21.50</td>
+                        <!-- <td>0.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/30?districtId=0" target="_blank">0.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>10</td>
+                        <td>3420132</td>
+                        <td>Kg. Lengkong</td>
+                        <td>Bentong</td>
+                        <td>30/10/2026 21:00:00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/238?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>11</td>
+                        <td>3428001</td>
+                        <td>Kuala Sg.Chini</td>
+                        <td>Pekan</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>16.50</td>
+                        <td>4.50</td>
+                        <td>0.00</td>
+                        <td>30.50</td>
+                        <td>0.00</td>
+                        <td>1.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/209?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>12</td>
+                        <td>3431099</td>
+                        <td>Paloh Inai</td>
+                        <td>Pekan</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/210?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>13</td>
+                        <td>3432001</td>
+                        <td>Sri Damai</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>14.50</td>
+                        <td>18.50</td>
+                        <td>3.00</td>
+                        <td>33.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/1?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>14</td>
+                        <td>3434001</td>
+                        <td>Pekan</td>
+                        <td>Pekan</td>
+                        <td>17/08/2027 22:00:00</td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/208?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>15</td>
+                        <td>3717001</td>
+                        <td>Peninjau</td>
+                        <td>Raub</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>5.50</td>
+                        <td>3.00</td>
+                        <td>10.00</td>
+                        <td>7.50</td>
+                        <td>7.50</td>
+                        <td>49.00</td>
+                        <!-- <td>0.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/279?districtId=0" target="_blank">0.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>16</td>
+                        <td>3831001</td>
+                        <td>Pasir Kemudi</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/74?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>17</td>
+                        <td>3831002</td>
+                        <td>Felda Panching Utara</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/75?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>18</td>
+                        <td>4017001</td>
+                        <td>Batu Malim</td>
+                        <td>Raub</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>3.50</td>
+                        <td>0.00</td>
+                        <td>9.00</td>
+                        <td>15.50</td>
+                        <td>0.50</td>
+                        <td>31.50</td>
+                        <!-- <td>0.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/94?districtId=0" target="_blank">0.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>19</td>
+                        <td>4219001</td>
+                        <td>Bukit Betong</td>
+                        <td>Lipis</td>
+                        <td>22/01/2027 14:30:00</td>
+                        <td>1.50</td>
+                        <td>0.00</td>
+                        <td>49.00</td>
+                        <td>74.50</td>
+                        <td>16.50</td>
+                        <td>8.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/54?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>20</td>
+                        <td>4324001</td>
+                        <td>Kuala Tahan</td>
+                        <td>Jerantut</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>19.50</td>
+                        <td>7.00</td>
+                        <td>4.50</td>
+                        <td>36.50</td>
+                        <td>11.00</td>
+                        <td>2.50</td>
+                        <!-- <td>3.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/269?districtId=0" target="_blank">3.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>21</td>
+                        <td>4414040</td>
+                        <td>MARDI CH</td>
+                        <td>Cameron Highlands</td>
+                        <td>30/10/2026 19:36:01</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>7.50</td>
+                        <td>15.00</td>
+                        <!-- <td>7.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/17?districtId=0" target="_blank">7.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>22</td>
+                        <td>4513033</td>
+                        <td>Brinchang</td>
+                        <td>Cameron Highlands</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>17.00</td>
+                        <td>4.50</td>
+                        <td>10.50</td>
+                        <td>24.50</td>
+                        <td>5.50</td>
+                        <td>24.00</td>
+                        <!-- <td>1.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/18?districtId=0" target="_blank">1.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>23</td>
+                        <td>4514035</td>
+                        <td>Sg. Ikan</td>
+                        <td>Cameron Highlands</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>15.00</td>
+                        <td>5.50</td>
+                        <td>0.00</td>
+                        <td>18.00</td>
+                        <td>18.00</td>
+                        <td>29.50</td>
+                        <!-- <td>12.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/43?districtId=0" target="_blank">12.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>24</td>
+                        <td>4620046</td>
+                        <td>Merapoh</td>
+                        <td>Lipis</td>
+                        <td>30/10/2026 21:00:00</td>
+                        <td>4.50</td>
+                        <td>35.50</td>
+                        <td>0.50</td>
+                        <td>13.00</td>
+                        <td>11.50</td>
+                        <td>7.50</td>
+                        <!-- <td>3.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/226?districtId=0" target="_blank">3.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>25</td>
+                        <td>54321RF</td>
+                        <td>Kg Sg  Penjuring</td>
+                        <td>Bentong</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/393?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>26</td>
+                        <td>CBER0002</td>
+                        <td>Sg.Triang di Jambatan Keretapi (F1)</td>
+                        <td>Bera</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>4.50</td>
+                        <td>0.50</td>
+                        <td>0.00</td>
+                        <!-- <td>0.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/354?districtId=0" target="_blank">0.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>27</td>
+                        <td>CBER0021</td>
+                        <td>Pos Iskandar (F1)</td>
+                        <td>Bera</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>1.00</td>
+                        <td>0.50</td>
+                        <td>0.00</td>
+                        <td>29.00</td>
+                        <td>0.00</td>
+                        <td>25.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/9?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>28</td>
+                        <td>CBER0023</td>
+                        <td>Pej. Ramsar (F1)</td>
+                        <td>Bera</td>
+                        <td>30/10/2026 20:05:00</td>
+                        <td>0.00</td>
+                        <td>0.50</td>
+                        <td>0.00</td>
+                        <td>7.50</td>
+                        <td>0.00</td>
+                        <td>0.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/4?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>29</td>
+                        <td>CBER0024</td>
+                        <td>Pej. Felda Triang 2 (F1)</td>
+                        <td>Bera</td>
+                        <td>30/10/2026 19:30:00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>5.50</td>
+                        <td>0.00</td>
+                        <td>3.00</td>
+                        <!-- <td>0.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/5?districtId=0" target="_blank">0.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>30</td>
+                        <td>CBER0033</td>
+                        <td>Felcra Bohor Baru (F1)</td>
+                        <td>Bera</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>0.00</td>
+                        <td>0.50</td>
+                        <td>0.00</td>
+                        <td>3.00</td>
+                        <td>0.50</td>
+                        <td>3.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/8?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>31</td>
+                        <td>CBTG0001</td>
+                        <td>Bukit Betong(F1)</td>
+                        <td>Lipis</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td>2.00</td>
+                        <td>0.00</td>
+                        <td>55.00</td>
+                        <td>82.00</td>
+                        <td>19.00</td>
+                        <td>9.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/374?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>32</td>
+                        <td>CBTG0002</td>
+                        <td>Kuala MARONG (F1)</td>
+                        <td>Bentong</td>
+                        <td>30/10/2026 20:30:00</td>
+                        <td>1.50</td>
+                        <td>10.00</td>
+                        <td>0.00</td>
+                        <td>20.50</td>
+                        <td>0.50</td>
+                        <td>77.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/345?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>33</td>
+                        <td>CBTG0004</td>
+                        <td>Gunung Nuang@Janda Baik di Hulu Sg Benus (N)</td>
+                        <td>Bentong</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>2.00</td>
+                        <td>30.50</td>
+                        <td>6.00</td>
+                        <td>8.00</td>
+                        <td>11.50</td>
+                        <td>43.50</td>
+                        <!-- <td>13.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/301?districtId=0" target="_blank">13.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>34</td>
+                        <td>CBTG0019</td>
+                        <td>Felda Mengkarak 1 (F1)</td>
+                        <td>Bentong</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>1.00</td>
+                        <td>0.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/281?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>35</td>
+                        <td>CBTG0020</td>
+                        <td>Telemong (RHN)</td>
+                        <td>Bentong</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td>0.00</td>
+                        <td>10.00</td>
+                        <td>1.50</td>
+                        <td>16.00</td>
+                        <td>20.00</td>
+                        <td>1.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/276?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>36</td>
+                        <td>CBTG0022</td>
+                        <td>Janda Baik (F1)</td>
+                        <td>Bentong</td>
+                        <td>30/10/2026 20:30:00</td>
+                        <td>4.00</td>
+                        <td>20.50</td>
+                        <td>5.50</td>
+                        <td>21.50</td>
+                        <td>11.00</td>
+                        <td>28.50</td>
+                        <!-- <td>12.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/3?districtId=0" target="_blank">12.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>37</td>
+                        <td>CBTG0024</td>
+                        <td>Pos Sungai Dua (F1)</td>
+                        <td>Bentong</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>3.50</td>
+                        <td>6.50</td>
+                        <td>0.00</td>
+                        <td>18.00</td>
+                        <td>13.50</td>
+                        <td>0.00</td>
+                        <!-- <td>0.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/15?districtId=0" target="_blank">0.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>38</td>
+                        <td>CBTG0100</td>
+                        <td>Kg. Jawi-Jawi (F1)</td>
+                        <td>Bentong</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>0.50</td>
+                        <td>4.00</td>
+                        <td>2.00</td>
+                        <td>1.50</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <!-- <td>0.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/283?districtId=0" target="_blank">0.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>39</td>
+                        <td>CCHG0001</td>
+                        <td>Sg.Ikan (F1)</td>
+                        <td>Cameron Highlands</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td>18.00</td>
+                        <td>6.00</td>
+                        <td>0.00</td>
+                        <td>20.50</td>
+                        <td>20.00</td>
+                        <td>34.50</td>
+                        <!-- <td>12.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/296?districtId=0" target="_blank">12.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>40</td>
+                        <td>CCHG0010</td>
+                        <td>Pos Leryar (F1)</td>
+                        <td>Cameron Highlands</td>
+                        <td>30/10/2026 20:30:00</td>
+                        <td>3.50</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>5.50</td>
+                        <td>13.50</td>
+                        <td>47.00</td>
+                        <!-- <td>0.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/22?districtId=0" target="_blank">0.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>41</td>
+                        <td>CCHG0011</td>
+                        <td>Pos Terisu (F1)</td>
+                        <td>Cameron Highlands</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td>9.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>10.50</td>
+                        <td>23.50</td>
+                        <td>38.00</td>
+                        <!-- <td>0.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/266?districtId=0" target="_blank">0.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>42</td>
+                        <td>CCHG0012</td>
+                        <td>Ladang Boh (Kwsn. Boh) (F1)</td>
+                        <td>Cameron Highlands</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>2.00</td>
+                        <td>0.50</td>
+                        <td>0.50</td>
+                        <td>28.00</td>
+                        <td>13.50</td>
+                        <td>22.50</td>
+                        <!-- <td>2.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/23?districtId=0" target="_blank">2.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>43</td>
+                        <td>CCHG0013</td>
+                        <td>Ladang Boh (Kwsn. Selatan) (F1)</td>
+                        <td>Cameron Highlands</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>9.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>28.50</td>
+                        <td>7.50</td>
+                        <td>31.50</td>
+                        <!-- <td>0.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/24?districtId=0" target="_blank">0.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>44</td>
+                        <td>CCHG0014</td>
+                        <td>Tringkap (F1)</td>
+                        <td>Cameron Highlands</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>9.00</td>
+                        <td>0.50</td>
+                        <td>0.50</td>
+                        <td>15.50</td>
+                        <td>5.50</td>
+                        <td>22.50</td>
+                        <!-- <td>1.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/264?districtId=0" target="_blank">1.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>45</td>
+                        <td>CCHG0015</td>
+                        <td>Ladang Teh Sg. Palas (F1)</td>
+                        <td>Cameron Highlands</td>
+                        <td>30/10/2026 20:30:00</td>
+                        <td>12.50</td>
+                        <td>1.50</td>
+                        <td>1.50</td>
+                        <td>27.00</td>
+                        <td>4.00</td>
+                        <td>22.50</td>
+                        <!-- <td>1.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/106?districtId=0" target="_blank">1.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>46</td>
+                        <td>CCHG0016</td>
+                        <td>MARDI Cameron Highlands (F1)</td>
+                        <td>Cameron Highlands</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td>1.00</td>
+                        <td>3.00</td>
+                        <td>1.00</td>
+                        <td>45.00</td>
+                        <td>10.00</td>
+                        <td>18.00</td>
+                        <!-- <td>8.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/25?districtId=0" target="_blank">8.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>47</td>
+                        <td>CCHG0017</td>
+                        <td>Gunung Brinchang (F1)</td>
+                        <td>Cameron Highlands</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>22.50</td>
+                        <td>6.00</td>
+                        <td>13.00</td>
+                        <td>33.50</td>
+                        <td>6.50</td>
+                        <td>33.00</td>
+                        <!-- <td>2.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/26?districtId=0" target="_blank">2.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>48</td>
+                        <td>CCHG0019</td>
+                        <td>Ladang Boh (Kwsn. Kilang) (F1)</td>
+                        <td>Cameron Highlands</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>4.50</td>
+                        <td>0.00</td>
+                        <td>0.50</td>
+                        <td>25.50</td>
+                        <td>8.50</td>
+                        <td>26.50</td>
+                        <!-- <td>2.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/27?districtId=0" target="_blank">2.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>49</td>
+                        <td>CCHG0069</td>
+                        <td>Blue Valley (F1)</td>
+                        <td>Cameron Highlands</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>14.00</td>
+                        <td>3.50</td>
+                        <td>0.00</td>
+                        <td>13.50</td>
+                        <td>9.50</td>
+                        <td>34.00</td>
+                        <!-- <td>18.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/263?districtId=0" target="_blank">18.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>50</td>
+                        <td>CJRT0002</td>
+                        <td>Kg. Merting (F1)</td>
+                        <td>Jerantut</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>29.00</td>
+                        <td>0.50</td>
+                        <td>12.00</td>
+                        <td>63.00</td>
+                        <td>10.50</td>
+                        <td>2.50</td>
+                        <!-- <td>1.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/267?districtId=0" target="_blank">1.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>51</td>
+                        <td>CJRT0022</td>
+                        <td>Paya Gintong (F1)</td>
+                        <td>Jerantut</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td>0.00</td>
+                        <td>28.00</td>
+                        <td></td>
+                        <td>17.00</td>
+                        <td>6.00</td>
+                        <td>3.00</td>
+                        <!-- <td>5.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/217?districtId=0" target="_blank">5.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>52</td>
+                        <td>CJRT0047</td>
+                        <td>Kg. Bantal Seberang (F1)</td>
+                        <td>Jerantut</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>1.50</td>
+                        <td>13.00</td>
+                        <td>4.50</td>
+                        <td>27.00</td>
+                        <td>1.50</td>
+                        <td>7.50</td>
+                        <!-- <td>9.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/272?districtId=0" target="_blank">9.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.50</td>
+                    </tr>
+                                    <tr>
+                        <td>53</td>
+                        <td>CKTN0001</td>
+                        <td>Jambatan Gelugor (F1)</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <!-- <td></td> -->
+                        <td class="graph">
+                                                            
+                                                    </td>
+                        <td class="state-cell normal"></td>
+                    </tr>
+                                    <tr>
+                        <td>54</td>
+                        <td>CKTN0002</td>
+                        <td>Kg. Pulau Manis (F1)</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/85?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>55</td>
+                        <td>CKTN0005</td>
+                        <td>Sg.Kuantan di Bukit Kenau_A (F2)</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td>38.00</td>
+                        <td>4.00</td>
+                        <td>0.00</td>
+                        <td>36.50</td>
+                        <td>0.50</td>
+                        <td>12.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/372?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>56</td>
+                        <td>CKTN0007</td>
+                        <td>Sungai Kuantan di Kem Pesona</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td>0.00</td>
+                        <td>0.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/449?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>57</td>
+                        <td>CKTN0013</td>
+                        <td>Sg.Kenau di Sg.Rimau (F2)</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>8.50</td>
+                        <td>5.50</td>
+                        <td>1.00</td>
+                        <td>34.00</td>
+                        <td>0.00</td>
+                        <td>3.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/366?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>58</td>
+                        <td>CKTN0016</td>
+                        <td>Bukit Sagu (F2)</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td>21.00</td>
+                        <td>57.50</td>
+                        <td>0.00</td>
+                        <td>31.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <!-- <td>0.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/359?districtId=0" target="_blank">0.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>59</td>
+                        <td>CKTN0017</td>
+                        <td>Bukit Kuantan (F2)</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/358?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>60</td>
+                        <td>CKTN0022</td>
+                        <td>FELDA Panching Utara (F2)</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>26.50</td>
+                        <td>58.50</td>
+                        <td>0.50</td>
+                        <td>31.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/357?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>61</td>
+                        <td>CKTN0033</td>
+                        <td>Sg,Kuantan di Kuantan Bypass (F2)</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/369?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>62</td>
+                        <td>CKTN0042</td>
+                        <td>Kg. Balok (F2)</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td>31.00</td>
+                        <td>64.50</td>
+                        <td>3.00</td>
+                        <td>2.00</td>
+                        <td>0.50</td>
+                        <td>1.50</td>
+                        <!-- <td>0.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/356?districtId=0" target="_blank">0.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>63</td>
+                        <td>CKTN0043</td>
+                        <td>Sg.Cherating (F2)</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>4.00</td>
+                        <td>29.00</td>
+                        <td>8.50</td>
+                        <td>86.50</td>
+                        <td>0.00</td>
+                        <td>21.00</td>
+                        <!-- <td>0.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/368?districtId=0" target="_blank">0.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>64</td>
+                        <td>CKTN0048</td>
+                        <td>Kg. Sungai Ular (F2)</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 20:30:00</td>
+                        <td>36.00</td>
+                        <td>54.50</td>
+                        <td>0.00</td>
+                        <td>40.00</td>
+                        <td>0.50</td>
+                        <td>4.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/355?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>65</td>
+                        <td>CKTN0053</td>
+                        <td>Ladang Mentiga (F2)</td>
+                        <td>Kuantan</td>
+                        <td>30/10/2026 19:00:00</td>
+                        <td>13.50</td>
+                        <td>9.50</td>
+                        <td>1.50</td>
+                        <td>20.00</td>
+                        <td>0.00</td>
+                        <td>19.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/362?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>66</td>
+                        <td>CLPS0030</td>
+                        <td>Sg. Tanum di Jam. Chegar Perah (F1)</td>
+                        <td>Lipis</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>0.50</td>
+                        <td>10.50</td>
+                        <td>2.50</td>
+                        <td>48.50</td>
+                        <td>21.00</td>
+                        <td>3.50</td>
+                        <!-- <td>2.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/252?districtId=0" target="_blank">2.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>67</td>
+                        <td>CLPS0204</td>
+                        <td>Sek. Keb. Aur Gading (F1)</td>
+                        <td>Lipis</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td>0.50</td>
+                        <td>0.00</td>
+                        <td>31.50</td>
+                        <td>1.50</td>
+                        <td>0.50</td>
+                        <td>7.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/250?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>68</td>
+                        <td>CLPS0239</td>
+                        <td>Taman Negara Santuari Ikan Kelah (F1)</td>
+                        <td>Lipis</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>2.50</td>
+                        <td>31.50</td>
+                        <td>3.00</td>
+                        <td>19.00</td>
+                        <td>27.50</td>
+                        <td>35.00</td>
+                        <!-- <td>0.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/65?districtId=0" target="_blank">0.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>69</td>
+                        <td>CMRN0025</td>
+                        <td>Jam. Sg. Kundang (F1)</td>
+                        <td>Maran</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>0.00</td>
+                        <td>2.50</td>
+                        <td>0.50</td>
+                        <td>28.00</td>
+                        <td>0.00</td>
+                        <td>4.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/79?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>70</td>
+                        <td>CPKN0040</td>
+                        <td>Kuala Sg. Chini (F1)</td>
+                        <td>Pekan</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>3.50</td>
+                        <!-- <td>0.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/205?districtId=0" target="_blank">0.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>71</td>
+                        <td>CPKN0047</td>
+                        <td>Kg. Temai Hilir (F1)</td>
+                        <td>Pekan</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/212?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>72</td>
+                        <td>CRAU0028</td>
+                        <td>Bukit Peninjau (F1)</td>
+                        <td>Raub</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>7.00</td>
+                        <td>4.50</td>
+                        <td>15.00</td>
+                        <td>9.50</td>
+                        <td>5.50</td>
+                        <td>47.00</td>
+                        <!-- <td>1.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/277?districtId=0" target="_blank">1.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>73</td>
+                        <td>CRAU0029</td>
+                        <td>JKR Tranum (F1)</td>
+                        <td>Raub</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>2.50</td>
+                        <td>1.50</td>
+                        <td>17.50</td>
+                        <td>12.00</td>
+                        <td>3.00</td>
+                        <td>51.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/278?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>74</td>
+                        <td>CRAU0033</td>
+                        <td>JPS Stor Raub (F1)</td>
+                        <td>Raub</td>
+                        <td>30/10/2026 08:45:00</td>
+                        <td>3.00</td>
+                        <td>0.50</td>
+                        <td>14.00</td>
+                        <td>37.50</td>
+                        <td>0.00</td>
+                        <td></td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/39?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>75</td>
+                        <td>CRAU0042</td>
+                        <td>Kg. Peruas (F1)</td>
+                        <td>Raub</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>2.00</td>
+                        <td>0.00</td>
+                        <td>0.50</td>
+                        <td>54.50</td>
+                        <td>0.50</td>
+                        <td>12.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/34?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>76</td>
+                        <td>CRAU0047</td>
+                        <td>Kg. Pos (F1)</td>
+                        <td>Raub</td>
+                        <td>30/10/2026 19:15:00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/93?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>77</td>
+                        <td>CRAU0049</td>
+                        <td>Felda Tersang 2 (F1)</td>
+                        <td>Raub</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>0.00</td>
+                        <td>0.50</td>
+                        <td>1.00</td>
+                        <td>9.00</td>
+                        <td>1.50</td>
+                        <td>2.00</td>
+                        <!-- <td>0.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/68?districtId=0" target="_blank">0.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>78</td>
+                        <td>CRPN0001</td>
+                        <td>Middle Sg Kepasing (N)</td>
+                        <td>Rompin</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>4.00</td>
+                        <td>0.00</td>
+                        <td>3.00</td>
+                        <td>5.00</td>
+                        <td>0.50</td>
+                        <td>0.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/313?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>79</td>
+                        <td>CRPN0006</td>
+                        <td>Stesen Timbang JPJ Kedaik</td>
+                        <td>Rompin</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td>0.00</td>
+                        <td>1.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/418?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>80</td>
+                        <td>CRPN0008</td>
+                        <td>Kg Sg Puteri (N)</td>
+                        <td>Rompin</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td>34.50</td>
+                        <td>1.50</td>
+                        <td>7.50</td>
+                        <td>53.00</td>
+                        <td>0.00</td>
+                        <td>8.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/314?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>81</td>
+                        <td>CRPN0012</td>
+                        <td>Balai Raya Kampung  Ganoh</td>
+                        <td>Rompin</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td>0.50</td>
+                        <td>0.50</td>
+                        <!-- <td>3.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/423?districtId=0" target="_blank">3.00</a>
+                                                    </td>
+                        <td class="state-cell renyai">2.50</td>
+                    </tr>
+                                    <tr>
+                        <td>82</td>
+                        <td>CRPN0013</td>
+                        <td>Sungai Rompin di Kampung Aur</td>
+                        <td>Rompin</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <!-- <td>1.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/422?districtId=0" target="_blank">1.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>83</td>
+                        <td>CRPN0015</td>
+                        <td>Kampung Salang, Pulau Tioman</td>
+                        <td>Rompin</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td>0.00</td>
+                        <td>29.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/425?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>84</td>
+                        <td>CRPN0018</td>
+                        <td>Sungai Anak Endau di Rumah Pam Setajam</td>
+                        <td>Rompin</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td>0.50</td>
+                        <td>6.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/416?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>85</td>
+                        <td>CRPN0019</td>
+                        <td>Sungai Anak Endau di Kampung Denai</td>
+                        <td>Rompin</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td>0.00</td>
+                        <td>2.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/415?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>86</td>
+                        <td>CRPN0020</td>
+                        <td>Sungai Endau di Kastam Tg. Gemuk</td>
+                        <td>Rompin</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td>0.00</td>
+                        <td>9.50</td>
+                        <!-- <td>0.50</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/414?districtId=0" target="_blank">0.50</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>87</td>
+                        <td>CRPN0032</td>
+                        <td>Jambatan Sg. Keratong di Kg. Lubuk Batu (N)</td>
+                        <td>Rompin</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td>20.50</td>
+                        <td>11.00</td>
+                        <td>3.00</td>
+                        <td>15.50</td>
+                        <td>0.00</td>
+                        <td>0.00</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/315?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>88</td>
+                        <td>CRPN0039</td>
+                        <td>Pejabat FGV Selanchar 9 (N)</td>
+                        <td>Rompin</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td>1.50</td>
+                        <td>13.00</td>
+                        <td>0.50</td>
+                        <td>57.50</td>
+                        <td>1.00</td>
+                        <td>2.00</td>
+                        <!-- <td>2.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/316?districtId=0" target="_blank">2.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>89</td>
+                        <td>CTMH0041</td>
+                        <td>Ladang Mentakab (F1)</td>
+                        <td>Temerloh</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>0.00</td>
+                        <td>8.00</td>
+                        <td>1.00</td>
+                        <td>2.50</td>
+                        <td>10.50</td>
+                        <td>1.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/243?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    <tr>
+                        <td>90</td>
+                        <td>CTMH0335</td>
+                        <td>SK Lipat Kajang (F1)</td>
+                        <td>Temerloh</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td>0.00</td>
+                        <td>2.50</td>
+                        <td>0.00</td>
+                        <td>3.50</td>
+                        <td>7.50</td>
+                        <td>2.50</td>
+                        <!-- <td>0.00</td> -->
+                        <td class="graph">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/Rainfall/Station/203?districtId=0" target="_blank">0.00</a>
+                                                    </td>
+                        <td class="state-cell normal">0.00</td>
+                    </tr>
+                                    </tbody>
+    </table>
+
+
+    <div class="note">
+        *Hujan lebih daripada 60 mm dalam tempoh 2 hingga 4 jam (secara lazim) boleh menyebabkan banjir kilat. Walau bagaimanapun, hujan monsun untuk jangka masa yang lama dengan hujan lebat berselang seli dengan intensiti yang tinggi dalam tempoh 24 jam.
+    </div>
+
+     <!-- Box -->
+     <div class="box" style="margin-bottom: 25px;">
+                <ol class="legend horiz" style="padding-right:17px; padding-left:5px;
+                                margin-top: 20px; margin-bottom: 5px;">
+                    <p id="p">Kategori Keamatan Hujan (dalam satu jam)</p>
+                    <table>
+                    <tbody>
+                        <tr>
+                            <td style="text-align:left;">Renyai</td>
+                            <td style="text-align:left;">1-10 (mm)</td>
+                            <td><div class="key one"></div></td>
+                        </tr>
+                        <tr>
+                            <td style="text-align:left;">Sederhana</td>
+                            <td style="text-align:left;">11-30 (mm)</td>
+                            <td><div class="key two"></div></td>
+                        </tr>
+                        <tr>
+                            <td style="text-align:left;">Lebat</td>
+                            <td>31-60 (mm)</td>
+                            <td><div class="key three"></div></td>
+                        </tr>
+                        <tr>
+                            <td style="text-align:left;">Sangat Lebat</td>
+                            <td style="text-align:left;"> >60 (mm)</td>
+                            <td><div class="key four"></div></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+    </div>
+</div>
+    <script src="https://code.jquery.com/jquery-3.5.1.slim.min.js"></script>
+<script>
+    $(document).ready(function() {
+        // When the state dropdown changes
+        $('#state1').change(function() {
+            $('#district1').empty();
+            $('#station1').empty();
+            $('#rainfall-data').empty();
+            const url = 'https://publicinfobanjir.water.gov.my/api/district';
+            console.log('Correct URL:', url);
+            var selectedState = $(this).val();
+            console.log(JSON.stringify({ state: selectedState, parameter: 'rainfall' }));
+            // fetch all district base on state
+            fetch(url, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer 1|qPD6pk5OPGVIqNHAqMFtyfCDb0vnUDTFqgDkakfia33cbb7c'
+            },
+            body: JSON.stringify({ state: selectedState, parameter: 'rainfall' })
+            })
+            .then(response => {
+                console.log('Response Object:', response);
+                console.log('Status Code:', response.status); // HTTP status code (e.g., 200, 404, 500)
+                console.log('Headers:', response.headers);   // Check response headers
+                // return response.text(); // Read response as text
+                // Clear the current options in the district select dropdown
+                return response.json(); 
+            })
+            .then(data => {
+                console.log('Response data:', data);
+                // Check if data exists
+                if (data.length > 0) {
+                    $('#district1').append('<option value="All">All</option>');
+                    data.forEach(function(district) {
+                        var option = $('<option>').val(district.district).text(district.district);
+                        $('#district1').append(option);
+                    });
+                } else {
+                    $('#district1').append('<option value="All">All</option>');
+                }
+            })
+            .catch(error => {
+                console.error('Fetch error:', error);
+            });
+
+            // fetch all station base on state
+            const url2 = 'https://publicinfobanjir.water.gov.my/api/station';
+            fetch(url2, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer 1|qPD6pk5OPGVIqNHAqMFtyfCDb0vnUDTFqgDkakfia33cbb7c'
+            },
+            body: JSON.stringify({ state: selectedState, district: 'ALL', parameter: 'rainfall' })
+            })
+            .then(response => {
+                console.log('Response Object:', response);
+                console.log('Status Code:', response.status); // HTTP status code (e.g., 200, 404, 500)
+                console.log('Headers:', response.headers);   // Check response headers
+                // return response.text(); // Read response as text
+                // Clear the current options in the district select dropdown
+                return response.json(); 
+            })
+            .then(data => {
+                console.log('Response data:', data);
+                // Check if data exists
+                if (data.length > 0) {
+                    $('#station1').append('<option value="All">All</option>');
+                    data.forEach(function(station) {
+                        var option = $('<option>').val(station.station_name).text(station.station_name);
+                        $('#station1').append(option);
+                    });
+                } else {
+                    $('#station1').append('<option value="All">All</option>');
+                }
+            })
+            .catch(error => {
+                console.error('Fetch error:', error);
+            });
+
+            // fetch all data rainfall base on state
+            const url3 = 'https://publicinfobanjir.water.gov.my/api/detailstation';
+            fetch(url3, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer 1|qPD6pk5OPGVIqNHAqMFtyfCDb0vnUDTFqgDkakfia33cbb7c'
+            },
+            body: JSON.stringify({ state: selectedState, district: 'ALL', station_name: 'ALL', parameter: 'rainfall' })
+            })
+            .then(response => {
+                console.log('Response Object:', response);
+                console.log('Status Code:', response.status); // HTTP status code (e.g., 200, 404, 500)
+                console.log('Headers:', response.headers);   // Check response headers
+                // return response.text(); // Read response as text
+                // Clear the current options in the district select dropdown
+
+                return response.json(); 
+            })
+            .then(data => {
+                console.log('Response data:', data);
+                if (data.length > 0) {
+                    // Iterate through the response and populate the table
+                    data.forEach(function (row, index) {
+                        var tableRow = `
+                            <tr>
+                                <td>${index + 1}</td>
+                                <td>${row.station_id}</td>
+                                <td>${row.station_name}</td>
+                                <td>${row.district}</td>
+                                <td>${row.last_update}</td>
+                                <td>${row.rainfall_d1 ?? ''}</td>
+                                <td>${row.rainfall_d2 ?? ''}</td>
+                                <td>${row.rainfall_d3 ?? ''}</td>
+                                <td>${row.rainfall_d4 ?? ''}</td>
+                                <td>${row.rainfall_d5 ?? ''}</td>
+                                <td>${row.rainfall_d6 ?? ''}</td>
+                                <td class="graph">
+                                    ${(row.graph_url !== undefined && row.graph_url !== null) 
+                                        ? `<a href="${row.graph_url}" target="_blank">${row.rainfall_mid ?? ''}</a>` 
+                                        : `${row.rainfall_mid ?? ''}`}
+                                </td>
+                                <td class="state-cell ${row.rf_severity ? row.rf_severity.toLowerCase().replace(/\s+/g, '') : 'normal'}">${row.rf_1hr ?? ''}</td>
+
+                            </tr>
+                        `;
+                        $('#rainfall-data').append(tableRow);
+                    });
+                } else {
+                    // Display a no data available message
+                    $('#rainfall-data').append('<tr><td colspan="12" class="text-center">No data available</td></tr>');
+                }
+            })
+            .catch(error => {
+                console.error('Fetch error:', error);
+                $('#rainfall-data').append('<tr><td colspan="12" class="text-center">No data available</td></tr>');
+            });
+
+        });
+
+        // When the district dropdown changes
+        $('#district1').change(function() {
+            var selectedState = $('#state1').val();
+            var district = $(this).val();
+            $('#station1').empty();
+            $('#rainfall-data').empty();
+            // fetch all station base on district
+            const url2 = 'https://publicinfobanjir.water.gov.my/api/station';
+            fetch(url2, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer 1|qPD6pk5OPGVIqNHAqMFtyfCDb0vnUDTFqgDkakfia33cbb7c'
+            },
+            body: JSON.stringify({ state: selectedState, district: district, parameter: 'rainfall' })
+            })
+            .then(response => {
+                console.log('Response Object:', response);
+                console.log('Status Code:', response.status); // HTTP status code (e.g., 200, 404, 500)
+                console.log('Headers:', response.headers);   // Check response headers
+                // return response.text(); // Read response as text
+                // Clear the current options in the district select dropdown
+                return response.json(); 
+            })
+            .then(data => {
+                console.log('Response data:', data);
+                // Check if data exists
+                if (data.length > 0) {
+                    $('#station1').append('<option value="All">All</option>');
+                    data.forEach(function(station) {
+                        var option = $('<option>').val(station.station_name).text(station.station_name);
+                        $('#station1').append(option);
+                    });
+                } else {
+                    $('#station1').append('<option value="All">All</option>');
+                }
+            })
+            .catch(error => {
+                console.error('Fetch error:', error);
+            });
+
+            // fetch all data rainfall base on state
+            const url3 = 'https://publicinfobanjir.water.gov.my/api/detailstation';
+            fetch(url3, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer 1|qPD6pk5OPGVIqNHAqMFtyfCDb0vnUDTFqgDkakfia33cbb7c'
+            },
+            body: JSON.stringify({ state: selectedState, district: district, station_name: 'ALL', parameter: 'rainfall' })
+            })
+            .then(response => {
+                console.log('Response Object:', response);
+                console.log('Status Code:', response.status); // HTTP status code (e.g., 200, 404, 500)
+                console.log('Headers:', response.headers);   // Check response headers
+                // return response.text(); // Read response as text
+                // Clear the current options in the district select dropdown
+
+                return response.json(); 
+            })
+            .then(data => {
+                console.log('Response data:', data);
+                if (data.length > 0) {
+                    // Iterate through the response and populate the table
+                    data.forEach(function (row, index) {
+                        var tableRow = `
+                            <tr>
+                                <td>${index + 1}</td>
+                                <td>${row.station_id}</td>
+                                <td>${row.station_name}</td>
+                                <td>${row.district}</td>
+                                <td>${row.last_update}</td>
+                                <td>${row.rainfall_d1 ?? ''}</td>
+                                <td>${row.rainfall_d2 ?? ''}</td>
+                                <td>${row.rainfall_d3 ?? ''}</td>
+                                <td>${row.rainfall_d4 ?? ''}</td>
+                                <td>${row.rainfall_d5 ?? ''}</td>
+                                <td>${row.rainfall_d6 ?? ''}</td>
+                                <td class="graph">
+                                    ${(row.graph_url !== undefined && row.graph_url !== null) 
+                                        ? `<a href="${row.graph_url}" target="_blank">${row.rainfall_mid ?? ''}</a>` 
+                                        : `${row.rainfall_mid ?? ''}`}
+                                </td>
+                                <td class="state-cell ${row.rf_severity ? row.rf_severity.toLowerCase().replace(/\s+/g, '') : 'normal'}">${row.rf_1hr ?? ''}</td>
+                            </tr>
+                        `;
+                        $('#rainfall-data').append(tableRow);
+                    });
+                } else {
+                    // Display a no data available message
+                    $('#rainfall-data').append('<tr><td colspan="12" class="text-center">No data available</td></tr>');
+                }
+            })
+            .catch(error => {
+                console.error('Fetch error:', error);
+                $('#rainfall-data').append('<tr><td colspan="12" class="text-center">No data available</td></tr>');
+            });
+        });
+
+        // When the station dropdown changes
+        $('#station1').change(function() {
+            var selectedState = $('#state1').val();
+            var selectDistrict = $('#district1').val();
+            var station_name = $(this).val();
+            $('#rainfall-data').empty();
+
+            // fetch all data rainfall base on station
+            const url3 = 'https://publicinfobanjir.water.gov.my/api/detailstation';
+            fetch(url3, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer 1|qPD6pk5OPGVIqNHAqMFtyfCDb0vnUDTFqgDkakfia33cbb7c'
+            },
+            body: JSON.stringify({ state: selectedState, district: selectDistrict, station_name: station_name, parameter: 'rainfall' })
+            })
+            .then(response => {
+                console.log('Response Object:', response);
+                console.log('Status Code:', response.status); // HTTP status code (e.g., 200, 404, 500)
+                console.log('Headers:', response.headers);   // Check response headers
+                // return response.text(); // Read response as text
+                // Clear the current options in the district select dropdown
+
+                return response.json(); 
+            })
+            .then(data => {
+                console.log('Response data:', data);
+                if (data.length > 0) {
+                    // Iterate through the response and populate the table
+                    data.forEach(function (row, index) {
+                        var tableRow = `
+                            <tr>
+                                <td>${index + 1}</td>
+                                <td>${row.station_id}</td>
+                                <td>${row.station_name}</td>
+                                <td>${row.district}</td>
+                                <td>${row.last_update}</td>
+                                <td>${row.rainfall_d1 ?? ''}</td>
+                                <td>${row.rainfall_d2 ?? ''}</td>
+                                <td>${row.rainfall_d3 ?? ''}</td>
+                                <td>${row.rainfall_d4 ?? ''}</td>
+                                <td>${row.rainfall_d5 ?? ''}</td>
+                                <td>${row.rainfall_d6 ?? ''}</td>
+                                <td class="graph">
+                                    ${(row.graph_url !== undefined && row.graph_url !== null) 
+                                        ? `<a href="${row.graph_url}" target="_blank">${row.rainfall_mid ?? ''}</a>` 
+                                        : `${row.rainfall_mid ?? ''}`}
+                                </td>
+                                <td class="state-cell ${row.rf_severity ? row.rf_severity.toLowerCase().replace(/\s+/g, '') : 'normal'}">${row.rf_1hr ?? ''}</td>
+                            </tr>
+                        `;
+                        $('#rainfall-data').append(tableRow);
+                    });
+                } else {
+                    // Display a no data available message
+                    $('#rainfall-data').append('<tr><td colspan="12" class="text-center">No data available</td></tr>');
+                }
+            })
+            .catch(error => {
+                console.error('Fetch error:', error);
+                $('#rainfall-data').append('<tr><td colspan="12" class="text-center">No data available</td></tr>');
+            });
+        });
+
+    });
+</script>
+    <style>
+.statistictable tfoot td{border:1px solid #fff !important}
+.bottomMenu { text-align: center;}
+.bottomMenu ul { float: none;border-left: none; text-align: center;}
+.bottomMenu li { float: none; display: inline; font-size: 90%; }
+.bottomMenu li a {
+	color:white;
+	line-height:15px;
+	text-decoration:none;
+	font-weight:normal;
+	border-right: thin solid #000;
+	padding: 0 7px 0 3px;
+}
+.bottomMenu li a:hover { color:#ccc; text-decoration:underline;}
+.bottomMenu li:last-child > a {border-right: none;} /* remove pipe from last item */
+</style>
+<footer id="colophon" class="site-footer" role="contentinfo">
+    <div class="ak-container">  
+        <div class="row">
+        <div class="col-sm-3"></div>
+        <div class="col-sm-6" style="text-align:  center; font-size: 90%; overflow: auto;">
+        <table class="statistictable" style="border:1px solid #FFF;">
+                <tr>
+                    <th rowspan="2" style="background-color:black;text-align:center;color:white">Statistik Capaian</th>
+                    <td style="color:white; border:1px solid #fff !important;">Hari Ini</th>
+                    <td style="color:white; border:1px solid #fff !important;">Semalam</th>
+                    <td style="color:white; border:1px solid #fff !important;">Minggu Ini</th>
+                    <td style="color:white; border:1px solid #fff !important;">Minggu Lepas</th>
+                    <td style="color:white; border:1px solid #fff !important;">Bulan Ini</th>
+                    <td style="color:white; border:1px solid #fff !important;">Bulan Lepas</th>
+                    <td style="color:white; border:1px solid #fff !important;">Setahun Terakhir</th>
+                    <td style="color:white; border:1px solid #fff !important;">Jumlah</th>
+                </tr>
+                <tr>
+                    <td style="color:white; border:1px solid #fff !important;">152</td>
+                    <td style="color:white; border:1px solid #fff !important;">334</td>
+                    <td style="color:white; border:1px solid #fff !important;">2477</td>
+                    <td style="color:white; border:1px solid #fff !important;">3361</td>
+                    <td style="color:white; border:1px solid #fff !important;">12754</td>
+                    <td style="color:white; border:1px solid #fff !important;">11653</td>
+                    <td style="color:white; border:1px solid #fff !important;">147,714</td>
+                    <td style="color:white; border:1px solid #fff !important;">503,018</td>
+                </tr>
+            </table>
+        </div>
+        <div id="step3" class="bottomMenu">
+        <div class="menu-footer-container">
+        <ul id="menu-footer-1" class="menu">
+            <li id="menu-item-820" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-820"><a href="#" class="sf-with-ul">Notis Privasi</a></li>
+            <li id="menu-item-2282" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-has-children menu-item-2282"><a href="#" class="sf-with-ul">Dasar Keselamatan</a></li>
+            <li id="menu-item-2282" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-has-children menu-item-2282"><a href="#" class="sf-with-ul">Penafian</a></li>
+            <li id="menu-item-2282" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-has-children menu-item-2282"><a href="#" class="sf-with-ul">Soalan Lazim</a></li>
+            <li id="menu-item-2282" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-has-children menu-item-2282"><a href="#" class="sf-with-ul">Peta Laman</a></li>
+            </ul>
+        </div></div>
+
+
+        <div class="row">
+			<div class="col-sm-2"></div>
+			<div class="col-sm-8" style="text-align:  center; font-size: 90%;">
+            <p>Hakcipta Terpelihara © 2019, Jabatan Pengairan Dan Saliran Malaysia<br>
+            Jabatan Pengairan Dan Saliran Malaysia, Km 7, Jalan Ampang, 68000 Ampang, Kuala Lumpur, Malaysia<br>
+            Tel: (603)-4289 5658 Fax: (603)-4256 4037<br>
+            Paparan terbaik menggunakan Safari, Google Chrome & Firefox dengan resolusi 1280x1024<br>
+            Kemaskini Terakhir: 20/11/2024 10:30</p>
+        </div>
+        </div>
+    </div>
+</footer>
+</body>
+</html>
+
+

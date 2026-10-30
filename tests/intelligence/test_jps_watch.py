@@ -118,3 +118,45 @@ def test_current_site_markup_with_closed_rows_and_commented_cells():
           "<td class='graph'><a href='#'>35.00</a></td><td class='state-cell'>4.50</td></tr></tbody></table>")
     rows = jw.parse_rainfall(rf, NOW)
     assert [(r["station"], r["today_mm"], r["last_hour_mm"]) for r in rows] == [("SG. KEMBONG", 35.0, 4.5)]
+
+
+# --------------------------------------------------------------------------- page format (real pages)
+from pathlib import Path  # noqa: E402
+
+import pytest  # noqa: E402
+
+FIXTURES = Path(__file__).parent / "fixtures"
+REAL_WL = (FIXTURES / "jps_waterlevel_pahang_2026-10-30.html").read_text(encoding="utf-8")
+REAL_RF = (FIXTURES / "jps_rainfall_pahang_2026-10-30.html").read_text(encoding="utf-8")
+SAVED_AT = datetime(2026, 10, 30, 20, 30, tzinfo=jw.MYT)
+
+
+def test_real_jps_pages_parse():
+    levels = jw.parse_water_levels(REAL_WL, SAVED_AT)
+    rain = jw.parse_rainfall(REAL_RF, SAVED_AT)
+    assert len(levels) >= 30 and all(r["alert_m"] is not None for r in levels)
+    assert any(r["district"] == "Temerloh" for r in levels)
+    assert len(rain) >= 80
+
+
+def test_a_redesigned_or_empty_page_is_a_format_change_not_all_normal():
+    redesigned = REAL_WL.replace("<td", "<div").replace("</td>", "</div>")
+    with pytest.raises(jw.FormatChanged):
+        jw.parse_water_levels(redesigned, SAVED_AT)
+    with pytest.raises(jw.FormatChanged):
+        jw.parse_rainfall("<table><tbody></tbody></table>", SAVED_AT)
+    # Valid layout with only stale readings is "no fresh data", not a format change.
+    assert jw.parse_water_levels(REAL_WL, SAVED_AT + timedelta(days=2)) == []
+
+
+def test_format_change_makes_the_state_unavailable_and_is_reported(monkeypatch):
+    monkeypatch.setattr(jw, "_get", lambda url: REAL_WL.replace("<td", "<div") if "waterlevel" in url else REAL_RF)
+    state = jw._fetch_state("PHG")
+    assert state["levels"] is None and state["format_changed"] is True
+    jw.clear_cache()
+    monkeypatch.setattr(jw, "JPS_PAGE", {"PHG": "Pahang"})
+    jw.fetch_observations()
+    assert jw.format_notes() == {"jps_gauges": "page format changed: Pahang"}
+    _, all_ok = jw.compute_observed_candidates()
+    assert all_ok is False  # Pahang's river predictions are kept, not expired
+    jw.clear_cache()

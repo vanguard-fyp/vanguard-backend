@@ -1,0 +1,23 @@
+{
+ "region": "Pahang (11 districts)",
+ "period": "2023-01 to 2026-06",
+ "source": "NADMA flood records (floods that opened evacuation centres)",
+ "note": "Back-test with the weather that actually happened; live forecasts are less exact, and smaller floods without evacuation are not recorded. Pahang only.",
+ "variant": "local, 3 points + main river",
+ "bands": [
+  {
+   "label": "just over the danger line",
+   "min": 1.0,
+   "max": 1.25,
+   "alarms": 56,
+   "followed_by_flood": 12
+  },
+  {
+   "label": "well over the danger line",
+   "min": 1.25,
+   "max": 99.0,
+   "alarms": 54,
+   "followed_by_flood": 28
+  }
+ ]
+}

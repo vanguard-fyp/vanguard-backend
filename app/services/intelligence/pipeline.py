@@ -278,7 +278,17 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
         float(lng) if lng is not None else None,
         FORECAST_WINDOW_HOURS,
     )
-    hazard_obs = hz.observations(family, hazard_in)
+    # Heavy rain for this district: its own 2-year rain when the history is
+    # available (climatology), else the national setting.
+    from app.services.intelligence import climatology
+
+    rain_ref, rain_basis = climatology.rain_reference(area)
+    if family in hz.RAIN_FAMILIES:
+        assumptions.append(
+            f"Heavy rain here means {rain_ref:g} mm in 24 h: the {rain_basis}." if rain_basis
+            else f"Heavy rain uses the national line ({rain_ref:g} mm in 24 h); no local climate history was available."
+        )
+    hazard_obs = hz.observations(family, hazard_in, rain_ref=rain_ref)
 
     # --- A3 report credibility (advisory: is this report likely real?) ------
     from app.services.intelligence.credibility import assess_credibility
@@ -371,7 +381,7 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
         baseline, baseline_source = int(reported_now), "reported"
     else:
         baseline, baseline_source = population.estimated_exposed_population, "modelled"
-    steps, driver, no_trend_reason = hz.trajectory(family, hazard_in)
+    steps, driver, no_trend_reason = hz.trajectory(family, hazard_in, rain_ref=rain_ref)
     forecast = det.build_hazard_forecast(
         hazard=incident.get("type"),
         exposed_now=baseline,
@@ -381,6 +391,7 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
         unavailable_reason=no_trend_reason,
         family=family,
         hourly_times=hourly.times if hourly and family in hz.RAIN_FAMILIES else None,
+        rain_ref=rain_ref,
     )
     if baseline is not None:
         forecast.baseline_population = baseline
@@ -391,12 +402,12 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
         stage["forecast"] = forecast.status
     if forecast.status == "ok":
         start = "the reported affected count" if baseline_source == "reported" else "the estimated exposed population"
-        assumptions.append(f"{hz.trend_explanation(family) or 'Trend follows ' + str(driver) + '.'} It starts from {start}.")
+        assumptions.append(f"{hz.trend_explanation(family, rain_ref) or 'Trend follows ' + str(driver) + '.'} It starts from {start}.")
     else:
         uncertainty.append(f"No exposure trend: {forecast.note}")
 
     # --- B2 scoring (risk graph, no DB writes: incident_id=None) -------------
-    forecast_weather = hz.weather_condition_text(family, hazard_obs) or det.weather_condition_from_forecast(precip_24h)
+    forecast_weather = hz.weather_condition_text(family, hazard_obs) or det.weather_condition_from_forecast(precip_24h, rain_ref)
     inputs, sources, input_assumptions = det.build_scoring_inputs(
         incident, exposed_estimate=population.estimated_exposed_population, forecast_weather=forecast_weather
     )
@@ -424,7 +435,7 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
 
     # --- B3 access -----------------------------------------------------------
     routes = _route_checks(incident, teams)
-    access = det.build_access_block(incident, routes=routes, precip_24h_mm=precip_24h)
+    access = det.build_access_block(incident, routes=routes, precip_24h_mm=precip_24h, rain_ref=rain_ref)
     access.constraints.extend(hz.access_constraints(family, hazard_obs))
     stage["access"] = access.status
     if routes:

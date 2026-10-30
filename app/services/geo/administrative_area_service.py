@@ -203,6 +203,52 @@ def _ring_area_km2(ring: list[list[float]]) -> float:
     return abs(acc) / 2.0
 
 
+def _geometry_bbox(geom: dict[str, Any]) -> tuple[float, float, float, float] | None:
+    """(min_lng, min_lat, max_lng, max_lat) of a GeoJSON Polygon/MultiPolygon."""
+    coords = geom.get("coordinates") or []
+    polys = [coords] if geom.get("type") == "Polygon" else coords if geom.get("type") == "MultiPolygon" else []
+    pts = [p for poly in polys for p in (poly[0] if poly else [])]
+    if not pts:
+        return None
+    return min(p[0] for p in pts), min(p[1] for p in pts), max(p[0] for p in pts), max(p[1] for p in pts)
+
+
+def sample_points(area: dict[str, Any], n: int = 3, grid: int = 9) -> list[tuple[float, float]]:
+    """Up to ``n`` (lat, lng) points spread across the district, deterministic.
+
+    The centre comes first; each further point is the grid point inside the
+    boundary that lies farthest from those already chosen. Without a boundary
+    only the centre is returned. Used so a downpour or river away from the
+    district centre is not missed by a single-point reading.
+    """
+    centre = (float(area["centroid_lat"]), float(area["centroid_lng"]))
+    geom = area.get("geometry")
+    box = area.get("bbox") if isinstance(area.get("bbox"), list) and len(area["bbox"]) == 4 else None
+    if box is None and isinstance(geom, dict):
+        box = _geometry_bbox(geom)
+    if n <= 1 or not isinstance(geom, dict) or box is None:
+        return [centre]
+    min_lng, min_lat, max_lng, max_lat = (float(v) for v in box)
+    inside = [
+        (min_lat + (i + 0.5) * (max_lat - min_lat) / grid, min_lng + (j + 0.5) * (max_lng - min_lng) / grid)
+        for i in range(grid) for j in range(grid)
+    ]
+    inside = [p for p in inside if _point_in_area(p[0], p[1], area)]
+    if not inside:
+        return [centre]
+    # A concave district's centre can fall outside it; start from the nearest inside point then.
+    first = centre if _point_in_area(*centre, area) else min(inside, key=lambda p: _haversine_km(*p, *centre))
+    chosen = [first]
+    pool = [p for p in inside if p != first]
+    while len(chosen) < n and pool:
+        far = max(pool, key=lambda p: min(_haversine_km(*p, *c) for c in chosen))
+        if min(_haversine_km(*far, *c) for c in chosen) < 2.0:  # district too small for more distinct points
+            break
+        chosen.append(far)
+        pool.remove(far)
+    return [(round(lat, 4), round(lng, 4)) for lat, lng in chosen]
+
+
 def area_km2(area: dict[str, Any]) -> float | None:
     """Land area (km²) of an administrative area from its boundary geometry.
 
@@ -323,4 +369,5 @@ __all__ = [
     "nearest_area",
     "population_for_point",
     "clear_area_cache",
+    "sample_points",
 ]

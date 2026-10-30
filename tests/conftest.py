@@ -57,6 +57,38 @@ def _default_system_settings(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_climate_history(monkeypatch, tmp_path):
+    """Tests never download climate history or touch the real cache file."""
+    from app.services.intelligence import climatology
+
+    monkeypatch.setattr(climatology, "fetch_summary", lambda lat, lng, river_point=None: None)
+    monkeypatch.setattr(climatology, "find_main_river", lambda area: None)
+    monkeypatch.setattr(climatology, "CACHE_FILE", tmp_path / "climatology.json")
+    monkeypatch.setattr(climatology, "_store", {})
+    monkeypatch.setattr(climatology, "_loaded", False)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_terrain(monkeypatch, tmp_path):
+    """Tests never call the elevation API or touch the real terrain cache (slope unknown)."""
+    from app.services.intelligence import terrain
+
+    monkeypatch.setattr(terrain, "_fetch_elevations", lambda coords: None)
+    monkeypatch.setattr(terrain, "CACHE_FILE", tmp_path / "terrain.json")
+    monkeypatch.setattr(terrain, "_store", {})
+    monkeypatch.setattr(terrain, "_loaded", False)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_official_warnings(monkeypatch):
+    """Tests never call the data.gov.my warning feed: no warnings in force by default."""
+    from app.services.intelligence import official_warnings
+
+    official_warnings.clear_cache()
+    monkeypatch.setattr(official_warnings, "_fetch", lambda: [])
+
+
+@pytest.fixture(autouse=True)
 def _no_real_push_dispatch(monkeypatch):
     """Tests never hand push jobs to a real worker, whatever .env.development
     says; a test that needs dispatch sets the mode and stubs httpx itself."""

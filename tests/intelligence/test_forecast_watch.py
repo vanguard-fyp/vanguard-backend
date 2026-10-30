@@ -25,15 +25,20 @@ def river(values, today=30) -> RiverDischarge:
 
 
 # --------------------------------------------------------------------------- per hazard
-def test_flood_from_heavy_rain_and_from_rising_river_inside_the_window_only():
+RIVER_LINE = {"river": {"river_rp2_m3s": 30.0, "river_fit": [25.0, 5.0], "river_median_by_month": {}}}
+
+
+def test_flood_from_heavy_rain_and_from_the_river_flood_flow_inside_the_window_only():
     hit = fw.evaluate("flood", cond(rain=[3.0] * 24 + [0.0] * 48), window_hours=72)  # 72 mm in 24 h
     assert hit and hit["score"] >= 55 and hit["signals"]["rainfall_24h_mm"] == 72.0 and hit["projected_within_hours"] == 20
     assert fw.evaluate("flood", cond(rain=[0.5] * 72), window_hours=72) is None  # 36 mm: below the line
-    rising = river([20.0] * 30 + [20.0, 25.0, 40.0, 40.0, 30.0, 25.0, 20.0])  # 2× today on day 2
-    hit = fw.evaluate("flood", cond(), rising, window_hours=72)
-    assert hit and hit["signals"]["river_peak_vs_today"] == 2.0 and hit["projected_within_hours"] == 48
+    rising = river([20.0] * 30 + [20.0, 25.0, 40.0, 40.0, 30.0, 25.0, 20.0])  # passes 30 m3/s on day 2
+    # Without the river's own flood flow a rise is not judged ("2x today" fired on every small stream).
+    assert fw.evaluate("flood", cond(), rising, window_hours=72) is None
+    hit = fw.evaluate("flood", cond(), rising, window_hours=72, clim=RIVER_LINE)
+    assert hit and hit["signals"]["river_peak_m3s"] == 40.0 and hit["projected_within_hours"] == 48
     late = river([20.0] * 30 + [20.0, 20.0, 20.0, 20.0, 20.0, 45.0, 45.0])  # rise only on day 5
-    assert fw.evaluate("flood", cond(), late, window_hours=72) is None
+    assert fw.evaluate("flood", cond(), late, window_hours=72, clim=RIVER_LINE) is None
 
 
 def test_flash_flood_landslide_storm():
@@ -83,7 +88,7 @@ def test_candidates_one_per_hazard_and_state_with_incident_type_names():
         {"id": "a3", "state": "Johor", "district": "Muar", "population": 300_000, "centroid_lat": 2.0, "centroid_lng": 102.6},
     ]
     wet = cond(rain=[3.5] * 24 + [0.0] * 48)
-    data = {"areas": areas, "conditions": [wet, wet, cond()], "river": [None, None, None], "fires": None, "fetched_at": "x"}
+    data = {"areas": areas, "conditions": [[wet], [wet], [cond()]], "river": [None, None, None], "fires": None, "fetched_at": "x"}
     with patch.object(fw, "fetch_watch_data", return_value=data):
         cands, available = fw.compute_forecast_candidates()
     assert available == {"forecast": True, "river": True, "fires": False}
@@ -92,6 +97,41 @@ def test_candidates_one_per_hazard_and_state_with_incident_type_names():
     assert flood[0]["exposed_population"] == 700_000
     assert sorted(flood[0]["signals"]["districts_affected"]) == ["Kota Bharu", "Pasir Mas"]
     assert not any(c["state"] == "Johor" for c in cands)
+
+
+def test_rain_hazards_use_the_wettest_point_and_others_the_centre():
+    area = {"id": "a1", "state": "Pahang", "district": "Jerantut", "population": 90_000, "centroid_lat": 4.26, "centroid_lng": 102.55}
+    dry, wet = cond(), cond(rain=[3.5] * 24 + [0.0] * 48, gust=[90.0] * 72)
+    data = {"areas": [area], "rain_points": [[(4.26, 102.55), (3.91, 102.11)]], "conditions": [[dry, wet]],
+            "river": [None], "river_from": ["centre"], "fires": None, "fetched_at": "x"}
+    with patch.object(fw, "fetch_watch_data", return_value=data):
+        cands, _ = fw.compute_forecast_candidates()
+    flood = next(c for c in cands if c["hazard_type"] == "Flood")
+    assert flood["signals"]["rain_points_checked"] == 2 and flood["signals"]["rain_point"] == "3.910, 102.110"
+    assert not any(c["hazard_type"] == "Severe Storm" for c in cands)  # gusts at a non-centre point do not count
+
+
+def test_main_river_line_is_not_applied_to_a_centre_reading(monkeypatch):
+    area = {"id": "a1", "state": "Pahang", "district": "Temerloh", "centroid_lat": 3.59, "centroid_lng": 102.26}
+    clim = {**RIVER_LINE, "river_point": [3.78, 102.32]}
+    monkeypatch.setattr(fw.climatology, "get", lambda area_id: clim)
+    rising = river([20.0] * 30 + [20.0, 25.0, 40.0, 40.0, 30.0, 25.0, 20.0])
+    base = {"areas": [area], "rain_points": [[(3.59, 102.26)]], "conditions": [[cond()]], "river": [rising],
+            "fires": None, "fetched_at": "x"}
+    with patch.object(fw, "fetch_watch_data", return_value={**base, "river_from": ["centre"]}):
+        assert not [c for c in fw.compute_forecast_candidates()[0] if c["hazard_type"] == "Flood"]
+    with patch.object(fw, "fetch_watch_data", return_value={**base, "river_from": ["main"]}):
+        flood = next(c for c in fw.compute_forecast_candidates()[0] if c["hazard_type"] == "Flood")
+    assert flood["signals"]["river_point"] == "district's main river"
+
+
+def test_flood_prediction_carries_the_backtest_figure(monkeypatch):
+    monkeypatch.setattr(fw, "_backtest", {"region": "Pahang", "period": "2023-01 to 2026-06", "source": "NADMA",
+                                          "note": "n", "bands": [{"label": "just over the line", "min": 1.0, "max": 1.25,
+                                                                  "alarms": 56, "followed_by_flood": 12}]})
+    figure = fw._backtest_figure(1.1)
+    assert figure and figure["alarms"] == 56 and figure["followed_by_flood"] == 12 and figure["region"] == "Pahang"
+    assert fw._backtest_figure(3.0) is None  # no band: no figure rather than a guess
 
 
 # --------------------------------------------------------------------------- GDACS fixes
@@ -119,3 +159,48 @@ def test_a_source_that_was_down_keeps_its_predictions(fake_db):
     status = {r["prediction_key"]: r["status"] for r in fake_db.tables["hazard_predictions"]}
     assert out["expired"] == 1 and status == {"flood:Kelantan": "expired", "gdacs:FL-9:0302": "active"}
     assert ps.scan_status()["sources"]["gdacs"] is False
+
+
+# --------------------------------------------------------------------------- landslide slope (T7)
+def test_landslide_needs_a_slope_not_just_height():
+    soaked = dict(rain=[1.2] * 72, past7=120.0)
+    steep_low = fw.evaluate("landslide", cond(**soaked, elev=60.0), window_hours=72, slope_deg=24.0)
+    assert steep_low and steep_low["signals"]["slope_deg"] == 24.0  # steep hill near sea level
+    assert fw.evaluate("landslide", cond(**soaked, elev=900.0), window_hours=72, slope_deg=4.0) is None  # flat plateau
+    unknown = fw.evaluate("landslide", cond(**soaked, elev=600.0), window_hours=72)
+    assert unknown and unknown["signals"]["slope_basis"].startswith("height only")  # old test, and it says so
+
+
+def test_slope_is_the_steepest_direction_and_cached(monkeypatch):
+    from app.services.intelligence import terrain
+
+    assert terrain.slope_from([100.0, 100.0, 100.0 + terrain.STEP_M, 100.0, 90.0]) == 45.0
+    calls = []
+
+    def fake(coords):
+        calls.append(len(coords))
+        return [100.0, 190.0, 100.0, 100.0, 100.0] * (len(coords) // 5)
+
+    monkeypatch.setattr(terrain, "_fetch_elevations", fake)
+    first = terrain.slopes([(4.47, 101.48), (4.60, 101.38)])
+    assert first == [19.8, 19.8] and calls == [10]
+    assert terrain.slopes([(4.47, 101.48)]) == [19.8] and calls == [10]  # cached: no second request
+
+
+def test_state_warning_lists_each_district_with_its_own_score():
+    areas = [
+        {"id": "a1", "state": "Kelantan", "district": "Kota Bharu", "population": 500_000, "centroid_lat": 6.1, "centroid_lng": 102.2},
+        {"id": "a2", "state": "Kelantan", "district": "Pasir Mas", "population": 200_000, "centroid_lat": 6.0, "centroid_lng": 102.1},
+        {"id": "a3", "state": "Kelantan", "district": "Tumpat", "centroid_lat": 6.2, "centroid_lng": 102.1},
+    ]
+    heavy, moderate = cond(rain=[5.0] * 24 + [0.0] * 48), cond(rain=[3.0] * 24 + [0.0] * 48)
+    data = {"areas": areas, "conditions": [[moderate], [heavy], [cond()]], "river": [None] * 3, "fires": None, "fetched_at": "x"}
+    with patch.object(fw, "fetch_watch_data", return_value=data):
+        flood = next(c for c in fw.compute_forecast_candidates()[0] if c["prediction_key"] == "flood:Kelantan")
+    rows = flood["signals"]["district_scores"]
+    assert [r["district"] for r in rows] == ["Pasir Mas", "Kota Bharu"]  # worst first; Tumpat stayed dry
+    assert rows[0]["score"] > rows[1]["score"] and rows[0]["population"] == 200_000
+    single = {"areas": areas[:1], "conditions": [[heavy]], "river": [None], "fires": None, "fetched_at": "x"}
+    with patch.object(fw, "fetch_watch_data", return_value=single):
+        one = next(c for c in fw.compute_forecast_candidates()[0] if c["hazard_type"] == "Flood")
+    assert "district_scores" not in one["signals"]  # one district: nothing extra to list

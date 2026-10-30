@@ -14,3 +14,5 @@ wheels/
 .env
 
 .claude/
+# Local climate summaries (derived from Open-Meteo; rebuilt on demand)
+.cache/

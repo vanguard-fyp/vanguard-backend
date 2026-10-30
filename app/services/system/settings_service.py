@@ -110,7 +110,7 @@ REGISTRY: tuple[SettingDef, ...] = (
     SettingDef(
         "RAINFALL_HEAVY_MM_24H", "hazard", "Heavy rain", "mm / 24 h", "float",
         _agent("RAINFALL_HEAVY_MM_24H"),
-        "MET Malaysia standard is 60 mm.",
+        "Used where a district has no local climate history (MET standard: 60 mm).",
         minimum=20, maximum=200, step=5,
     ),
     SettingDef(

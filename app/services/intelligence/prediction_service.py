@@ -28,7 +28,7 @@ from datetime import datetime
 from typing import Any
 
 from app.core.logger import logger
-from app.services.base import get_myr_now_iso, require_supabase
+from app.services.base import get_myr_now, get_myr_now_iso, require_supabase
 from app.services.system.settings_service import setting
 
 TABLE = "hazard_predictions"
@@ -296,7 +296,9 @@ def run_scan(*, with_advisory: bool = True) -> dict[str, Any]:
     try:
         supabase = require_supabase()
         candidates, sources = compute_all_candidates()
-        _last_scan.update(sources=sources, scanned_at=get_myr_now_iso())
+        from app.services.intelligence.jps_watch import format_notes
+
+        _last_scan.update(sources=sources, source_notes=format_notes(), scanned_at=get_myr_now_iso())
         written = unchanged = expired = 0
         # A prediction no longer produced by a source that DID answer is expired
         # (kept for audit). Sources that were down keep their rows untouched.
@@ -449,14 +451,75 @@ def last_scan_sources() -> dict[str, Any]:
     return dict(_last_scan)
 
 
+HISTORY_YEARS = 3
+PRONE_MIN_EVENTS = 2  # confirmed events of the same hazard group in the area
+
+
+def attach_history(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Add read-only history context to each prediction: confirmed incidents of
+    the same hazard group (flash floods count with floods) in the same district,
+    or the same state when the prediction has no district, over the last
+    HISTORY_YEARS years. It never changes the score. ``history`` is None when
+    incidents could not be read, so "unknown" is not shown as "no history"."""
+    from datetime import timedelta
+
+    from app.services.intelligence.accuracy_service import REAL_STATUSES, _group, _state_key
+
+    if not rows:
+        return rows
+    since = get_myr_now() - timedelta(days=365 * HISTORY_YEARS)
+    try:
+        incidents = (
+            require_supabase().table("incidents")
+            .select("state, district, occurred_at, status, disaster_types(name)")
+            .in_("status", list(REAL_STATUSES)).gte("occurred_at", since.isoformat()).limit(5000).execute()
+        ).data or []
+    except Exception as exc:  # noqa: BLE001 — context only; the predictions still list
+        logger.warning("prediction history unavailable: %s", exc)
+        for row in rows:
+            row["history"] = None
+        return rows
+    events = [
+        (_group((i.get("disaster_types") or {}).get("name")), _state_key(i.get("state")),
+         str(i.get("district") or "").strip().lower(), str(i.get("occurred_at") or ""))
+        for i in incidents
+    ]
+    for row in rows:
+        group, state = _group(row.get("hazard_type")), _state_key(row.get("state"))
+        district = str(row.get("district") or "").strip().lower()
+        matched = [e for e in events if e[0] == group and e[1] == state and (not district or e[2] == district)]
+        count = len(matched)
+        row["history"] = {
+            "years": HISTORY_YEARS,
+            "confirmed_events": count,
+            "scope": "district" if district else "state",
+            "area": row.get("district") if district else row.get("state"),
+            "last_event_at": max((e[3] for e in matched), default=None),
+            "prone": count >= PRONE_MIN_EVENTS,
+            "label": f"Historically {group.replace('_', ' ')}-prone" if count >= PRONE_MIN_EVENTS else None,
+        }
+    return rows
+
+
 def list_current(limit: int = 50) -> list[dict[str, Any]]:
     supabase = require_supabase()
-    return list(
+    rows = list(
         (
             supabase.table(TABLE).select("*").eq("is_current", True).eq("status", "active")
             .order("hazard_score", desc=True).order("generated_at", desc=True).limit(limit).execute()
         ).data or []
     )
+    rows = attach_history(rows)
+    # Official MET warnings in force for the same hazard and area: context only, never the score.
+    from app.services.intelligence import official_warnings
+
+    try:
+        return official_warnings.attach(rows, get_myr_now())
+    except Exception as exc:  # noqa: BLE001 — context only; the predictions still list
+        logger.warning("official warning matching failed: %s", exc)
+        for row in rows:
+            row["official_warnings"] = None
+        return rows
 
 
 _PUBLIC_FIELDS = (

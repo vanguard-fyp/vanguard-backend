@@ -156,9 +156,11 @@ TREND_EXPLANATION = {
 }
 
 
-def trend_explanation(family: str) -> str | None:
+def trend_explanation(family: str, rain_ref: float | None = None) -> str | None:
+    """``rain_ref``: the district's heavy-rain line (climatology.rain_reference); the setting if None."""
     text = TREND_EXPLANATION.get(family)
-    return text.format(rain=f"{setting('RAINFALL_HEAVY_MM_24H'):g}", gust=f"{setting('WIND_SEVERE_KMH'):g}",
+    rain = rain_ref if rain_ref is not None else setting("RAINFALL_HEAVY_MM_24H")
+    return text.format(rain=f"{rain:g}", gust=f"{setting('WIND_SEVERE_KMH'):g}",
                        burst=f"{FLASH_BURST_MM_H:g}") if text else None
 
 
@@ -366,9 +368,12 @@ class Step:
     driver_value: float | None = None
 
 
-def trajectory(family: str, inputs: HazardInputs, now_key: str | None = None) -> tuple[list[Step], str | None, str | None]:
-    """(steps, driver description, reason when no trajectory). Pure given ``inputs``."""
-    r_ref = float(setting("RAINFALL_HEAVY_MM_24H"))
+def trajectory(
+    family: str, inputs: HazardInputs, now_key: str | None = None, rain_ref: float | None = None,
+) -> tuple[list[Step], str | None, str | None]:
+    """(steps, driver description, reason when no trajectory). Pure given ``inputs``.
+    ``rain_ref``: the district's heavy-rain line; the setting if None."""
+    r_ref = float(rain_ref if rain_ref is not None else setting("RAINFALL_HEAVY_MM_24H"))
     severe_gust = float(setting("WIND_SEVERE_KMH"))
     precip = inputs.precip.precip_mm if inputs.precip else None
     cond = inputs.conditions
@@ -529,8 +534,11 @@ def _quake_summary(q: Any) -> dict[str, Any] | None:
 # ---------------------------------------------------------------------------
 # Observations for the officer and the LLM
 # ---------------------------------------------------------------------------
-def observations(family: str, inputs: HazardInputs, now_key: str | None = None) -> dict[str, Any]:
-    """Hazard-specific measured values (only what was retrieved; never defaults)."""
+def observations(
+    family: str, inputs: HazardInputs, now_key: str | None = None, rain_ref: float | None = None,
+) -> dict[str, Any]:
+    """Hazard-specific measured values (only what was retrieved; never defaults).
+    ``rain_ref``: the district's heavy-rain line; the setting if None."""
     from agent.tools.weather.air_quality import aqi_category
 
     obs: dict[str, Any] = {"hazard_family": family}
@@ -540,7 +548,7 @@ def observations(family: str, inputs: HazardInputs, now_key: str | None = None) 
             "next_24h_mm": _cum(p, min(24, len(p))),
             "next_72h_mm": _cum(p, len(p)),
             "peak_hourly_mm": max(p) if p else None,
-            "heavy_rain_threshold_mm_24h": setting("RAINFALL_HEAVY_MM_24H"),
+            "heavy_rain_threshold_mm_24h": rain_ref if rain_ref is not None else setting("RAINFALL_HEAVY_MM_24H"),
         }
     if inputs.river:
         rv = inputs.river

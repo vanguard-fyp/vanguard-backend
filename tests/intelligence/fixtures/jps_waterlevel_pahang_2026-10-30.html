@@ -1,0 +1,1709 @@
+
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Data Aras Air - Laman Web Rasmi Public Infobanjir</title>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+    // Example: Refresh the page after 5 seconds
+        setTimeout(() => {
+            window.location.reload();
+        }, 180000);
+    </script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://publicinfobanjir.water.gov.my/css/css-table.css">
+    <link rel="stylesheet" href="https://publicinfobanjir.water.gov.my/css/style.css">
+    <link rel="stylesheet" href="https://publicinfobanjir.water.gov.my/css/w3.css">
+    <style>
+    body {
+            font-family: Arial, sans-serif;
+        }
+     .color-box {
+            width: 20px;
+            height: 20px;
+            display: inline-block;
+        }
+        .state-cell.normal {
+            background-color: transparent;
+        }
+        .state-cell.waspada {
+            background-color: #ffff00;
+        }
+        .state-cell.amaran {
+            background-color: #ffa500;
+        }
+        .state-cell.bahaya {
+            background-color: #ff0000;
+        }
+        .state-cell a{ 
+            text-align: center; 
+            text-decoration: none; /* Removes underline */
+            color: inherit; /* Inherits the text color from .state-cell */
+            display: block; /* Makes the link take up the full cell for easier clicking */
+            width: 100%; /* Ensures proper alignment */
+            height: 100%;
+        }
+        .sitename {
+            background: url(/bg-head-left-abstract.png) 0 100% no-repeat!important;
+            position: relative!important;
+            border-top: 1px solid #bababa!important;
+        }
+        .sitename .layer {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    background-color: rgba(13, 62, 91, 0.90) !important;
+}
+.sitename h1 {
+            color: #FFF!important;
+            margin: 0!important;
+            padding: .4em 0!important;
+            font-size: 1.4em!important;
+            font-family: inherit
+        }
+        .breadcrumbs {
+    background-color: #e8e8e8 !important;
+    padding: 0 0 6px !important;
+}
+.breadcrumb a {
+    background: transparent;
+    color: #6f6f6f;
+    text-decoration: auto;
+}
+.breadcrumbs {
+            background-color: #e8e8e8!important;
+            /* padding: 0 0 6px!important; */
+            padding: 0 !important;
+    margin-bottom: 0 !important;
+    display: block !important;
+    padding-top: .2em !important;
+    color: #6f6f6f !important;
+        }
+.content-area no{
+    position: relative;
+    overflow: visible;
+    box-sizing: border-box;
+    min-height: 1px;
+}
+.normaltable th{
+    padding:5px !important;
+    border: 5px;
+}
+#normaltable1 th {
+    border: 1px solid;
+    color: #FFF;
+    font-size: 14.2px;
+    text-align: center;
+    padding: 5px;
+}
+#normaltable1 tr:nth-child(odd) {
+        background-color: #EAF3F3;
+        }
+#normaltable1 td{
+    border:1px solid #a6a6a6;
+    }
+    .form-group {
+    margin-bottom: 3px !important;
+}
+.control-label{
+    align-self: center;
+}
+</style>
+<body>
+    <!DOCTYPE html>
+<html lang="en">
+<head>
+    <script src="https://cdn.jsdelivr.net/npm/@popperjs/core@2.5.3/dist/umd/popper.min.js"></script>
+    <script src="https://maxcdn.bootstrapcdn.com/bootstrap/4.5.2/js/bootstrap.min.js"></script>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Official Web of Public InfoBanjir</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://publicinfobanjir.water.gov.my/css/responsive.css">
+    <link rel="stylesheet" href="https://publicinfobanjir.water.gov.my/css/css-table.css">
+    <link rel="stylesheet" href="https://publicinfobanjir.water.gov.my/css/style.css">
+    <link rel="stylesheet" href="https://publicinfobanjir.water.gov.my/css/w3.css">
+    <link rel="stylesheet" href="https://publicinfobanjir.water.gov.my/css/page-mapsfdc-2.css">
+    <link rel="stylesheet" href="https://publicinfobanjir.water.gov.my/css/page-mapsfdc.css">
+    <link rel="shortcut icon" href="https://publicinfobanjir.water.gov.my/favicon.ico" type="image/x-icon">
+    <style>
+        header {
+            background: url('https://publicinfobanjir.water.gov.my/bg3.jpg');
+            overflow:hidden;
+        }
+        /* .Head1 {
+            font-weight: 900;
+            font-size: 230%;
+            color: midnightblue;
+        }
+        .Head2 {
+            font-weight: 600;
+            font-size: 112%;
+            color: midnightblue;
+        } */
+        /* .header_info_wrap{
+            width: 70%;
+            float: right;
+            text-align: center;
+        } */
+        /* .header-logo {
+            width: 25%;
+            float: left;
+        }
+        .header-content {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            flex-wrap: wrap;
+        } 
+        .header-subtitle {
+            margin: 0;
+            font-size: 1em;
+        }
+        nav {
+            margin-top: 20px;
+            padding:0px;
+            background: #0066b2;
+        } */
+        .carousel-inner{
+  display: none;
+}
+#main {
+    background: url('https://publicinfobanjir.water.gov.my/bg3.jpg');
+}
+#wrapper{
+  background: white;
+}
+
+.marqueeAnn p:hover{
+  -moz-animation-play-state: paused;
+  -webkit-animation-play-state: paused;
+  animation-play-state: paused;
+}
+.marqueeAnn {
+  display: inline-block;
+max-height: 100px;
+overflow: hidden;
+}
+.marqueeAnn p {
+    padding-top: 100px;
+    animation: marqueeAnn 20s linear infinite;
+}
+@keyframes marqueeAnn {
+  100% {
+      margin-top: -200px;
+    }
+}
+ .annclose {
+  z-index: 1100;
+  cursor: pointer;
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin: 1.2rem;
+  padding: 0.6rem;
+  background: rgba(0,0,0,0.3);
+  border-radius: 50%;
+  transition: all 0.5s cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .annclose svg {
+    width: 24px;
+    fill: #fff;
+    pointer-events: none;
+    vertical-align: top;
+  }
+  .annmodal-content {
+    border-radius: 6px;
+    outline: 0;
+    top: 5%;
+    position: relative;
+    background-color: #fefefe;
+    margin: auto;
+    padding: 0;
+    border: 1px solid #888;
+    width: 70%;
+    box-shadow: 0 4px 8px 0 rgba(0, 0, 0, 0.2), 0 6px 20px 0 rgba(0, 0, 0, 0.19);
+    -webkit-animation-name: animatetop;
+    -webkit-animation-duration: 0.4s;
+    animation-name: animatetop;
+    animation-duration: 0.4s;
+}
+
+    .leaflet-top .leaflet-control {
+     margin-top: 4px;
+    }
+    </style>
+</head>
+<body>
+    <div id="main">
+    <!-- <header id="masthead" class="site-header"> -->
+        <!-- <div class="container"> -->
+        <div class="ak-container">
+            <div class="logo_info_wrap">
+                <div class="header-logo-container">
+                <img src="https://publicinfobanjir.water.gov.my/new.png" alt="Coat of Arms of Malaysia">
+                </div>
+                <div class="header_info_wrap">
+                    <h3 class="Head1">LAMAN WEB RASMI PUBLIC BANJIR</h3>
+                    <h5 class="Head2">JABATAN PENGAIRAN DAN SALIRAN MALAYSIA, KEMENTERIAN PERALIHAN TENAGA DAN TRANSFORMASI AIR</h5>
+                </div>
+            </div>
+        </div>
+        <!-- test sj -->
+        <nav id="site-navigation" class="main-navigation center top" role="navigation">
+			<div class="ak-container-fluid">
+                <!-- <div class="mb-ham">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                </div> -->
+
+                <div class="menu-menu-1-container mmenu-wrapper">
+                    <ul id="primary-menu" class="menu sf-js-enabled sf-arrows">
+<li id="menu-item-2282" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-has-children menu-item-2282"><a href="https://publicinfobanjir.water.gov.my" class="sf-with-ul">Utama</a>
+</li>
+<li id="menu-item-4366" class="menu-item menu-item-type-post_type menu-item-object-page current-menu-item page_item page-item-72 current_page_item menu-item-4366"><a href="https://publicinfobanjir.water.gov.my/rainfall">Hujan</a></li>
+<li id="menu-item-4372" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-4372"><a href="https://publicinfobanjir.water.gov.my/waterlevel">Aras Air</a></li>
+</li>
+</ul>
+</li>
+</ul></div>            </div>
+		</nav>
+    </div>
+</body>
+</html>
+
+    <div class="sitename ms-dialogHidden">
+    <div class="layer"></div>
+    <div class="container" style="position:relative;">
+        <h1>Data Aras Air</h1>
+        </div>
+    </div>
+    <div class="breadcrumbs ms-dialogHidden">
+            <div class="breadcrumb">
+                <div class="container pb-1">
+            <span property="itemListElement" typeof="ListItem"><a property="item" typeof="WebPage" title="Go to Laman Web Rasmi Public Infobanjir." href="https://publicinfobanjir.water.gov.my" class="home"><span property="name">Utama</span></a><meta property="position" content="1"></span> / <span property="itemListElement" typeof="ListItem"><span property="name">Aras Air</span><meta property="position" content="2"></span> / <span property="itemListElement" typeof="ListItem"><span property="name">Data Aras Air</span><meta property="position" content="2"></span>				                            </div>
+            </div>
+        </div>
+
+
+    <div class="theiaStickySidebar" style="padding-top: 0px; padding-bottom: 1px; position: static;">
+    <div class = "container-fluid" style="margin-top:10px; margin:5px;">
+       <table class='normaltable' border="1" style="margin-bottom:5px;">
+        <thead> 
+           <tr>
+           <th style="background-color:#f0eeeb; padding:7px;">
+        <div class="form-group">
+            <div class="row">
+                <label for="state2" class="col-md-1 control-label">Negeri:</label>
+                <div class="col-md-3">
+                    <select name="state2" id="state2" class="form-select">
+                                                    <option value="Perlis" >
+                                Perlis
+                            </option>
+                                                    <option value="Kedah" >
+                                Kedah
+                            </option>
+                                                    <option value="Pulau Pinang" >
+                                Pulau Pinang
+                            </option>
+                                                    <option value="Perak" >
+                                Perak
+                            </option>
+                                                    <option value="Selangor" >
+                                Selangor
+                            </option>
+                                                    <option value="Wilayah Persekutuan Kuala Lumpur" >
+                                Wilayah Persekutuan Kuala Lumpur
+                            </option>
+                                                    <option value="Negeri Sembilan" >
+                                Negeri Sembilan
+                            </option>
+                                                    <option value="Melaka" >
+                                Melaka
+                            </option>
+                                                    <option value="Johor" >
+                                Johor
+                            </option>
+                                                    <option value="Pahang" selected>
+                                Pahang
+                            </option>
+                                                    <option value="Terengganu" >
+                                Terengganu
+                            </option>
+                                                    <option value="Kelantan" >
+                                Kelantan
+                            </option>
+                                                    <option value="Sarawak" >
+                                Sarawak
+                            </option>
+                                                    <option value="Sabah" >
+                                Sabah
+                            </option>
+                                                    <option value="Wilayah Persekutuan Labuan" >
+                                Wilayah Persekutuan Labuan
+                            </option>
+                                            </select>
+                </div>
+
+                    <label for="district2" class="col-md-1 control-label">Daerah:</label>
+                    <div class="col-md-3">
+                    <select name="district2" id="district2" class="form-select">
+                    <option value="ALL">ALL</option>
+                                                    <option value="Pekan" >
+                                Pekan
+                            </option>
+                                                    <option value="Kuantan" >
+                                Kuantan
+                            </option>
+                                                    <option value="Temerloh" >
+                                Temerloh
+                            </option>
+                                                    <option value="Maran" >
+                                Maran
+                            </option>
+                                                    <option value="Bera" >
+                                Bera
+                            </option>
+                                                    <option value="Bentong" >
+                                Bentong
+                            </option>
+                                                    <option value="Lipis" >
+                                Lipis
+                            </option>
+                                                    <option value="Cameron Highlands" >
+                                Cameron Highlands
+                            </option>
+                                                    <option value="Raub" >
+                                Raub
+                            </option>
+                                                    <option value="Jerantut" >
+                                Jerantut
+                            </option>
+                                            </select>
+                </div>
+
+                    <label for="station2" class="col-md-1 control-label">Stesen:</label>
+                    <div class="col-md-2">
+                    <select id="station2" name="station2" class="form-select">
+                        <option value="ALL">ALL</option>
+                                                    <option value="Sg,Jelai di Bukit Betong (F1)" >
+                                Sg,Jelai di Bukit Betong (F1)
+                            </option>
+                                                    <option value="Sg. Pahang di Paloh Inai" >
+                                Sg. Pahang di Paloh Inai
+                            </option>
+                                                    <option value="Sg. Belat di Sri Damai" >
+                                Sg. Belat di Sri Damai
+                            </option>
+                                                    <option value="Sg. Kuantan di Pasir Kemudi" >
+                                Sg. Kuantan di Pasir Kemudi
+                            </option>
+                                                    <option value="Sg. Semantan di Kg. Lengkong" >
+                                Sg. Semantan di Kg. Lengkong
+                            </option>
+                                                    <option value="Sg. Tembeling di Kuala Tahan" >
+                                Sg. Tembeling di Kuala Tahan
+                            </option>
+                                                    <option value="Sg. Bertam di Jambatan Kebun" >
+                                Sg. Bertam di Jambatan Kebun
+                            </option>
+                                                    <option value="Jamb. Persimpangan Bentong Barat Di Sg Benus (N)" >
+                                Jamb. Persimpangan Bentong Barat Di Sg Benus (N)
+                            </option>
+                                                    <option value="Sg. Semantan di Jam. Keretapi Mentakab (F1)" >
+                                Sg. Semantan di Jam. Keretapi Mentakab (F1)
+                            </option>
+                                                    <option value="Sg. Belat di Sri Damai (F2)" >
+                                Sg. Belat di Sri Damai (F2)
+                            </option>
+                                                    <option value="Sg,Kuantan di Kuantan Bypass (F2)" >
+                                Sg,Kuantan di Kuantan Bypass (F2)
+                            </option>
+                                                    <option value="Sg. Bertam di Pos Leryar (F1)" >
+                                Sg. Bertam di Pos Leryar (F1)
+                            </option>
+                                                    <option value="Sg. Bera di Jam. Sg. Bera (F1)" >
+                                Sg. Bera di Jam. Sg. Bera (F1)
+                            </option>
+                                                    <option value="Sg. Pahang di Waterfront (F1)" >
+                                Sg. Pahang di Waterfront (F1)
+                            </option>
+                                                    <option value="Sg.Kenau di Sg.Rimau (F2)" >
+                                Sg.Kenau di Sg.Rimau (F2)
+                            </option>
+                                                    <option value="Sg. Jengka di Kg. Jengka Bt.13 (F1)" >
+                                Sg. Jengka di Kg. Jengka Bt.13 (F1)
+                            </option>
+                                                    <option value="Sg. Pahang di Kuala Sg. Chini" >
+                                Sg. Pahang di Kuala Sg. Chini
+                            </option>
+                                                    <option value="Sg. Telom di Blue Valley (F1)" >
+                                Sg. Telom di Blue Valley (F1)
+                            </option>
+                                                    <option value="Kg Belengu" >
+                                Kg Belengu
+                            </option>
+                                                    <option value="Kg Paya Kechik (N)" >
+                                Kg Paya Kechik (N)
+                            </option>
+                                                    <option value="Sg. Tanum di Jam. Chegar Perah (PRAB 1)" >
+                                Sg. Tanum di Jam. Chegar Perah (PRAB 1)
+                            </option>
+                                                    <option value="Sg. Jengka di Jam. Kg. Awah (F1)" >
+                                Sg. Jengka di Jam. Kg. Awah (F1)
+                            </option>
+                                                    <option value="Sg. Dong di Kg. Peruas (F1)" >
+                                Sg. Dong di Kg. Peruas (F1)
+                            </option>
+                                                    <option value="Sg. Pahang di Jerantut Feri (F1)" >
+                                Sg. Pahang di Jerantut Feri (F1)
+                            </option>
+                                                    <option value="Sg. Pahang di Paya Gintong (F1)" >
+                                Sg. Pahang di Paya Gintong (F1)
+                            </option>
+                                                    <option value="Sg.Triang di Jambatan Keretapi (F1)" >
+                                Sg.Triang di Jambatan Keretapi (F1)
+                            </option>
+                                                    <option value="Sg. Luit di Kg. Subuh (F1)" >
+                                Sg. Luit di Kg. Subuh (F1)
+                            </option>
+                                                    <option value="Sg. Ikan" >
+                                Sg. Ikan
+                            </option>
+                                                    <option value="Sg. Telemong di Telemong (F1)" >
+                                Sg. Telemong di Telemong (F1)
+                            </option>
+                                                    <option value="Sg. Tembeling di Kg. Bantal Seberang (F1)" >
+                                Sg. Tembeling di Kg. Bantal Seberang (F1)
+                            </option>
+                                                    <option value="Sg. Tembeling di Kg. Merting (F1)" >
+                                Sg. Tembeling di Kg. Merting (F1)
+                            </option>
+                                                    <option value="Sg. Pahang di Kuala Tembeling" >
+                                Sg. Pahang di Kuala Tembeling
+                            </option>
+                                                    <option value="Sg. Lipis di Kg. Pos (F1)" >
+                                Sg. Lipis di Kg. Pos (F1)
+                            </option>
+                                                    <option value="Sg.Kuantan di Bukit Kenau (F2)" >
+                                Sg.Kuantan di Bukit Kenau (F2)
+                            </option>
+                                                    <option value="Sg.Jelai di Jeram Bungor (F1)" >
+                                Sg.Jelai di Jeram Bungor (F1)
+                            </option>
+                                                    <option value="Sg. Pahang di Kuala Krau (F1)" >
+                                Sg. Pahang di Kuala Krau (F1)
+                            </option>
+                                                    <option value="Sg. Lepar di Jambatan Gelugor (F1)" >
+                                Sg. Lepar di Jambatan Gelugor (F1)
+                            </option>
+                                                    <option value="Sg. Semantan di Kg. Mempateh" >
+                                Sg. Semantan di Kg. Mempateh
+                            </option>
+                                                    <option value="Sg. Mentiga di Jam. Chini (F1)" >
+                                Sg. Mentiga di Jam. Chini (F1)
+                            </option>
+                                                    <option value="Sg. Cherating di Cherating" >
+                                Sg. Cherating di Cherating
+                            </option>
+                                                    <option value="Sg. Tringkap di Tringkap (F1)" >
+                                Sg. Tringkap di Tringkap (F1)
+                            </option>
+                                                    <option value="Sg. Lipis di Batu Malim" >
+                                Sg. Lipis di Batu Malim
+                            </option>
+                                                    <option value="Sg.Bentong di Kuala Marong (F1)" >
+                                Sg.Bentong di Kuala Marong (F1)
+                            </option>
+                                            </select>
+                </div>
+                </th>
+            </tr>
+            </thead> 
+        </table>
+
+        <div class="custyle" style="overflow:auto;">
+        <table class="normaltable-fluid" id="normaltable1">
+        <thead>
+                <tr>
+                    <th rowspan="2" style="background-color: #2d7fc7; color: white;">Bil.</th>
+                    <th rowspan="2" style="background-color: #2d7fc7; color: white;">ID Stesen</th>
+                    <th rowspan="2" style="background-color: #2d7fc7; color: white; width: 15%;">Nama Stesen</th>
+                    <th rowspan="2" style="background-color: #2d7fc7; color: white;">Daerah</th>
+                    <th rowspan="2" style="background-color: #2d7fc7; color: white;">Lembangan</th>
+                    <th rowspan="2" style="background-color: #2d7fc7; color: white;">Sub Lembangan</th>
+                    <th rowspan="2" style="background-color: #2d7fc7; color: white;">Kemaskini Terakhir</th>
+                    <th rowspan="2" style="background-color: #2d7fc7; color: white;">Aras Air (m) (Graf)</th>
+                    <th colspan="4" style="background-color: #2d7fc7; color: white;">Tahap Nilai Ambang</th>
+                </tr>
+                <tr>
+                    <th style="background-color: #2d7fc7; color: white;">Normal</th>
+                    <th style="background-color: #ffff00; color: black;">Waspada</th>
+                    <th style="background-color: #ffa500; color: black;">Amaran</th>
+                    <th style="background-color: #ff0000; color: black;">Bahaya</th>
+                </tr>
+            </thead>
+            <tbody id="waterlevel-data">
+                                                <tr>
+                        <td>1</td>
+                        <td>0551991WL</td>
+                        <td>Sg. Semantan di Kg. Mempateh</td>
+                        <td>Temerloh</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Semantan</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/241" target="_blank">39.35</a>
+                                                    </td>
+                        <td>41.00</td>
+                        <td>43.50</td>
+                        <td>45.00</td>
+                        <td>46.00</td>
+                    </tr>
+                                    <tr>
+                        <td>2</td>
+                        <td>0552401WL</td>
+                        <td>Sg. Pahang di Jerantut Feri (F1)</td>
+                        <td>Jerantut</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Pahang</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/214" target="_blank">41.53</a>
+                                                    </td>
+                        <td>41.00</td>
+                        <td>45.00</td>
+                        <td>47.00</td>
+                        <td>49.00</td>
+                    </tr>
+                                    <tr>
+                        <td>3</td>
+                        <td>0553351WL</td>
+                        <td>Sg.Bentong di Kuala Marong (F1)</td>
+                        <td>Bentong</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Bentong</td>
+                        <td>30/10/2026 20:30:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/345" target="_blank">85.12</a>
+                                                    </td>
+                        <td>86.00</td>
+                        <td>89.00</td>
+                        <td>89.50</td>
+                        <td>90.00</td>
+                    </tr>
+                                    <tr>
+                        <td>4</td>
+                        <td>0553481WL</td>
+                        <td>Sg. Pahang di Kuala Tembeling</td>
+                        <td>Jerantut</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Pahang</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/344" target="_blank">46.85</a>
+                                                    </td>
+                        <td>45.00</td>
+                        <td>49.00</td>
+                        <td>51.00</td>
+                        <td>53.00</td>
+                    </tr>
+                                    <tr>
+                        <td>5</td>
+                        <td>0570211WL</td>
+                        <td>Sg. Belat di Sri Damai (F2)</td>
+                        <td>Kuantan</td>
+                        <td>Sungai Kuantan</td>
+                        <td>Sg. Belat</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/298" target="_blank">-1.07</a>
+                                                    </td>
+                        <td>2.00</td>
+                        <td>10.00</td>
+                        <td>20.00</td>
+                        <td>30.00</td>
+                    </tr>
+                                    <tr>
+                        <td>6</td>
+                        <td>11111RF</td>
+                        <td>Kg Belengu</td>
+                        <td>Temerloh</td>
+                        <td>Sungai Pahang</td>
+                        <td></td>
+                        <td>30/10/2026 18:45:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/401" target="_blank">28.78</a>
+                                                    </td>
+                        <td>0.00</td>
+                        <td>29.70</td>
+                        <td>30.00</td>
+                        <td>30.30</td>
+                    </tr>
+                                    <tr>
+                        <td>7</td>
+                        <td>3133401</td>
+                        <td>Sg. Cherating di Cherating</td>
+                        <td>Kuantan</td>
+                        <td>Sungai Cherating</td>
+                        <td>Sg. Cherating</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/30" target="_blank">0.25</a>
+                                                    </td>
+                        <td>1.50</td>
+                        <td>3.00</td>
+                        <td>3.30</td>
+                        <td>4.00</td>
+                    </tr>
+                                    <tr>
+                        <td>8</td>
+                        <td>3420432</td>
+                        <td>Sg. Semantan di Kg. Lengkong</td>
+                        <td>Bentong</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Semantan</td>
+                        <td>30/10/2026 21:00:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/238" target="_blank">49.27</a>
+                                                    </td>
+                        <td>49.00</td>
+                        <td>51.00</td>
+                        <td>52.00</td>
+                        <td>53.00</td>
+                    </tr>
+                                    <tr>
+                        <td>9</td>
+                        <td>3428401</td>
+                        <td>Sg. Pahang di Kuala Sg. Chini</td>
+                        <td>Pekan</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Pahang</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/209" target="_blank">-9,999.00</a>
+                                                    </td>
+                        <td>11.00</td>
+                        <td>14.27</td>
+                        <td>14.46</td>
+                        <td>14.90</td>
+                    </tr>
+                                    <tr>
+                        <td>10</td>
+                        <td>3431401</td>
+                        <td>Sg. Pahang di Paloh Inai</td>
+                        <td>Pekan</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Pahang</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/210" target="_blank">1.80</a>
+                                                    </td>
+                        <td>6.50</td>
+                        <td>9.40</td>
+                        <td>9.67</td>
+                        <td>10.30</td>
+                    </tr>
+                                    <tr>
+                        <td>11</td>
+                        <td>3432401</td>
+                        <td>Sg. Belat di Sri Damai</td>
+                        <td>Kuantan</td>
+                        <td>Sungai Kuantan</td>
+                        <td>Sg. Belat</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/1" target="_blank">2.85</a>
+                                                    </td>
+                        <td>1.50</td>
+                        <td>3.80</td>
+                        <td>4.30</td>
+                        <td>4.80</td>
+                    </tr>
+                                    <tr>
+                        <td>12</td>
+                        <td>3831401</td>
+                        <td>Sg. Kuantan di Pasir Kemudi</td>
+                        <td>Kuantan</td>
+                        <td>Sungai Kuantan</td>
+                        <td>Sg. Kuantan</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/74" target="_blank">2.90</a>
+                                                    </td>
+                        <td>2.00</td>
+                        <td>4.60</td>
+                        <td>6.40</td>
+                        <td>8.20</td>
+                    </tr>
+                                    <tr>
+                        <td>13</td>
+                        <td>4017401</td>
+                        <td>Sg. Lipis di Batu Malim</td>
+                        <td>Raub</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Lipis</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/94" target="_blank">112.65</a>
+                                                    </td>
+                        <td>113.20</td>
+                        <td>114.00</td>
+                        <td>114.24</td>
+                        <td>114.80</td>
+                    </tr>
+                                    <tr>
+                        <td>14</td>
+                        <td>4324454</td>
+                        <td>Sg. Tembeling di Kuala Tahan</td>
+                        <td>Jerantut</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Tembeling</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/269" target="_blank">60.33</a>
+                                                    </td>
+                        <td>60.00</td>
+                        <td>64.00</td>
+                        <td>66.00</td>
+                        <td>68.00</td>
+                    </tr>
+                                    <tr>
+                        <td>15</td>
+                        <td>4514401</td>
+                        <td>Sg. Ikan</td>
+                        <td>Cameron Highlands</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Ikan</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/43" target="_blank">1,273.72</a>
+                                                    </td>
+                        <td>1277.50</td>
+                        <td>1278.70</td>
+                        <td>1279.00</td>
+                        <td>1279.30</td>
+                    </tr>
+                                    <tr>
+                        <td>16</td>
+                        <td>BERAWL0001A</td>
+                        <td>Sg. Bera di Jam. Sg. Bera (F1)</td>
+                        <td>Bera</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Bera</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/7" target="_blank">-9,999.00</a>
+                                                    </td>
+                        <td>21.00</td>
+                        <td>116.00</td>
+                        <td>116.50</td>
+                        <td>117.00</td>
+                    </tr>
+                                    <tr>
+                        <td>17</td>
+                        <td>BRTMWL0001A</td>
+                        <td>Sg. Bertam di Pos Leryar (F1)</td>
+                        <td>Cameron Highlands</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Bertam</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/22" target="_blank">534.80</a>
+                                                    </td>
+                        <td>533.00</td>
+                        <td>536.00</td>
+                        <td>537.00</td>
+                        <td>538.00</td>
+                    </tr>
+                                    <tr>
+                        <td>18</td>
+                        <td>C00004</td>
+                        <td>Sg. Bertam di Jambatan Kebun</td>
+                        <td>Cameron Highlands</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Bertam</td>
+                        <td>30/10/2026 20:00:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/21" target="_blank">998.57</a>
+                                                    </td>
+                        <td>1007.00</td>
+                        <td>1008.00</td>
+                        <td>1009.02</td>
+                        <td>1010.22</td>
+                    </tr>
+                                    <tr>
+                        <td>19</td>
+                        <td>CBER0002</td>
+                        <td>Sg.Triang di Jambatan Keretapi (F1)</td>
+                        <td>Bera</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Triang</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/354" target="_blank">32.28</a>
+                                                    </td>
+                        <td>31.00</td>
+                        <td>33.50</td>
+                        <td>33.80</td>
+                        <td>34.50</td>
+                    </tr>
+                                    <tr>
+                        <td>20</td>
+                        <td>CBER0027</td>
+                        <td>Sg. Pahang di Waterfront (F1)</td>
+                        <td>Bera</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Pahang</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/222" target="_blank">24.30</a>
+                                                    </td>
+                        <td>24.00</td>
+                        <td>26.00</td>
+                        <td>27.00</td>
+                        <td>28.00</td>
+                    </tr>
+                                    <tr>
+                        <td>21</td>
+                        <td>CBTG0011</td>
+                        <td>Jamb. Persimpangan Bentong Barat Di Sg Benus (N)</td>
+                        <td>Bentong</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Benus</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/308" target="_blank">86.73</a>
+                                                    </td>
+                        <td>0.00</td>
+                        <td>92.00</td>
+                        <td>93.00</td>
+                        <td>94.00</td>
+                    </tr>
+                                    <tr>
+                        <td>22</td>
+                        <td>CCHG0014</td>
+                        <td>Sg. Tringkap di Tringkap (F1)</td>
+                        <td>Cameron Highlands</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Telum</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/264" target="_blank">-9,999.00</a>
+                                                    </td>
+                        <td>1413.00</td>
+                        <td>1417.60</td>
+                        <td>1417.70</td>
+                        <td>1418.00</td>
+                    </tr>
+                                    <tr>
+                        <td>23</td>
+                        <td>CCHG0069</td>
+                        <td>Sg. Telom di Blue Valley (F1)</td>
+                        <td>Cameron Highlands</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Telum</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/263" target="_blank">1,397.71</a>
+                                                    </td>
+                        <td>1394.50</td>
+                        <td>1399.20</td>
+                        <td>1399.60</td>
+                        <td>1400.00</td>
+                    </tr>
+                                    <tr>
+                        <td>24</td>
+                        <td>CJRT0002</td>
+                        <td>Sg. Tembeling di Kg. Merting (F1)</td>
+                        <td>Jerantut</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Tembeling</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/267" target="_blank">54.30</a>
+                                                    </td>
+                        <td>50.00</td>
+                        <td>56.00</td>
+                        <td>58.00</td>
+                        <td>60.00</td>
+                    </tr>
+                                    <tr>
+                        <td>25</td>
+                        <td>CKTN0001</td>
+                        <td>Sg. Lepar di Jambatan Gelugor (F1)</td>
+                        <td>Kuantan</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Lepar</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/84" target="_blank">27.32</a>
+                                                    </td>
+                        <td>27.00</td>
+                        <td>28.50</td>
+                        <td>29.25</td>
+                        <td>30.00</td>
+                    </tr>
+                                    <tr>
+                        <td>26</td>
+                        <td>CKTN0013</td>
+                        <td>Sg.Kenau di Sg.Rimau (F2)</td>
+                        <td>Kuantan</td>
+                        <td>Sungai Kuantan</td>
+                        <td>Sg.Kenau</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/366" target="_blank">33.46</a>
+                                                    </td>
+                        <td>31.00</td>
+                        <td>34.00</td>
+                        <td>35.00</td>
+                        <td>36.00</td>
+                    </tr>
+                                    <tr>
+                        <td>27</td>
+                        <td>CKTN0033</td>
+                        <td>Sg,Kuantan di Kuantan Bypass (F2)</td>
+                        <td>Kuantan</td>
+                        <td>Sungai Kuantan</td>
+                        <td>Sg. Kuantan</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/369" target="_blank">-0.22</a>
+                                                    </td>
+                        <td>0.50</td>
+                        <td>3.00</td>
+                        <td>3.15</td>
+                        <td>3.50</td>
+                    </tr>
+                                    <tr>
+                        <td>28</td>
+                        <td>CKTN0061</td>
+                        <td>Sg.Kuantan di Bukit Kenau (F2)</td>
+                        <td>Kuantan</td>
+                        <td>Sungai Kuantan</td>
+                        <td>Sg.Kenau</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/365" target="_blank">19.57</a>
+                                                    </td>
+                        <td>19.30</td>
+                        <td>20.00</td>
+                        <td>21.00</td>
+                        <td>22.00</td>
+                    </tr>
+                                    <tr>
+                        <td>29</td>
+                        <td>CLPS0001OTT2</td>
+                        <td>Sg,Jelai di Bukit Betong (F1)</td>
+                        <td>Lipis</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Jelai</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/374" target="_blank">69.29</a>
+                                                    </td>
+                        <td>49.00</td>
+                        <td>70.00</td>
+                        <td>71.00</td>
+                        <td>72.00</td>
+                    </tr>
+                                    <tr>
+                        <td>30</td>
+                        <td>CLPS0002</td>
+                        <td>Sg.Jelai di Jeram Bungor (F1)</td>
+                        <td>Lipis</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Jelai</td>
+                        <td>30/10/2026 20:30:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/367" target="_blank">57.48</a>
+                                                    </td>
+                        <td>55.00</td>
+                        <td>58.00</td>
+                        <td>60.00</td>
+                        <td>62.00</td>
+                    </tr>
+                                    <tr>
+                        <td>31</td>
+                        <td>CMRN0003</td>
+                        <td>Sg. Jengka di Jam. Kg. Awah (F1)</td>
+                        <td>Maran</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Jengka</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/63" target="_blank">22.85</a>
+                                                    </td>
+                        <td>27.80</td>
+                        <td>28.90</td>
+                        <td>29.20</td>
+                        <td>29.40</td>
+                    </tr>
+                                    <tr>
+                        <td>32</td>
+                        <td>CPKN0001</td>
+                        <td>Sg. Mentiga di Jam. Chini (F1)</td>
+                        <td>Pekan</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Mentiga</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/105" target="_blank">11.86</a>
+                                                    </td>
+                        <td>19.00</td>
+                        <td>15.00</td>
+                        <td>15.50</td>
+                        <td>16.00</td>
+                    </tr>
+                                    <tr>
+                        <td>33</td>
+                        <td>CRAU0042</td>
+                        <td>Sg. Dong di Kg. Peruas (F1)</td>
+                        <td>Raub</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Dong</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/34" target="_blank">133.02</a>
+                                                    </td>
+                        <td>133.40</td>
+                        <td>133.60</td>
+                        <td>134.16</td>
+                        <td>135.00</td>
+                    </tr>
+                                    <tr>
+                        <td>34</td>
+                        <td>CTMH0004</td>
+                        <td>Kg Paya Kechik (N)</td>
+                        <td>Temerloh</td>
+                        <td>Sungai Semantan</td>
+                        <td></td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/311" target="_blank">27.75</a>
+                                                    </td>
+                        <td>0.00</td>
+                        <td>29.00</td>
+                        <td>31.00</td>
+                        <td>33.00</td>
+                    </tr>
+                                    <tr>
+                        <td>35</td>
+                        <td>JGKAWL0002A</td>
+                        <td>Sg. Jengka di Kg. Jengka Bt.13 (F1)</td>
+                        <td>Maran</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Jengka</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/61" target="_blank">-9,999.00</a>
+                                                    </td>
+                        <td>18.00</td>
+                        <td>22.50</td>
+                        <td>24.50</td>
+                        <td>25.90</td>
+                    </tr>
+                                    <tr>
+                        <td>36</td>
+                        <td>LIPSWL0003A</td>
+                        <td>Sg. Lipis di Kg. Pos (F1)</td>
+                        <td>Raub</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Lipis</td>
+                        <td>30/10/2026 19:15:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/93" target="_blank">-9,999.00</a>
+                                                    </td>
+                        <td>173.40</td>
+                        <td>174.10</td>
+                        <td>174.80</td>
+                        <td>175.50</td>
+                    </tr>
+                                    <tr>
+                        <td>37</td>
+                        <td>LUITWL0001A</td>
+                        <td>Sg. Luit di Kg. Subuh (F1)</td>
+                        <td>Maran</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Luit</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/95" target="_blank">25.32</a>
+                                                    </td>
+                        <td>24.00</td>
+                        <td>25.50</td>
+                        <td>26.00</td>
+                        <td>27.00</td>
+                    </tr>
+                                    <tr>
+                        <td>38</td>
+                        <td>PHNGWL0008A</td>
+                        <td>Sg. Pahang di Paya Gintong (F1)</td>
+                        <td>Jerantut</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Pahang</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/217" target="_blank">38.94</a>
+                                                    </td>
+                        <td>41.00</td>
+                        <td>41.00</td>
+                        <td>43.00</td>
+                        <td>45.00</td>
+                    </tr>
+                                    <tr>
+                        <td>39</td>
+                        <td>PHNGWL0011A</td>
+                        <td>Sg. Pahang di Kuala Krau (F1)</td>
+                        <td>Temerloh</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Pahang</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/200" target="_blank">33.60</a>
+                                                    </td>
+                        <td>34.50</td>
+                        <td>36.50</td>
+                        <td>38.50</td>
+                        <td>40.00</td>
+                    </tr>
+                                    <tr>
+                        <td>40</td>
+                        <td>SMTNWL0003A</td>
+                        <td>Sg. Semantan di Jam. Keretapi Mentakab (F1)</td>
+                        <td>Temerloh</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Semantan</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/242" target="_blank">32.94</a>
+                                                    </td>
+                        <td>31.50</td>
+                        <td>33.50</td>
+                        <td>35.50</td>
+                        <td>37.00</td>
+                    </tr>
+                                    <tr>
+                        <td>41</td>
+                        <td>TEMBWL0004A</td>
+                        <td>Sg. Tembeling di Kg. Bantal Seberang (F1)</td>
+                        <td>Jerantut</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Tembeling</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/272" target="_blank">101.08</a>
+                                                    </td>
+                        <td>102.00</td>
+                        <td>104.00</td>
+                        <td>105.00</td>
+                        <td>106.00</td>
+                    </tr>
+                                    <tr>
+                        <td>42</td>
+                        <td>TLMGWL0002A</td>
+                        <td>Sg. Telemong di Telemong (F1)</td>
+                        <td>Bentong</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Telemong</td>
+                        <td>30/10/2026 20:15:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/276" target="_blank">96.80</a>
+                                                    </td>
+                        <td>97.50</td>
+                        <td>98.10</td>
+                        <td>98.60</td>
+                        <td>99.10</td>
+                    </tr>
+                                    <tr>
+                        <td>43</td>
+                        <td>TNUMWL0001A</td>
+                        <td>Sg. Tanum di Jam. Chegar Perah (PRAB 1)</td>
+                        <td>Lipis</td>
+                        <td>Sungai Pahang</td>
+                        <td>Sg. Tanum</td>
+                        <td>30/10/2026 19:45:00</td>
+                        <td class="state-cell normal">
+                                                            <a href="https://infobanjirjps.pahang.gov.my/WaterLevel/Station/252" target="_blank">95.11</a>
+                                                    </td>
+                        <td>94.95</td>
+                        <td>96.50</td>
+                        <td>98.00</td>
+                        <td>99.50</td>
+                    </tr>
+                                        </tbody>
+
+        </table>
+
+
+        <div class='box' style='margin-bottom: 30px; width:33em; height: 60em; float:left;'>
+	          <ol class='legend horiz' style='padding-right:27px;'>
+	          <p style='text-decoration:underline;'>Petunjuk<p>
+	          <table style='overflow-x: auto;'>
+            <tr>
+	          <td style="text-align:left;">Normal</td>
+	          <td class='key one'></td>
+	          </tr>
+	          <tr>
+	          <td style="text-align:left;">Waspada</td>
+	          <td class='key two'></td>
+	          </tr>
+	          <tr>
+	          <td style="text-align:left;">Amaran</td>
+	          <td class='key three'></td>
+	          </tr>
+	          <tr>
+	          <td style="text-align:left;">Danger</td>
+	          <td class='key four'></td>
+	          </tr>
+              <tr>
+	          <td style="text-align:left;">-9999: Bad Data</td>
+	          </tr>
+              <tr>
+	          <td style="text-align:left;">-8888: Infilling Data</td>
+	          </tr>
+            </table>
+
+             <p style="text-decoration:underline;">Status</p>
+             <table>
+             <tr>
+	          <td style="text-align:left;"><b>ON</b></td>
+	          <td style="text-align:left;">Online (Beroperasi)</td>
+	          </tr>
+              <tr>
+	          <td style="text-align:left;"><b>OFF</b></td>
+	          <td style="text-align:left;">Offline (Tidak Beroperasi)</td>
+	          </tr>
+
+              <tr><td>
+							<br>
+              <a class='lightbox' href='#crossection'>
+                    <img src="https://publicinfobanjir.water.gov.my/wlT.png" alt='Aras Amaran Stesen Aras Air'
+                    width='350' height='200' style='border:1px solid black; margin-bottom:15px;'>
+              </a>
+				</td></tr>
+    
+                <tr>
+                <td style='color: red; text-align:left;'>Aras Bahaya:</td>
+                </tr>
+
+                <tr>
+                <td style="text-align:left;">Aras air sungai mula melimpah dan boleh menyebabkan banjir.
+                        Perpindahan perlu dilaksanakan jika perlu.
+							
+                </td>
+                </tr>
+
+                <tr>
+                <td style='color: #ff7d00; text-align:left;'>Aras Amaran:</td>
+                </tr>
+
+                <tr>
+                <td style="text-align:left;">Aras air sungai menghampiri aras banjir & bersedia untuk buat perpindahan jika perlu.
+                </td>
+                </tr>
+
+                <tr>
+                <td style='text-shadow: 1px 1px 6px #ff0000; color:yellow; text-align:left;'><b>Aras Waspada: </b></td>
+                </tr>
+
+                <tr>
+                <td style="text-align:left;">Aras air sungai mula meningkat dari Aras Normal.
+                </td>
+                </tr>
+
+	           </table>
+
+            
+            </ol>
+</div>
+</div>
+</div>
+
+
+        <script src="https://code.jquery.com/jquery-3.5.1.slim.min.js"></script>
+    <script>
+        $(document).ready(function() {
+            // When the state dropdown changes
+            $('#state2').change(function() {
+                $('#district2').empty();
+                $('#station2').empty();
+                $('#waterlevel-data').empty();
+                const url = 'https://publicinfobanjir.water.gov.my/api/district';
+                console.log('Correct URL:', url);
+                var selectedState = $(this).val();
+                console.log(JSON.stringify({ state: selectedState, parameter: 'waterlevel' }));
+                // fetch all district base on state
+                fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer 1|qPD6pk5OPGVIqNHAqMFtyfCDb0vnUDTFqgDkakfia33cbb7c'
+                },
+                body: JSON.stringify({ state: selectedState, parameter: 'waterlevel' })
+                })
+                .then(response => {
+                    console.log('Response Object:', response);
+                    console.log('Status Code:', response.status); // HTTP status code (e.g., 200, 404, 500)
+                    console.log('Headers:', response.headers);   // Check response headers
+                    // return response.text(); // Read response as text
+                    // Clear the current options in the district select dropdown
+                    return response.json(); 
+                })
+                .then(data => {
+                    console.log('Response data:', data);
+                    // Check if data exists
+                    if (data.length > 0) {
+                        $('#district2').append('<option value="All">All</option>');
+                        data.forEach(function(district) {
+                            var option = $('<option>').val(district.district).text(district.district);
+                            $('#district2').append(option);
+                        });
+                    } else {
+                        $('#district2').append('<option value="All">All</option>');
+                    }
+                })
+                .catch(error => {
+                    console.error('Fetch error:', error);
+                });
+
+                // fetch all station base on state
+                const url2 = 'https://publicinfobanjir.water.gov.my/api/station';
+                fetch(url2, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer 1|qPD6pk5OPGVIqNHAqMFtyfCDb0vnUDTFqgDkakfia33cbb7c'
+                },
+                body: JSON.stringify({ state: selectedState, district: 'ALL', parameter: 'waterlevel' })
+                })
+                .then(response => {
+                    console.log('Response Object:', response);
+                    console.log('Status Code:', response.status); // HTTP status code (e.g., 200, 404, 500)
+                    console.log('Headers:', response.headers);   // Check response headers
+                    // return response.text(); // Read response as text
+                    // Clear the current options in the district select dropdown
+                    return response.json(); 
+                })
+                .then(data => {
+                    console.log('Response data:', data);
+                    // Check if data exists
+                    if (data.length > 0) {
+                        $('#station2').append('<option value="All">All</option>');
+                        data.forEach(function(station) {
+                            var option = $('<option>').val(station.station_name).text(station.station_name);
+                            $('#station2').append(option);
+                        });
+                    } else {
+                        $('#station2').append('<option value="All">All</option>');
+                    }
+                })
+                .catch(error => {
+                    console.error('Fetch error:', error);
+                });
+
+                // fetch all data waterlevel base on state
+                const url3 = 'https://publicinfobanjir.water.gov.my/api/detailstation';
+                fetch(url3, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer 1|qPD6pk5OPGVIqNHAqMFtyfCDb0vnUDTFqgDkakfia33cbb7c'
+                },
+                body: JSON.stringify({ state: selectedState, district: 'ALL', station_name: 'ALL', parameter: 'waterlevel' })
+                })
+                .then(response => {
+                    console.log('Response Object:', response);
+                    console.log('Status Code:', response.status); // HTTP status code (e.g., 200, 404, 500)
+                    console.log('Headers:', response.headers);   // Check response headers
+                    // return response.text(); // Read response as text
+                    // Clear the current options in the district select dropdown
+
+                    return response.json(); 
+                })
+                .then(data => {
+                    console.log('Response data:', data);
+                    if (data.length > 0) {
+                        // Iterate through the response and populate the table
+                        data.forEach(function (row, index) {
+                        var tableRow = `
+                            <tr>
+                                    <td>${index + 1}</td>
+                                    <td>${row.station_id}</td>
+                                    <td>${row.station_name}</td>
+                                    <td>${row.district}</td>
+                                    <td>${row.main_basin ?? ''}</td>
+                                    <td>${row.sub_basin ?? ''}</td>
+                                    <td>${row.last_update}</td>
+                                    <td class="state-cell ${row.wl_severity ? row.wl_severity.toLowerCase() : 'normal'}">
+                                        ${(row.graph_url !== undefined && row.graph_url !== null) 
+                                            ? `<a href="${row.graph_url}" target="_blank">${row.water_level ?? ''}</a>` 
+                                            : `${row.water_level ?? ''}`}
+                                    </td>
+                                    <td>${row.normal ?? ''}</td>
+                                    <td>${row.alert ?? ''}</td>
+                                    <td>${row.warning ?? ''}</td>
+                                    <td>${row.danger ?? ''}</td>
+                                </tr>
+                            `;
+                            $('#waterlevel-data').append(tableRow);
+                        });
+                    } else {
+                        // Display a no data available message
+                        $('#waterlevel-data').append('<tr><td colspan="12" class="text-center">No data available</td></tr>');
+                    }
+                })
+                .catch(error => {
+                    console.error('Fetch error:', error);
+                    $('#waterlevel-data').append('<tr><td colspan="12" class="text-center">No data available</td></tr>');
+                });
+
+            });
+
+            // When the district dropdown changes
+            $('#district2').change(function() {
+                var selectedState = $('#state2').val();
+                var district = $(this).val();
+                $('#station2').empty();
+                $('#waterlevel-data').empty();
+                // fetch all station base on district
+                const url2 = 'https://publicinfobanjir.water.gov.my/api/station';
+                fetch(url2, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer 1|qPD6pk5OPGVIqNHAqMFtyfCDb0vnUDTFqgDkakfia33cbb7c'
+                },
+                body: JSON.stringify({ state: selectedState, district: district, parameter: 'waterlevel' })
+                })
+                .then(response => {
+                    console.log('Response Object:', response);
+                    console.log('Status Code:', response.status); // HTTP status code (e.g., 200, 404, 500)
+                    console.log('Headers:', response.headers);   // Check response headers
+                    // return response.text(); // Read response as text
+                    // Clear the current options in the district select dropdown
+                    return response.json(); 
+                })
+                .then(data => {
+                    console.log('Response data:', data);
+                    // Check if data exists
+                    if (data.length > 0) {
+                        $('#station2').append('<option value="All">All</option>');
+                        data.forEach(function(station) {
+                            var option = $('<option>').val(station.station_name).text(station.station_name);
+                            $('#station2').append(option);
+                        });
+                    } else {
+                        $('#station2').append('<option value="All">All</option>');
+                    }
+                })
+                .catch(error => {
+                    console.error('Fetch error:', error);
+                });
+
+                // fetch all data waterlevel base on state
+                const url3 = 'https://publicinfobanjir.water.gov.my/api/detailstation';
+                fetch(url3, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer 1|qPD6pk5OPGVIqNHAqMFtyfCDb0vnUDTFqgDkakfia33cbb7c'
+                },
+                body: JSON.stringify({ state: selectedState, district: district, station_name: 'ALL', parameter: 'waterlevel' })
+                })
+                .then(response => {
+                    console.log('Response Object:', response);
+                    console.log('Status Code:', response.status); // HTTP status code (e.g., 200, 404, 500)
+                    console.log('Headers:', response.headers);   // Check response headers
+                    // return response.text(); // Read response as text
+                    // Clear the current options in the district select dropdown
+
+                    return response.json(); 
+                })
+                .then(data => {
+                    console.log('Response data:', data);
+                    if (data.length > 0) {
+                        // Iterate through the response and populate the table
+                        data.forEach(function (row, index) {
+                        var tableRow = `
+                            <tr>
+                                    <td>${index + 1}</td>
+                                    <td>${row.station_id}</td>
+                                    <td>${row.station_name}</td>
+                                    <td>${row.district}</td>
+                                    <td>${row.main_basin ?? ''}</td>
+                                    <td>${row.sub_basin ?? ''}</td>
+                                    <td>${row.last_update}</td>
+                                    <td class="state-cell ${row.wl_severity ? row.wl_severity.toLowerCase() : 'normal'}">
+                                        ${(row.graph_url !== undefined && row.graph_url !== null) 
+                                            ? `<a href="${row.graph_url}" target="_blank">${row.water_level ?? ''}</a>` 
+                                            : `${row.water_level ?? ''}`}
+                                    </td>
+                                    <td>${row.normal ?? ''}</td>
+                                    <td>${row.alert ?? ''}</td>
+                                    <td>${row.warning ?? ''}</td>
+                                    <td>${row.danger ?? ''}</td>
+                                </tr>
+                            `;
+                            $('#waterlevel-data').append(tableRow);
+                        });
+                    } else {
+                        // Display a no data available message
+                        $('#waterlevel-data').append('<tr><td colspan="12" class="text-center">No data available</td></tr>');
+                    }
+                })
+                .catch(error => {
+                    console.error('Fetch error:', error);
+                    $('#waterlevel-data').append('<tr><td colspan="12" class="text-center">No data available</td></tr>');
+                });
+            });
+
+            // When the station dropdown changes
+            $('#station2').change(function() {
+                var selectedState = $('#state2').val();
+                var selectDistrict = $('#district2').val();
+                var station_name = $(this).val();
+                $('#waterlevel-data').empty();
+
+                // fetch all data waterlevel base on station
+                const url3 = 'https://publicinfobanjir.water.gov.my/api/detailstation';
+                fetch(url3, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer 1|qPD6pk5OPGVIqNHAqMFtyfCDb0vnUDTFqgDkakfia33cbb7c'
+                },
+                body: JSON.stringify({ state: selectedState, district: selectDistrict, station_name: station_name, parameter: 'waterlevel' })
+                })
+                .then(response => {
+                    console.log('Response Object:', response);
+                    console.log('Status Code:', response.status); // HTTP status code (e.g., 200, 404, 500)
+                    console.log('Headers:', response.headers);   // Check response headers
+                    // return response.text(); // Read response as text
+                    // Clear the current options in the district select dropdown
+
+                    return response.json(); 
+                })
+                .then(data => {
+                    console.log('Response data:', data);
+                    if (data.length > 0) {
+                        // Iterate through the response and populate the table
+                        data.forEach(function (row, index) {
+                        var tableRow = `
+                            <tr>
+                                    <td>${index + 1}</td>
+                                   <td>${row.station_id}</td>
+                                    <td>${row.station_name}</td>
+                                    <td>${row.district}</td>
+                                    <td>${row.main_basin}</td>
+                                    <td>${row.sub_basin}</td>
+                                    <td>${row.last_update}</td>
+                                    <td class="state-cell ${row.wl_severity ? row.wl_severity.toLowerCase() : 'normal'}">
+                                        ${(row.graph_url !== undefined && row.graph_url !== null) 
+                                            ? `<a href="${row.graph_url}" target="_blank">${row.water_level ?? ''}</a>` 
+                                            : `${row.water_level ?? ''}`}
+                                    </td>
+                                    <td>${row.normal ?? ''}</td>
+                                    <td>${row.alert ?? ''}</td>
+                                    <td>${row.warning ?? ''}</td>
+                                    <td>${row.danger ?? ''}</td>
+                                </tr>
+                            `;
+                            $('#waterlevel-data').append(tableRow);
+                        });
+                    } else {
+                        // Display a no data available message
+                        $('#waterlevel-data').append('<tr><td colspan="12" class="text-center">No data available</td></tr>');
+                    }
+                })
+                .catch(error => {
+                    console.error('Fetch error:', error);
+                    $('#waterlevel-data').append('<tr><td colspan="12" class="text-center">No data available</td></tr>');
+                });
+            });
+
+        });
+    </script>
+    </div>
+    <style>
+.statistictable tfoot td{border:1px solid #fff !important}
+.bottomMenu { text-align: center;}
+.bottomMenu ul { float: none;border-left: none; text-align: center;}
+.bottomMenu li { float: none; display: inline; font-size: 90%; }
+.bottomMenu li a {
+	color:white;
+	line-height:15px;
+	text-decoration:none;
+	font-weight:normal;
+	border-right: thin solid #000;
+	padding: 0 7px 0 3px;
+}
+.bottomMenu li a:hover { color:#ccc; text-decoration:underline;}
+.bottomMenu li:last-child > a {border-right: none;} /* remove pipe from last item */
+</style>
+<footer id="colophon" class="site-footer" role="contentinfo">
+    <div class="ak-container">  
+        <div class="row">
+        <div class="col-sm-3"></div>
+        <div class="col-sm-6" style="text-align:  center; font-size: 90%; overflow: auto;">
+        <table class="statistictable" style="border:1px solid #FFF;">
+                <tr>
+                    <th rowspan="2" style="background-color:black;text-align:center;color:white">Statistik Capaian</th>
+                    <td style="color:white; border:1px solid #fff !important;">Hari Ini</th>
+                    <td style="color:white; border:1px solid #fff !important;">Semalam</th>
+                    <td style="color:white; border:1px solid #fff !important;">Minggu Ini</th>
+                    <td style="color:white; border:1px solid #fff !important;">Minggu Lepas</th>
+                    <td style="color:white; border:1px solid #fff !important;">Bulan Ini</th>
+                    <td style="color:white; border:1px solid #fff !important;">Bulan Lepas</th>
+                    <td style="color:white; border:1px solid #fff !important;">Setahun Terakhir</th>
+                    <td style="color:white; border:1px solid #fff !important;">Jumlah</th>
+                </tr>
+                <tr>
+                    <td style="color:white; border:1px solid #fff !important;">152</td>
+                    <td style="color:white; border:1px solid #fff !important;">334</td>
+                    <td style="color:white; border:1px solid #fff !important;">2477</td>
+                    <td style="color:white; border:1px solid #fff !important;">3361</td>
+                    <td style="color:white; border:1px solid #fff !important;">12754</td>
+                    <td style="color:white; border:1px solid #fff !important;">11653</td>
+                    <td style="color:white; border:1px solid #fff !important;">147,714</td>
+                    <td style="color:white; border:1px solid #fff !important;">503,018</td>
+                </tr>
+            </table>
+        </div>
+        <div id="step3" class="bottomMenu">
+        <div class="menu-footer-container">
+        <ul id="menu-footer-1" class="menu">
+            <li id="menu-item-820" class="menu-item menu-item-type-post_type menu-item-object-page menu-item-820"><a href="#" class="sf-with-ul">Notis Privasi</a></li>
+            <li id="menu-item-2282" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-has-children menu-item-2282"><a href="#" class="sf-with-ul">Dasar Keselamatan</a></li>
+            <li id="menu-item-2282" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-has-children menu-item-2282"><a href="#" class="sf-with-ul">Penafian</a></li>
+            <li id="menu-item-2282" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-has-children menu-item-2282"><a href="#" class="sf-with-ul">Soalan Lazim</a></li>
+            <li id="menu-item-2282" class="menu-item menu-item-type-custom menu-item-object-custom menu-item-has-children menu-item-2282"><a href="#" class="sf-with-ul">Peta Laman</a></li>
+            </ul>
+        </div></div>
+
+
+        <div class="row">
+			<div class="col-sm-2"></div>
+			<div class="col-sm-8" style="text-align:  center; font-size: 90%;">
+            <p>Hakcipta Terpelihara © 2019, Jabatan Pengairan Dan Saliran Malaysia<br>
+            Jabatan Pengairan Dan Saliran Malaysia, Km 7, Jalan Ampang, 68000 Ampang, Kuala Lumpur, Malaysia<br>
+            Tel: (603)-4289 5658 Fax: (603)-4256 4037<br>
+            Paparan terbaik menggunakan Safari, Google Chrome & Firefox dengan resolusi 1280x1024<br>
+            Kemaskini Terakhir: 20/11/2024 10:30</p>
+        </div>
+        </div>
+    </div>
+</footer>
+</body>
+</html>
+
+
+

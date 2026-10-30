@@ -13,9 +13,10 @@ This watch reads what JPS stations measure now:
 Readings that are older than ``STALE_HOURS``, zero/negative (sensor fault) or
 the -9999 "no data" marker are ignored, never treated as dry or normal. The
 public site has no API: its tables are parsed as published, and a state that
-cannot be read is reported unavailable (its predictions are not expired).
-data.gov.my's ``flood-warning`` API is not used: it stopped updating in
-February 2024.
+cannot be read is reported unavailable (its predictions are not expired). A
+page that loads but no longer has the expected table (columns, timestamps) is
+a format change, not "all normal": it is reported as such (``format_notes``)
+so a site redesign cannot silently clear river warnings.
 """
 
 from __future__ import annotations
@@ -61,6 +62,10 @@ JPS_PAGE = {
 STATES.setdefault("LBN", "labuan")
 LEVELS = ("ALERT", "WARNING", "DANGER")
 LEVEL_INTENSITY = {"ALERT": 1.0, "WARNING": 1.5, "DANGER": 2.0}
+
+class FormatChanged(ValueError):
+    """The page loaded but its table no longer matches the parser."""
+
 
 _lock = threading.Lock()
 _cache: dict[str, Any] = {"at": 0.0, "data": None}
@@ -141,10 +146,19 @@ def indicator(level: float, alert: float | None, warning: float | None, danger: 
     return "NORMAL"
 
 
+def _check_layout(rows: list[list[str]], min_cells: int, when_col: int, what: str) -> None:
+    """Raise FormatChanged unless some row has the expected columns and a JPS timestamp.
+    Checked before any reading is filtered, so stale or faulty stations stay valid."""
+    if not any(len(r) >= min_cells and _when(r[when_col]) for r in rows):
+        raise FormatChanged(f"{what} table not recognised ({len(rows)} rows)")
+
+
 def parse_water_levels(page: str, now: datetime) -> list[dict[str, Any]]:
     """Usable river-level readings: fresh, positive, with an Alert threshold."""
     out: list[dict[str, Any]] = []
-    for r in _table_rows(page):
+    rows = _table_rows(page)
+    _check_layout(rows, 12, 6, "water level")
+    for r in rows:
         if len(r) < 12:
             continue
         when, level = _when(r[6]), _num(r[7])
@@ -165,7 +179,9 @@ def parse_water_levels(page: str, now: datetime) -> list[dict[str, Any]]:
 def parse_rainfall(page: str, now: datetime) -> list[dict[str, Any]]:
     """Usable rain-gauge readings: rain since midnight and in the last hour."""
     out: list[dict[str, Any]] = []
-    for r in _table_rows(page):
+    rows = _table_rows(page)
+    _check_layout(rows, 7, 4, "rainfall")
+    for r in rows:
         if len(r) < 7:
             continue
         when = _when(r[4])
@@ -194,15 +210,15 @@ def _get(url: str) -> str:
 
 def _fetch_state(code: str) -> dict[str, Any]:
     now = datetime.now(MYT)
-    out: dict[str, Any] = {"code": code, "levels": None, "rain": None}
-    try:
-        out["levels"] = parse_water_levels(_get(WATER_LEVEL_URL.format(state=quote(JPS_PAGE[code]))), now)
-    except Exception as exc:  # noqa: BLE001 — that state is reported unavailable
-        logger.warning("JPS water levels unavailable for %s: %s", code, exc)
-    try:
-        out["rain"] = parse_rainfall(_get(RAINFALL_URL.format(state=quote(JPS_PAGE[code]))), now)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("JPS rainfall unavailable for %s: %s", code, exc)
+    out: dict[str, Any] = {"code": code, "levels": None, "rain": None, "format_changed": False}
+    for key, url, parse in (("levels", WATER_LEVEL_URL, parse_water_levels), ("rain", RAINFALL_URL, parse_rainfall)):
+        try:
+            out[key] = parse(_get(url.format(state=quote(JPS_PAGE[code]))), now)
+        except FormatChanged as exc:
+            out["format_changed"] = True
+            logger.error("JPS page format changed for %s (%s): %s; readings treated as unavailable", code, key, exc)
+        except Exception as exc:  # noqa: BLE001 — that state is reported unavailable
+            logger.warning("JPS %s unavailable for %s: %s", key, code, exc)
     return out
 
 
@@ -220,6 +236,14 @@ def fetch_observations() -> dict[str, Any]:
     with _lock:
         _cache.update(at=now if ok else now - REFRESH_SECONDS + FAILED_RETRY_SECONDS, data=data)
     return data
+
+
+def format_notes() -> dict[str, str]:
+    """{"jps_gauges": "page format changed: Pahang, ..."} from the last fetch, or {}."""
+    with _lock:
+        data: dict[str, Any] | None = _cache["data"]
+    changed = [JPS_PAGE[s["code"]] for s in (data or {}).get("states", []) if s.get("format_changed")]
+    return {"jps_gauges": "page format changed: " + ", ".join(changed)} if changed else {}
 
 
 # ---------------------------------------------------------------------------
@@ -339,5 +363,5 @@ def compute_observed_candidates() -> tuple[list[dict[str, Any]], bool]:
     return out, all_ok
 
 
-__all__ = ["compute_observed_candidates", "evaluate_state", "fetch_observations", "parse_rainfall",
-           "parse_water_levels", "indicator", "clear_cache", "MODEL"]
+__all__ = ["compute_observed_candidates", "evaluate_state", "fetch_observations", "format_notes", "parse_rainfall",
+           "parse_water_levels", "indicator", "clear_cache", "FormatChanged", "MODEL"]

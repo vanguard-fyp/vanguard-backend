@@ -279,6 +279,7 @@ def build_hazard_forecast(
     unavailable_reason: str | None,
     family: str | None = None,
     hourly_times: list[str] | None = None,
+    rain_ref: float | None = None,
 ) -> ForecastBlock:
     """Exposure trajectory from hazard-specific growth steps (exposure-v2).
 
@@ -289,7 +290,7 @@ def build_hazard_forecast(
     from app.services.intelligence.hazard_evidence import RAIN_FAMILIES, TRAJECTORY_MODEL_VERSION
 
     horizons = list(FORECAST_HORIZONS_HOURS)
-    r_ref = float(setting("RAINFALL_HEAVY_MM_24H"))
+    r_ref = float(rain_ref if rain_ref is not None else setting("RAINFALL_HEAVY_MM_24H"))
     if not steps:
         return ForecastBlock(
             status="unavailable", model=TRAJECTORY_MODEL_VERSION, driver=driver,
@@ -331,11 +332,12 @@ def build_hazard_forecast(
 
 
 # Weather description used as a scoring input (only when the officer did not
-# report one). Thresholds: MET Malaysia heavy rain (60 mm/24 h) via settings.
-def weather_condition_from_forecast(precip_24h_mm: float | None) -> str | None:
+# report one). Heavy = the district's own 2-year rain when known (rain_ref),
+# else MET Malaysia heavy rain (60 mm/24 h) via settings.
+def weather_condition_from_forecast(precip_24h_mm: float | None, rain_ref: float | None = None) -> str | None:
     if precip_24h_mm is None:
         return None
-    if precip_24h_mm >= setting("RAINFALL_HEAVY_MM_24H"):
+    if precip_24h_mm >= (rain_ref if rain_ref is not None else setting("RAINFALL_HEAVY_MM_24H")):
         return f"Heavy rain forecast ({precip_24h_mm:.0f} mm / 24 h)"
     if precip_24h_mm >= 5.0:
         return f"Rain forecast ({precip_24h_mm:.0f} mm / 24 h)"
@@ -408,6 +410,7 @@ def build_access_block(
     *,
     routes: list[dict[str, Any]],
     precip_24h_mm: float | None,
+    rain_ref: float | None = None,
 ) -> AccessBlock:
     """Derive access constraints from reported facts, routing and forecast.
 
@@ -448,7 +451,8 @@ def build_access_block(
                 evidence=f"OSRM routing: 0 of {len(routes)} team routes resolved",
             )
         )
-    if precip_24h_mm is not None and precip_24h_mm >= setting("RAINFALL_HEAVY_MM_24H"):
+    heavy = float(rain_ref if rain_ref is not None else setting("RAINFALL_HEAVY_MM_24H"))
+    if precip_24h_mm is not None and precip_24h_mm >= heavy:
         constraints.append(
             AccessConstraint(
                 code="HEAVY_RAIN_FORECAST",
@@ -457,7 +461,7 @@ def build_access_block(
                 source="observed",
                 evidence=(
                     f"Open-Meteo 24 h precipitation {precip_24h_mm:.0f} mm ≥ "
-                    f"{setting("RAINFALL_HEAVY_MM_24H"):.0f} mm"
+                    f"{heavy:.0f} mm heavy-rain line"
                 ),
             )
         )
