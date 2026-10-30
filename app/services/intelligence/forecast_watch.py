@@ -90,7 +90,6 @@ def fetch_watch_data() -> dict[str, Any]:
         "areas": areas,
         "conditions": weather.get_hourly_conditions_batch(points) if points else None,
         "river": weather.get_river_discharge_batch(points) if points else None,
-        # 7 days of detections so persistent industrial heat (gas flares) can be told apart.
         "fires": weather.get_fire_hotspots_bbox(*MALAYSIA_BBOX, days=FIRE_HISTORY_DAYS) if points else None,
         "fetched_at": get_myr_now_iso(),
     }
@@ -253,7 +252,7 @@ def _fires_by_area(fires: list[dict[str, Any]] | None, areas: list[dict[str, Any
         except (KeyError, TypeError, ValueError):
             return None
 
-    # Low-confidence detections are dropped and repeats of the same pixel / pass removed.
+    # Low-confidence detections are dropped 
     seen: set[tuple[Any, ...]] = set()
     unique = []
     for f in fires:

@@ -23,9 +23,6 @@ from app.services.intelligence.contract import (
     SuggestedTeam,
 )
 
-# ---------------------------------------------------------------------------
-# Fact provenance
-# ---------------------------------------------------------------------------
 FACT_FIELDS: tuple[str, ...] = (
     "severity",
     "affected_population",
@@ -59,12 +56,7 @@ def usable_fact(incident: dict[str, Any], field: str) -> Any | None:
     return incident.get(field)
 
 
-# ---------------------------------------------------------------------------
-# Exposure model (exposure-v1)
-# ---------------------------------------------------------------------------
-# Characteristic impact radius (km) at "High" severity for each hazard. These
-# are planning assumptions for a first-order exposure estimate, NOT hazard
-# footprints; they are shown to the officer in the assessment.
+# Characteristic impact radius (km) at "High" severity for each hazard. 
 HAZARD_BASE_RADIUS_KM: dict[str, float] = {
     "flood": 2.0,
     "flash flood": 1.5,
@@ -83,8 +75,7 @@ SEVERITY_RADIUS_MULTIPLIER: dict[str, float] = {
     "medium": 0.7,
     "low": 0.4,
 }
-# Hazards whose short-term evolution is driven by rainfall; only these get a
-# forecast trajectory (other hazards have no forecast driver in this system).
+# Hazards whose short-term evolution is driven by rainfall
 RAINFALL_DRIVEN_HAZARDS: frozenset[str] = frozenset(
     {"flood", "flash flood", "landslide", "severe storm"}
 )
@@ -95,7 +86,6 @@ def impact_radius_km(hazard: str | None, severity: str | None) -> float | None:
     """Planning impact radius = base(hazard) × multiplier(severity). None if unknown hazard."""
     base = HAZARD_BASE_RADIUS_KM.get((hazard or "").strip().lower())
     if base is None:
-        # Fall back to the hazard family (e.g. "Drought", "Tropical Cyclone").
         from app.services.intelligence.hazard_evidence import FAMILY_RADIUS_KM, hazard_family
 
         base = FAMILY_RADIUS_KM.get(hazard_family(hazard)) if hazard else None
@@ -340,10 +330,8 @@ def build_hazard_forecast(
     )
 
 
-# ---------------------------------------------------------------------------
 # Weather description used as a scoring input (only when the officer did not
 # report one). Thresholds: MET Malaysia heavy rain (60 mm/24 h) via settings.
-# ---------------------------------------------------------------------------
 def weather_condition_from_forecast(precip_24h_mm: float | None) -> str | None:
     if precip_24h_mm is None:
         return None

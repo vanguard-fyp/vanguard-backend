@@ -10,7 +10,7 @@ from app.services.base import require_supabase, prepare_for_insert, prepare_for_
 from app.core.cache import clear_cache
 from app.core.logger import logger
 
-# In-process cache: disaster type name → UUID, populated on first use.
+# In-process cache: disaster type name → UUID
 _disaster_type_cache: Dict[str, str] = {}
 
 
@@ -499,7 +499,6 @@ def get_incident_by_id(incident_id: str) -> Dict[str, Any]:
 
         real_id = row["id"]
         enriched = _enrich_incident_collection(supabase, [row])[0]
-        # Fetch audit logs for this incident
         try:
             log_res = (
                 supabase.table("incident_logs")
@@ -647,7 +646,6 @@ def create_incident(
     """
     supabase = require_supabase()
     try:
-        # Extract fields that need special handling BEFORE prepare_for_insert strips them
         raw = payload.model_dump()
         raw_coords = raw.pop("coordinates", None)
         raw_type = raw.pop("type", None)
@@ -667,7 +665,6 @@ def create_incident(
         data["status"] = data.get("status") or "Unverified"
         data["occurred_at"] = data.get("occurred_at") or get_myr_now_iso()
 
-        # Resolve type name → disaster_type_id UUID (new schema requirement)
         type_name = raw_type
         if not data.get("disaster_type_id"):
             dt_id = _resolve_disaster_type_id(supabase, type_name)
@@ -678,18 +675,11 @@ def create_incident(
                 )
             data["disaster_type_id"] = dt_id
 
-        # Verification is decided by WHO submits (JWT role), never by the client:
-        # an EOC officer's own report is verified on creation (there is no other
-        # officer to validate it), while citizen/sensor submissions stay
-        # Unverified until an officer reviews them. The "source" field only
-        # records the information channel (e.g. a 999 call logged by an officer).
         submitter_role = (current_user or {}).get("role")
         is_officer = submitter_role in OFFICER_ROLES
         _is_citizen = submitter_role == "Citizen Reporter" or not current_user
 
-        # ── Duplicate disaster report rejection ──────────────────────────────
-        # Only guard citizen submissions; officers get a review dialog in the
-        # console and may deliberately file a separate record.
+        # ── Duplicate disaster report rejection ─────────────────────────────
         if _is_citizen:
             dup_user_id = (current_user or {}).get("id") or data.get("reported_by_user_id")
             dup_contact = data.get("reporter_contact")
@@ -813,9 +803,8 @@ def resolve_incident(
         if not res.data:
             raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
 
-        # 2. Release assigned teams to Available (new schema uses mission_assignments, no direct FK)
+        # 2. Release assigned teams to Available
         try:
-            # Find teams assigned to this incident via mission_assignments → missions
             mission_res = supabase.table("missions").select("id").eq("incident_id", real_id).execute()
             mission_ids = [m["id"] for m in (mission_res.data or [])]
             if mission_ids:
@@ -874,25 +863,18 @@ def update_incident(
     actor_role = (current_user or {}).get("role")
     actor_agency = (current_user or {}).get("agency")
 
-    # Extract fields that need special handling BEFORE prepare_for_update strips them
     raw = payload.model_dump()
     # coordinates must be split to lat/lng; extract before strip_virtual_fields removes it
     raw_coords = raw.pop("coordinates", None)
     # type must be resolved to disaster_type_id; extract before strip_virtual_fields removes it
     raw_type = raw.pop("type", None)
-
-    # Sanitize payload: strip display_id, convert camelCase to snake_case, strip virtual fields
     data = prepare_for_update(raw)
-
-    # Apply coordinates if provided; a moved pin re-resolves the canonical district.
-    # A bare administrative_area_id from the client is never written directly.
     data.pop("administrative_area_id", None)
     if raw_coords:
         data["lat"], data["lng"] = raw_coords[0], raw_coords[1]
         _apply_admin_area(data, _resolve_admin_area(data["lat"], data["lng"], raw.get("administrative_area_id")))
     data.pop("administrative_district", None)
 
-    # Resolve type name → disaster_type_id UUID if caller sent a type change
     if raw_type and not data.get("disaster_type_id"):
         dt_id = _resolve_disaster_type_id(supabase, raw_type)
         if dt_id:
@@ -900,7 +882,6 @@ def update_incident(
         else:
             logger.warning(f"update_incident: unknown disaster type '{raw_type}' — skipping type update.")
 
-    # Automatically record verified_at and verified_by_user_id when verifying
     if data.get("status") == "Verified":
         if not data.get("verified_at"):
             data["verified_at"] = get_myr_now_iso()
@@ -915,7 +896,6 @@ def update_incident(
         if not data.get("verified_by_user_id") and actor_id:
             data["verified_by_user_id"] = actor_id
 
-    # Automatically record resolved_at when resolving or closing
     if data.get("status") in ("Resolved", "Closed"):
         if not data.get("resolved_at"):
             data["resolved_at"] = get_myr_now_iso()
@@ -931,9 +911,7 @@ def update_incident(
         if not res.data:
             raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
         clear_cache()
-        # Human-readable log detail ("Severity: Critical · Status: Verified").
         changes = describe_changes(supabase, data)
-        # Use the most specific action for known status transitions
         if data.get("status") == "Verified":
             log_action = "Incident Verified"
         elif data.get("status") == "Rejected":
@@ -1027,7 +1005,6 @@ def list_cities() -> List[Dict[str, Any]]:
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# ─── Agent-facing read helper (data access owned by this service) ─────────────
 
 _AGENT_INCIDENT_FILTERS = ("status", "severity", "district", "state")
 
@@ -1050,4 +1027,4 @@ def get_incidents_filtered(filters: Optional[Dict[str, Any]] = None) -> List[Dic
         return list(result.data or [])
     except Exception as exc:
         logger.warning(f"get_incidents_filtered failed (filters={filters}): {exc}")
-        return []
+        raise HTTPException(status_code=503, detail="Operational data is temporarily unavailable")

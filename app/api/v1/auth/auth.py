@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends
 
 from app.models.auth import LoginRequest, RefreshTokenRequest, TokenRefreshResponse, TokenResponse
 from app.services import auth_service
-from app.core.security import get_current_user
+from app.core.security import get_authenticated_user
 
 router = APIRouter(prefix="/auth", tags=["Authentication & Access Token"])
 
@@ -33,7 +33,7 @@ def logout() -> Dict[str, str]:
 
 @router.get("/me")
 def get_current_authenticated_user(
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: Dict[str, Any] = Depends(get_authenticated_user),
 ) -> Dict[str, Any]:
     """Validate active JWT access token and return verified user profile with permissions."""
     from app.core.security import get_permissions_for_role

@@ -59,7 +59,7 @@ def get_deployable_teams() -> List[Dict[str, Any]]:
         ]
     except Exception as exc:
         logger.warning(f"get_deployable_teams failed: {exc}")
-        return []
+        raise HTTPException(status_code=503, detail="Operational data is temporarily unavailable")
 
 
 def create_rescue_team(payload: RescueTeamCreate) -> Dict[str, Any]:
@@ -203,4 +203,4 @@ def get_teams(status: Optional[str] = None) -> List[Dict[str, Any]]:
         return list(result.data or [])
     except Exception as exc:
         logger.warning(f"get_teams failed (status={status}): {exc}")
-        return []
+        raise HTTPException(status_code=503, detail="Operational data is temporarily unavailable")

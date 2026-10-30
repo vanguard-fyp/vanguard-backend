@@ -41,7 +41,7 @@ def _parse_xml_feed(xml_text: str) -> List[Dict[str, Any]]:
     root = ET.fromstring(xml_text)
     channel = root.find("channel")
     if channel is None:
-        return []
+        raise ValueError("GDACS response is missing its RSS channel")
 
     events: List[Dict[str, Any]] = []
 
@@ -114,7 +114,7 @@ def get_live_global_disasters(force_refresh: bool = False) -> List[Dict[str, Any
     global _cached_global_events, _last_fetch_time
 
     now = time.time()
-    if not force_refresh and _cached_global_events and (now - _last_fetch_time < CACHE_TTL_SECONDS):
+    if not force_refresh and _status["ok"] is True and (now - _last_fetch_time < CACHE_TTL_SECONDS):
         return _cached_global_events
 
     # A failed fetch is retried after a short pause (not the full cache TTL).

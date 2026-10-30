@@ -43,9 +43,6 @@ from app.services.intelligence.contract import AccessConstraint, EvidenceItem
 
 TRAJECTORY_MODEL_VERSION = "exposure-v2"
 
-# ---------------------------------------------------------------------------
-# Hazard families
-# ---------------------------------------------------------------------------
 _FAMILY_KEYWORDS: tuple[tuple[str, str], ...] = (
     ("flash flood", "flash_flood"),
     ("flood", "flood"),
@@ -123,7 +120,6 @@ def hazard_family(hazard: str | None) -> str:
 RAIN_FAMILIES = frozenset({"flood", "flash_flood", "landslide", "storm"})
 FLASH_BURST_MM_H = 30.0  # an hour of 30 mm+ overwhelms urban drains (planning assumption)
 QUAKE_RADIUS_KM = 150.0
-# Evidence keys that carry the hazard's own measurements (not shelters / stock).
 HAZARD_DATA_KEYS = frozenset({
     "weather_forecast", "river_discharge", "air_quality", "surface_conditions", "recent_earthquakes", "fire_detections",
 })
@@ -139,8 +135,7 @@ NEEDS: dict[str, tuple[str, ...]] = {
     "drought": ("conditions", "river"),
 }
 
-# Planning impact radius (km at High severity) by hazard family, used when the
-# exact hazard name is not in deterministic.HAZARD_BASE_RADIUS_KM.
+# Planning impact radius (km at High severity) by hazard family
 FAMILY_RADIUS_KM = {
     "flood": 2.0, "flash_flood": 1.5, "landslide": 0.5, "storm": 3.0, "haze": 10.0, "fire": 2.0,
     "drought": 15.0, "earthquake": 10.0, "volcano": 10.0, "structural": 1.0, "other": 1.0,
@@ -167,9 +162,6 @@ def trend_explanation(family: str) -> str | None:
                        burst=f"{FLASH_BURST_MM_H:g}") if text else None
 
 
-# ---------------------------------------------------------------------------
-# Collected inputs (I/O)
-# ---------------------------------------------------------------------------
 @dataclass
 class HazardInputs:
     family: str

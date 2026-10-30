@@ -58,8 +58,6 @@ def login_officer(payload: LoginRequest) -> TokenResponse:
     email_clean = payload.email.strip().lower()
 
     # ── Step 1: Supabase password authentication ─────────────────────────────
-    # On a separate client: signing in on the shared service-role client would
-    # switch all later backend queries to this user's token (see new_auth_client).
     auth_client = new_auth_client()
     if auth_client is None:
         raise HTTPException(status_code=503, detail="Authentication service is not configured.")
@@ -91,7 +89,7 @@ def login_officer(payload: LoginRequest) -> TokenResponse:
             detail="Authentication failed. Could not determine user identity.",
         )
 
-    # ── Step 2: Enrich from public.users ─────────────────────────────────────
+# Call from public user table
     db_user = _enrich_user_from_db(supabase, user_id)
     if db_user is None:
         # Auth succeeded but public.users row is missing — configuration error.
@@ -102,8 +100,7 @@ def login_officer(payload: LoginRequest) -> TokenResponse:
                 "Contact your NADMA administrator."
             ),
         )
-
-    # ── Step 3: Role gate — web dashboard is admin-only ──────────────────────
+# Restrict citizen role login for web dashboard 
     role = db_user.get("role", "")
     if role not in _WEB_ADMIN_ROLES:
         logger.warning(
@@ -122,8 +119,7 @@ def login_officer(payload: LoginRequest) -> TokenResponse:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Your account has been deactivated. Contact your administrator.",
         )
-
-    # ── Step 4: Issue backend JWT pair ───────────────────────────────────────
+# JWT Token
     token_data = _build_token_payload(db_user)
     access_token = create_access_token(data=token_data)
     refresh_token = create_refresh_token(
@@ -147,7 +143,6 @@ def refresh_token_session(payload: RefreshTokenRequest) -> TokenRefreshResponse:
     """Exchange a valid refresh token for a fresh access + refresh token pair."""
     decoded = decode_refresh_token(payload.refresh_token)
     user_id = decoded.get("sub")
-    email = decoded.get("email")
 
     supabase = require_supabase()
     matched_user: Dict[str, Any] | None = None
@@ -157,12 +152,9 @@ def refresh_token_session(payload: RefreshTokenRequest) -> TokenRefreshResponse:
             res = supabase.table("users").select("*").eq("id", user_id).limit(1).execute()
             if res.data:
                 matched_user = res.data[0]
-        if not matched_user and email:
-            res2 = supabase.table("users").select("*").ilike("email", email).limit(1).execute()
-            if res2.data:
-                matched_user = res2.data[0]
     except Exception as e:
         logger.warning(f"DB lookup failed during token refresh: {e}")
+        raise HTTPException(status_code=503, detail="Your account could not be checked; please retry") from e
 
     if not matched_user:
         raise HTTPException(
@@ -170,6 +162,8 @@ def refresh_token_session(payload: RefreshTokenRequest) -> TokenRefreshResponse:
             detail="Session expired. Please sign in again.",
         )
 
+    if matched_user.get("status") != "Active":
+        raise HTTPException(status_code=403, detail="This account is inactive")
     role = matched_user.get("role", "")
     if role not in _WEB_ADMIN_ROLES:
         raise HTTPException(

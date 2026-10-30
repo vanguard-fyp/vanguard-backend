@@ -52,9 +52,6 @@ from app.core.security import get_current_user
 router = APIRouter(prefix="/agents", tags=["AI Agents"])
 
 
-# ---------------------------------------------------------------------------
-# Request body models
-# ---------------------------------------------------------------------------
 class IncidentAnalyzeRequest(BaseModel):
     """Raw incident-report payload for the Incident Intelligence Agent."""
 
@@ -170,9 +167,6 @@ class FullResponseRequestBody(BaseModel):
     incident: dict[str, Any] = Field(default_factory=dict)
 
 
-# ---------------------------------------------------------------------------
-# Endpoints
-# ---------------------------------------------------------------------------
 @router.post("/incidents/analyze")
 def analyze_incident(
     body: IncidentAnalyzeRequest,

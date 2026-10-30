@@ -8,11 +8,6 @@ downstream risk scoring.
 
 from __future__ import annotations
 
-# ---------------------------------------------------------------------------
-# Base district population lookup (approximate resident populations).
-# Keys are lower-cased for case-insensitive matching. Districts not listed fall
-# back to _DEFAULT_BASE_POPULATION so the estimate degrades gracefully.
-# ---------------------------------------------------------------------------
 _DISTRICT_BASE_POPULATION: dict[str, int] = {
     "kuala lumpur": 1_980_000,
     "petaling": 2_200_000,
@@ -31,14 +26,7 @@ _DISTRICT_BASE_POPULATION: dict[str, int] = {
     "kuala terengganu": 410_000,
 }
 
-# Fallback base population for any district not in the lookup table.
 _DEFAULT_BASE_POPULATION = 300_000
-
-# ---------------------------------------------------------------------------
-# Hazard exposure multipliers: the fraction of a district's population plausibly
-# exposed to a hazard of this type at full intensity. Keys are lower-cased.
-# Unknown hazards use _DEFAULT_HAZARD_MULTIPLIER.
-# ---------------------------------------------------------------------------
 _HAZARD_MULTIPLIER: dict[str, float] = {
     "flood": 0.30,
     "landslide": 0.08,
@@ -54,7 +42,6 @@ _HAZARD_MULTIPLIER: dict[str, float] = {
     "fire": 0.05,
 }
 
-# Fallback hazard multiplier for an unrecognised hazard type.
 _DEFAULT_HAZARD_MULTIPLIER = 0.15
 
 

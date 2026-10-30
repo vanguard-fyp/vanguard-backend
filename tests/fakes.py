@@ -24,7 +24,21 @@ class Result:
     count: int | None = None
 
 
+class FakeNotQuery:
+    def __init__(self, query: FakeQuery) -> None:
+        self.query = query
+
+    def is_(self, column: str, value: Any) -> FakeQuery:
+        expected = None if value == "null" else value
+        self.query.filters.append(lambda row: row.get(column) != expected)
+        return self.query
+
+
 class FakeQuery:
+    @property
+    def not_(self) -> FakeNotQuery:
+        return FakeNotQuery(self)
+
     def __init__(self, db: FakeSupabase, table: str) -> None:
         self.db = db
         self.table = table

@@ -19,7 +19,6 @@ class RescueTeamBase(BaseModel):
     contact_number: str = ""
     commander: str
     specialization: Optional[str] = None
-    # Assigned by the service when a team is registered.
     display_id: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)
@@ -58,7 +57,6 @@ class RescueTeamUpdate(BaseModel):
 class RescueTeamResponse(RescueTeamBase):
     id: str
     display_id: str
-    # Authoritative capacity (capacity_service); absent on legacy code paths.
     total_personnel: Optional[int] = None
     committed_personnel: Optional[int] = None
     available_personnel: Optional[int] = None
@@ -84,15 +82,12 @@ class MissionBase(BaseModel):
     estimated_completion: str = ""
     actual_completion: Optional[str] = None
     objective: str
-    # Assigned by the service when a mission is dispatched.
     display_id: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)
 
 
 class MissionCreate(MissionBase):
-    # A mission can be assigned to multiple teams.  Keep the single-team field
-    # while clients migrate from the original payload shape.
     team_ids: List[str] = Field(default_factory=list)
     assigned_team_id: Optional[str] = None
 

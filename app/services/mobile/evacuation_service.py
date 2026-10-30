@@ -119,7 +119,8 @@ def list_affected_areas(strict: bool = False) -> List[Dict[str, Any]]:
                 "center_lng": float(lng),
                 "radius_meters": radius,
                 "description": inc.get("description") or "Active incident area with response activity.",
-                "affected_population": inc.get("affected_population") or 500,
+                "affected_population": (None if (inc.get("field_verification") or {}).get("affected_population") == "unknown" else inc.get("affected_population")),
+                "field_verification": inc.get("field_verification") or {},
             })
         return areas
     except Exception as e:

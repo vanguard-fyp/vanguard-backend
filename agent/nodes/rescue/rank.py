@@ -74,7 +74,6 @@ from typing import Any
 
 from agent.state.rescue_state import RescueState
 
-# --- Composite weights (sum to 1.0) -----------------------------------------
 W_CAPABILITY = 0.35
 W_DISTANCE = 0.25
 W_ACCESSIBILITY = 0.20

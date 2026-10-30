@@ -21,19 +21,15 @@ def get_myr_now_iso() -> str:
 
 
 # All fields that are NEVER direct columns in any database table.
-# These are either: computed/enriched on read, join results,
-# or columns that were removed in refine-schema.sql.
-# prepare_for_insert and prepare_for_update call strip_virtual_fields to drop these
+# These are either: computed/enriched on read, join results
 # before any Supabase write, so individual service functions don't need ad-hoc .pop() calls.
-# NOTE: All models now use snake_case natively — to_snake_case_dict() is a no-op for them
 # but is kept for any legacy dict payloads that may still come through.
 _VIRTUAL_DB_FIELDS: Set[str] = {
-    # ── Removed incidents columns (refine-schema dropped these) ─────────────
     "verified_by",          # TEXT field removed; only verified_by_user_id UUID remains
     "source_type",          # not a column in refine-schema incidents
     "end_date",             # alias for resolved_at, not a real column
 
-    # ── Enrichment-only fields (set by service layer, never stored) ──────────
+    # ── Enrichment-only fields ──────────
     "verified_by_role",
     "verified_by_agency",
     "disaster_types",       # nested join result from Supabase select("*, disaster_types(name)")
@@ -48,7 +44,7 @@ _VIRTUAL_DB_FIELDS: Set[str] = {
     "action_log",
     "coordinates",          # UI tuple; service splits to lat/lng before calling prepare_*
 
-    # ── Mission enrichment aliases (never columns in missions table) ─────────
+    # ── Mission enrichment aliases ─────────
     "teams",
     "team_ids",
     "assignments",
@@ -62,7 +58,7 @@ _VIRTUAL_DB_FIELDS: Set[str] = {
     "incident_district",    # enrichment alias
     "incident_display_id",  # enrichment alias
 
-    # ── Resource enrichment fields (not DB columns) ──────────────────────────
+    # ── Resource enrichment fields ──────────────────────────
     "warehouse_location",   # enriched from warehouses join
     "near_disaster",
     "approved_by",          # enriched from approved_by_user_id → users.name

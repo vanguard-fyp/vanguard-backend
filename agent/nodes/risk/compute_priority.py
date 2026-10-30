@@ -48,7 +48,6 @@ import math
 
 from agent.state.risk_state import RiskState
 
-# --- categorical factor tables -------------------------------------------------
 _SEVERITY_FACTOR: dict[str, float] = {
     "critical": 1.00,
     "high": 0.75,
@@ -68,7 +67,6 @@ _INFRASTRUCTURE_FACTOR: dict[str, float] = {
     "none": 0.00,
 }
 
-# --- weather severity keyword table -------------------------------------------
 # Highest-matching keyword wins; unknown free text falls back to NEUTRAL.
 _WEATHER_FACTOR: tuple[tuple[str, float], ...] = (
     ("storm", 1.00),

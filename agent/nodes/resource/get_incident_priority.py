@@ -11,8 +11,11 @@ left as ``None`` and the pipeline continues; a missing priority is not fatal.
 
 from __future__ import annotations
 
+from typing import Any
+
 from agent.state.resource_state import ResourceState
 from agent.tools import disaster
+from app.core.logger import logger
 
 
 def _as_optional_int(value: object) -> int | None:
@@ -51,7 +54,12 @@ def get_incident_priority(state: ResourceState) -> ResourceState:
         return state
 
     priority: int | None = None
-    for incident in disaster.get_incidents():
+    try:
+        incidents = disaster.get_incidents()
+    except Exception as exc:  # noqa: BLE001 — priority is optional; unreadable means unknown
+        logger.warning("get_incident_priority: incidents unavailable: %s", exc)
+        incidents = list[dict[str, Any]]()
+    for incident in incidents:
         if str(incident.get("id")) == str(incident_id):
             priority = _as_optional_int(
                 incident.get("ai_priority_score")

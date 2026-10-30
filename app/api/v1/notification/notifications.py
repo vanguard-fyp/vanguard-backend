@@ -2,7 +2,7 @@ from typing import Any, Dict, List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from app.core.security import require_approver, require_permission
+from app.core.security import get_authenticated_user, require_approver, require_permission
 from app.models.common import SeverityLevel
 from app.models.notification import (
     NotificationCreate,
@@ -49,7 +49,7 @@ def citizen_warnings(body: WarningsRequest) -> List[Dict[str, Any]]:
     return push_service.citizen_warnings(token=body.token, limit=body.limit)
 
 
-# --- Citizen push jobs (queued here, sent by cloud/push_worker) -----------------
+# --- Citizen push jobs -----------------
 class PushTarget(BaseModel):
     type: Literal["State", "District", "Radius", "All"]
     state: Optional[str] = Field(None, max_length=60)
@@ -131,15 +131,19 @@ def cancel_push_job(
 def get_notifications(
     unread_only: bool = Query(False, description="Filter only unread notifications"),
     limit: int = Query(50, ge=1, le=100),
+    current_user: Dict[str, Any] = Depends(get_authenticated_user),
 ) -> List[NotificationResponse]:
-    """Retrieve chronologically ordered system alert notifications."""
-    raw = notification_service.list_notifications(unread_only=unread_only, limit=limit)
+    """The signed-in user's notifications, newest first."""
+    raw = notification_service.list_notifications(str(current_user["id"]), unread_only=unread_only, limit=limit)
     return [NotificationResponse.model_validate(n) for n in raw]
 
 
 @router.post("", response_model=NotificationResponse, status_code=status.HTTP_201_CREATED)
-def create_notification(payload: NotificationCreate) -> NotificationResponse:
-    """Trigger a new system alert notification."""
+def create_notification(
+    payload: NotificationCreate,
+    current_user: Dict[str, Any] = Depends(require_permission("BROADCAST_ALERTS")),
+) -> NotificationResponse:
+    """Send a system notification to one user (officers with broadcast permission)."""
     created = notification_service.create_notification(payload)
     return NotificationResponse.model_validate(created)
 
@@ -148,13 +152,14 @@ def create_notification(payload: NotificationCreate) -> NotificationResponse:
 def mark_notification_read(
     notification_id: str,
     payload: Optional[NotificationUpdate] = None,
+    current_user: Dict[str, Any] = Depends(get_authenticated_user),
 ) -> Dict[str, Any]:
-    """Mark a specific notification as read or unread."""
+    """Mark one of the signed-in user's notifications as read or unread."""
     is_read = payload.is_read if (payload is not None and payload.is_read is not None) else True
-    return notification_service.mark_notification_as_read(notification_id, is_read=is_read)
+    return notification_service.mark_notification_as_read(str(current_user["id"]), notification_id, is_read=is_read)
 
 
 @router.post("/read-all", response_model=Dict[str, Any])
-def mark_all_read() -> Dict[str, Any]:
-    """Mark all active notifications as read."""
-    return notification_service.mark_all_notifications_as_read()
+def mark_all_read(current_user: Dict[str, Any] = Depends(get_authenticated_user)) -> Dict[str, Any]:
+    """Mark all of the signed-in user's notifications as read."""
+    return notification_service.mark_all_notifications_as_read(str(current_user["id"]))

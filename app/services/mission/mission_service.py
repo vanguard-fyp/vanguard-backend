@@ -66,7 +66,7 @@ def _enrich_missions_with_teams_and_incident(supabase: Any, missions: List[Dict[
             return supabase.table("mission_assignments").select("*").in_("mission_id", mission_ids).execute().data or []
         except Exception as e:
             logger.warning(f"Could not load mission assignments: {e}")
-            return []
+            raise HTTPException(status_code=503, detail="Mission assignments are unavailable") from e
 
     def _incidents() -> Dict[str, Dict[str, Any]]:
         if not incident_ids:
@@ -76,7 +76,7 @@ def _enrich_missions_with_teams_and_incident(supabase: Any, missions: List[Dict[
             return {inc["id"]: inc for inc in (inc_res.data or [])}
         except Exception as e:
             logger.warning(f"Could not load incidents for missions: {e}")
-            return {}
+            raise HTTPException(status_code=503, detail="Mission incident details are unavailable") from e
 
     # Assignments and incidents are independent: fetch them together; teams need the assignments.
     assignment_rows, incidents_by_id = run_parallel(_assignments, _incidents)
@@ -98,6 +98,7 @@ def _enrich_missions_with_teams_and_incident(supabase: Any, missions: List[Dict[
                 teams_by_id[t["id"]] = t
         except Exception as e:
             logger.warning(f"Could not load rescue teams for missions: {e}")
+            raise HTTPException(status_code=503, detail="Mission team details are unavailable") from e
 
     enriched = []
     for m in missions:
@@ -444,7 +445,6 @@ def create_mission(payload: MissionCreate) -> Dict[str, Any]:
     """Dispatch a new rescue mission with one or multiple assigned teams."""
     supabase = require_supabase()
 
-    # Extract team IDs BEFORE prepare_for_insert strips them
     raw_payload = payload.model_dump()
     team_ids: List[str] = raw_payload.get("team_ids") or []
     legacy_team_id = raw_payload.get("assigned_team_id")
@@ -474,7 +474,6 @@ def create_mission(payload: MissionCreate) -> Dict[str, Any]:
     data.pop("incident_location", None)
     data.pop("assigned_time", None)
 
-    # Ensure estimated_completion is ISO 8601
     est = data.get("estimated_completion", "")
     try:
         datetime.fromisoformat(str(est).replace("Z", "+00:00"))
@@ -533,7 +532,6 @@ def create_mission(payload: MissionCreate) -> Dict[str, Any]:
             except Exception as team_err:
                 logger.warning(f"Team status update failed (mission still saved): {team_err}")
 
-        # Update incident status to Responding
         try:
             supabase.table("incidents").update({"status": "Responding"}).eq("id", data["incident_id"]).execute()
         except Exception as inc_err:
@@ -627,13 +625,11 @@ def update_mission_status(
         if not res.data:
             raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
 
-        # Fetch assigned teams for this mission
         assign_res = supabase.table("mission_assignments").select("team_id").eq("mission_id", real_id).execute()
         assigned_team_ids = [a["team_id"] for a in (assign_res.data or []) if a.get("team_id")]
         if not assigned_team_ids and existing.get("assigned_team_id"):
             assigned_team_ids = [existing["assigned_team_id"]]
 
-        # Update assignment statuses
         if new_status.strip().lower() in ("completed", "resolved"):
             supabase.table("mission_assignments").update({"status": "Completed"}).eq("mission_id", real_id).execute()
             _release_teams_if_idle(supabase, assigned_team_ids, mission_id_to_exclude=real_id)
@@ -727,9 +723,6 @@ def update_mission(mission_id: str, payload: MissionUpdate) -> Dict[str, Any]:
         if not res.data:
             raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
 
-        # Update teams if provided. Diff against the current assignments so a team
-        # that stays on the mission keeps its row (and its original assigned_at,
-        # which response-time analytics are measured from).
         if team_ids is not None:
             wanted = list(dict.fromkeys(team_ids))
             prev = {str(t) for t in previous_team_ids}

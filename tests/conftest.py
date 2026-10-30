@@ -34,6 +34,18 @@ os.environ["DATABASE_URL"] = ""
 
 
 @pytest.fixture(autouse=True)
+def _no_real_database(monkeypatch):
+    """Keep legacy tests and imported client aliases on an isolated database."""
+    from app.core import database
+    from app.services import base
+
+    db = FakeSupabase()
+    seed(db)
+    monkeypatch.setattr(database, "_supabase_client", db)
+    monkeypatch.setattr(base, "get_supabase_client", lambda: db)
+
+
+@pytest.fixture(autouse=True)
 def _default_system_settings(monkeypatch):
     """Runtime thresholds use their code defaults unless a test stores overrides."""
     from app.services.system import settings_service

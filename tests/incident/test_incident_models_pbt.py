@@ -62,69 +62,19 @@ def valid_incident_payload(draw: st.DrawFn) -> dict:
     }
 
 
-# ---------------------------------------------------------------------------
-# Property 1 — `display_id` is required; omitting it raises ValidationError.
-# Validates: Requirements 2.1, 2.3
-# ---------------------------------------------------------------------------
-
+# Display IDs may be omitted on input; services generate them on persistence.
 @given(payload=valid_incident_payload())
 @settings(max_examples=50)
-def test_property1_incident_base_requires_display_id(payload: dict) -> None:
-    """
-    Property 1: `display_id` required on non-Update models.
-
-    FOR ALL valid IncidentBase payloads:
-      - Removing `display_id` from the payload and constructing IncidentBase
-        SHALL raise pydantic.ValidationError.
-      - Constructing IncidentBase WITH the original `display_id` SHALL succeed
-        and the model's `display_id` attribute SHALL equal the supplied value.
-
-    Validates: Requirements 2.1, 2.3
-    """
-    # --- With display_id: must succeed ---
-    model = IncidentBase(**payload)
-    assert model.display_id == payload["display_id"], (
-        "display_id on constructed model should match the supplied value"
-    )
-
-    # --- Without display_id: must raise ValidationError ---
-    payload_without = {k: v for k, v in payload.items() if k != "display_id"}
-    with pytest.raises(ValidationError) as exc_info:
-        IncidentBase(**payload_without)
-
-    # Confirm the error specifically mentions display_id
-    errors = exc_info.value.errors()
-    field_names = [
-        err["loc"][0] if err["loc"] else "" for err in errors
-    ]
-    assert "display_id" in field_names, (
-        f"ValidationError should reference 'display_id' field; got errors: {errors}"
-    )
+def test_incident_base_accepts_generated_display_id(payload: dict) -> None:
+    assert IncidentBase(**payload).display_id == payload["display_id"]
+    assert IncidentBase(**{k: v for k, v in payload.items() if k != "display_id"}).display_id is None
 
 
 @given(payload=valid_incident_payload())
 @settings(max_examples=50)
-def test_property1_incident_create_requires_display_id(payload: dict) -> None:
-    """
-    Property 1 (IncidentCreate): constructing IncidentCreate without `display_id`
-    SHALL raise ValidationError; with it, it SHALL succeed.
-
-    Validates: Requirements 2.1, 2.3
-    """
-    # With display_id: success
-    model = IncidentCreate(**payload)
-    assert model.display_id == payload["display_id"]
-
-    # Without display_id: failure
-    payload_without = {k: v for k, v in payload.items() if k != "display_id"}
-    with pytest.raises(ValidationError) as exc_info:
-        IncidentCreate(**payload_without)
-
-    errors = exc_info.value.errors()
-    field_names = [err["loc"][0] if err["loc"] else "" for err in errors]
-    assert "display_id" in field_names, (
-        f"ValidationError should reference 'display_id'; got: {errors}"
-    )
+def test_incident_create_accepts_generated_display_id(payload: dict) -> None:
+    assert IncidentCreate(**payload).display_id == payload["display_id"]
+    assert IncidentCreate(**{k: v for k, v in payload.items() if k != "display_id"}).display_id is None
 
 
 # ---------------------------------------------------------------------------

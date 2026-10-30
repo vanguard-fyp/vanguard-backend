@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from app.models.incident import (
     AssistanceRequestCreate,
     AssistanceRequestResponse,
+    AssistanceStatusUpdate,
     EvacuationRouteResponse,
     IncidentCreate,
     IncidentResponse,
@@ -29,23 +30,34 @@ from app.services.incident import media_service
 from app.services.intelligence import pipeline as analysis_pipeline
 from app.services.intelligence import repository as assessment_repo
 from app.services.intelligence.contract import IncidentAssessment
-from app.core.security import get_current_user, require_roles, require_permission
+from app.core.security import get_current_user, get_authenticated_user, get_sos_reporter, require_roles, require_permission
 
 router = APIRouter(prefix="/incidents", tags=["Incidents & Situational Intelligence"])
 
 
-# ─── Live Global GDACS Disasters Feed ─────────────────────────────────────────
 
 @router.get("/global", response_model=List[Dict[str, Any]])
 def list_global_disasters(
+    response: Response,
     refresh: bool = Query(False, description="Force refresh from external GDACS RSS feed")
 ) -> List[Dict[str, Any]]:
-    """Retrieve live global disaster telemetry from GDACS (Earthquakes, Cyclones, Floods, Volcanoes)."""
+    """Retrieve live global disaster telemetry from GDACS (Earthquakes, Cyclones, Floods, Volcanoes).
+
+    When the feed cannot be reached, the alerts from the last successful fetch
+    are returned marked stale (X-Data-Stale / X-Data-Fetched-At); 503 only when
+    there is nothing retained to show."""
     from app.services import gdacs_service
-    return gdacs_service.get_live_global_disasters(force_refresh=refresh)
+    events = gdacs_service.get_live_global_disasters(force_refresh=refresh)
+    feed = gdacs_service.gdacs_status()
+    if not feed["available"]:
+        if not events:
+            raise HTTPException(status_code=503, detail="The global alert feed is unavailable and no earlier alerts are retained")
+        response.headers["X-Data-Stale"] = "true"
+        if feed.get("fetched_at"):
+            response.headers["X-Data-Fetched-At"] = str(feed["fetched_at"])
+    return events
 
 
-# ─── Citizen AI Incident Insights ─────────────────────────────────────────────
 # NOTE: registered before the dynamic `/{incident_id}` route.
 
 @router.get("/insights", response_model=Dict[str, Any])
@@ -65,7 +77,7 @@ def get_incident_insights(
     return insight_service.get_incident_insight(scope=scope, lat=lat, lng=lng, query=q, radius_km=radius_km)
 
 
-# ─── Administrative Areas (Canonical Districts from DB) ───────────────────────
+# ─── Administrative Areas ───────────────────────
 
 @router.get("/administrative-areas", response_model=List[Dict[str, Any]])
 def list_administrative_areas(
@@ -126,18 +138,20 @@ def list_affected_areas() -> List[Dict[str, Any]]:
 def list_assistance_requests(
     status: Optional[str] = Query(None, alias="status", description="Filter by status"),
     reporter_contact: Optional[str] = Query(None, description="Filter by reporter contact"),
+    current_user: Dict[str, Any] = Depends(get_authenticated_user),
 ) -> List[AssistanceRequestResponse]:
     """List citizen emergency assistance (Rescue / Medical) requests."""
-    rows = mobile_service.list_assistance_requests(status_filter=status, reporter_contact=reporter_contact)
+    rows = mobile_service.list_assistance_requests(status_filter=status, reporter_contact=reporter_contact, current_user=current_user)
     return [AssistanceRequestResponse.model_validate(r) for r in rows]
 
 
 @router.post("/assistance-requests", response_model=AssistanceRequestResponse, status_code=status.HTTP_201_CREATED)
 def create_assistance_request(
     payload: AssistanceRequestCreate,
-    current_user: Dict[str, Any] = Depends(get_current_user),
+    current_user: Optional[Dict[str, Any]] = Depends(get_sos_reporter),
 ) -> AssistanceRequestResponse:
-    """Submit a citizen emergency Rescue or Medical assistance request."""
+    """Submit a citizen emergency Rescue or Medical assistance request. An
+    unverifiable sign-in never blocks it: it is filed unlinked (as a guest)."""
     created = mobile_service.create_assistance_request(payload, current_user=current_user)
     return AssistanceRequestResponse.model_validate(created)
 
@@ -145,16 +159,15 @@ def create_assistance_request(
 @router.patch("/assistance-requests/{request_id}/status", response_model=AssistanceRequestResponse)
 def update_assistance_request_status(
     request_id: str,
-    payload: Dict[str, Any],
+    payload: AssistanceStatusUpdate,
+    current_user: Dict[str, Any] = Depends(get_authenticated_user),
 ) -> AssistanceRequestResponse:
     """Update an assistance request's status (web Rescue Operations close-loop)."""
-    new_status = payload.get("status")
-    if not new_status:
-        raise HTTPException(status_code=422, detail="status is required")
     updated = mobile_service.update_assistance_status(
         request_id,
-        new_status,
-        linked_incident_id=payload.get("linked_incident_id") or payload.get("linkedIncidentId"),
+        payload.status,
+        linked_incident_id=payload.linked_incident_id,
+        current_user=current_user,
     )
     return AssistanceRequestResponse.model_validate(updated)
 
@@ -262,7 +275,7 @@ def get_incident_media(
     return media_service.resolve_media(list(incident.get("media_urls") or []))
 
 
-# ─── Incident intelligence assessments (canonical pipeline) ──────────────────
+# ─── Incident intelligence assessments ──────────────────
 
 class AssessmentEnvelope(BaseModel):
     incident_id: str

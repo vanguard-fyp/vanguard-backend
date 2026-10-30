@@ -1,11 +1,5 @@
 from typing import Literal
 
-# -------------------------------------------------------------
-# Common Enums / Literal Types
-# -------------------------------------------------------------
-# Only the roles that exist in the schema CHECK constraint are kept.
-# Rescue Coordinator, Resource Manager, and Government Administrator
-# were removed from the system.
 UserRole = Literal[
     "NADMA Lead Officer",
     "Disaster Management Officer",
@@ -36,9 +30,7 @@ RequestStatus = Literal["Pending Approval", "Approved", "Rejected", "Dispatched"
 StockStatus = Literal["Sufficient", "Low Stock", "Critical"]
 
 
-# -------------------------------------------------------------
-# Pagination envelope (opt-in on list endpoints via ?paginated=true)
-# -------------------------------------------------------------
+# Pagination (endpoints ?paginated=true)
 from typing import Generic, List, TypeVar  # noqa: E402
 
 from pydantic import BaseModel  # noqa: E402

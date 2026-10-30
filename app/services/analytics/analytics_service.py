@@ -284,7 +284,7 @@ def get_response_trends() -> List[Dict[str, Any]]:
         ]
     except Exception as e:
         logger.error(f"Analytics response trends error: {e}")
-        return []
+        raise HTTPException(status_code=503, detail="Operational data is temporarily unavailable")
 
 
 @ttl_cache(ttl_seconds=10.0)
@@ -409,7 +409,6 @@ def get_network_graph() -> Dict[str, Any]:
                 "mission_assignments(team_id)"
             ).neq("status", "Completed").neq("status", "Aborted").execute()
 
-        # Fetch in parallel
         f_inc = _executor.submit(fetch_inc)
         f_team = _executor.submit(fetch_teams)
         f_mis = _executor.submit(fetch_mis)
@@ -477,7 +476,6 @@ def get_network_graph() -> Dict[str, Any]:
             })
             if m.get("incident_id"):
                 edges.append({"id": f"e_res_{m['id']}", "source": m["id"], "target": m["incident_id"], "type": "response"})
-            # Build team→mission edges from mission_assignments join
             for asgn in (m.get("mission_assignments") or []):
                 team_id = asgn.get("team_id") if isinstance(asgn, dict) else None
                 if team_id:

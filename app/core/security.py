@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Optional, Set, cast
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.config import settings
@@ -11,12 +11,7 @@ from app.models.common import UserRole
 
 security_scheme = HTTPBearer(auto_error=False)
 
-# -------------------------------------------------------------
 # Role Permissions Matrix
-# Only the 4 roles that exist in the schema are listed.
-# Rescue Coordinator, Resource Manager, and Government Administrator
-# have been removed from the system.
-# -------------------------------------------------------------
 ROLE_PERMISSIONS: Dict[str, Set[str]] = {
     "NADMA Lead Officer": {
         "SUPERADMIN",
@@ -145,9 +140,6 @@ def decode_refresh_token(token: str) -> Dict[str, Any]:
         )
 
 
-# -------------------------------------------------------------
-# Dependency: Current User
-# -------------------------------------------------------------
 def _resolve_supabase_user(token: str) -> Optional[Dict[str, Any]]:
     """Resolve a citizen from a Supabase-issued JWT after Supabase verifies it."""
     try:
@@ -222,25 +214,9 @@ def get_current_user(
     """Dependency to authenticate and retrieve the current user payload from Bearer token.
 
     Accepts either a backend-issued JWT (web dashboard / operators) or a
-    Supabase access token (mobile citizens). A header is required outside the
-    local development and test environments.
+    Supabase access token (mobile citizens). A header is required in all environments.
     """
     if credentials is None or not credentials.credentials:
-        if settings.ENV.lower() in {"development", "dev", "test", "testing"}:
-            logger.debug("No Authorization header provided. Using development fallback user context.")
-            return {
-                "id": "00000001-0000-4000-8000-000000000001",
-                "name": "Dato' Ir. Ahmad Rosli",
-                "email": "rosli@nadma.gov.my",
-                "role": "NADMA Lead Officer",
-                "agency": "NADMA Malaysia",
-                "status": "Active",
-                "last_active": "Just now",
-                # Marks the unauthenticated development identity so that
-                # approval endpoints (dispatch, allocation, publication) can
-                # refuse it: approvals must come from a real authenticated user.
-                "auth_source": "dev_fallback",
-            }
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication is required",
@@ -252,14 +228,32 @@ def get_current_user(
     # 1. Try a backend-issued token (operator / web dashboard).
     try:
         payload = decode_access_token(token)
-        user_data = payload.get("user") or payload
-        return cast(Dict[str, Any], user_data)
     except HTTPException:
-        pass
+        payload = None
+    if payload is not None:
+        from app.core.database import get_supabase_client
+
+        user_data = payload.get("user") or payload
+        try:
+            client = get_supabase_client()
+            if client is None:
+                raise RuntimeError("Account storage is unavailable")
+            rows = cast(List[Dict[str, Any]], client.table("users").select("*").eq("id", user_data.get("id")).limit(1).execute().data or [])
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail="Your account could not be checked") from exc
+        if not rows:
+            raise HTTPException(status_code=401, detail="This account is no longer available")
+        if rows[0].get("status") != "Active":
+            raise HTTPException(status_code=403, detail="This account is inactive")
+        account: Dict[str, Any] = rows[0]
+        # Role and account status can change before an otherwise valid JWT expires.
+        return {**user_data, **account}
 
     # 2. Fall back to a Supabase citizen token (mobile app).
     supa_user = _resolve_supabase_user(token)
     if supa_user is not None:
+        if supa_user.get("status") != "Active":
+            raise HTTPException(status_code=403, detail="This account is inactive")
         return supa_user
 
     raise HTTPException(
@@ -269,9 +263,53 @@ def get_current_user(
     )
 
 
-# -------------------------------------------------------------
-# RBAC Policy Dependencies
-# -------------------------------------------------------------
+def _verified_identity(user: Dict[str, Any]) -> Dict[str, Any]:
+    import uuid
+
+    try:
+        uuid.UUID(str(user.get("id")))
+    except ValueError:
+        raise HTTPException(status_code=401, detail="Authentication is required")
+    if user.get("auth_source") == "dev_fallback":
+        raise HTTPException(status_code=401, detail="Authentication is required")
+    if user.get("status", "Active") != "Active":
+        raise HTTPException(status_code=403, detail="This account is inactive")
+    return user
+
+
+def get_authenticated_user(
+    current_user: Dict[str, Any] = Depends(get_current_user),
+) -> Dict[str, Any]:
+    """Private data never accepts the development fallback identity."""
+    return _verified_identity(current_user)
+
+
+def get_optional_authenticated_user(
+    request: Request,
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme),
+) -> Optional[Dict[str, Any]]:
+    """Missing credentials allow guest submission; invalid credentials never do."""
+    if credentials is None:
+        if request.headers.get("authorization"):
+            raise HTTPException(status_code=401, detail="Invalid authentication token")
+        return None
+    return _verified_identity(get_current_user(credentials))
+
+
+def get_sos_reporter(
+    request: Request,
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(security_scheme),
+) -> Optional[Dict[str, Any]]:
+    """SOS submission never fails on identity: a verified user is linked as the
+    reporter; a missing, expired or invalid token files it as a guest request
+    (reported_by_user_id stays empty, so no account can be forged)."""
+    try:
+        return get_optional_authenticated_user(request, credentials)
+    except HTTPException as exc:
+        logger.warning("SOS accepted as guest: sign-in could not be verified (%s)", exc.detail)
+        return None
+
+
 def require_roles(*allowed_roles: str) -> Callable[..., Dict[str, Any]]:
     """Enforce that the requesting user possesses at least one of the specified roles.
     NADMA Lead Officer is always granted access as superadmin.

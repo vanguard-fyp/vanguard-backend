@@ -34,6 +34,12 @@ def _dsn(db: str) -> str:
 @pytest.fixture(scope="module")
 def conn_factory():
     psycopg = pytest.importorskip("psycopg")
+    from psycopg.conninfo import conninfo_to_dict
+
+    target = conninfo_to_dict(ADMIN_DSN)
+    assert target.get("host") in {"127.0.0.1", "localhost", "/tmp/pg"}, "SQL tests require an explicitly local disposable database"
+    if target.get("host") != "/tmp/pg":
+        assert target.get("port") == "54322", "TCP SQL tests are restricted to isolated local Supabase port 54322"
     with psycopg.connect(ADMIN_DSN, autocommit=True) as admin:
         admin.execute(f"DROP DATABASE IF EXISTS {DB}")
         admin.execute(f"CREATE DATABASE {DB}")
@@ -42,6 +48,9 @@ def conn_factory():
     DO $$ BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
     DO $$ BEGIN CREATE ROLE service_role; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
     CREATE SCHEMA IF NOT EXISTS storage;
+    CREATE SCHEMA IF NOT EXISTS auth;
+    CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
+    $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     CREATE TABLE IF NOT EXISTS storage.buckets(id text primary key, name text, public bool);
     CREATE TABLE IF NOT EXISTS storage.objects(id uuid default gen_random_uuid(), bucket_id text, name text);
     """

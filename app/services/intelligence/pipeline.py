@@ -65,9 +65,6 @@ def _haversine_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
     return 2 * 6371.0088 * asin(sqrt(min(1.0, a)))
 
 
-# ---------------------------------------------------------------------------
-# Incident loading (factual record, read-only here)
-# ---------------------------------------------------------------------------
 def load_incident(supabase: Any, incident_id: str) -> dict[str, Any] | None:
     from app.services.incident.incident_service import _find_incident_row
 
@@ -84,9 +81,6 @@ def load_incident(supabase: Any, incident_id: str) -> dict[str, Any] | None:
     return inc
 
 
-# ---------------------------------------------------------------------------
-# Public: create/reuse a run
-# ---------------------------------------------------------------------------
 def request_assessment(
     incident_id: str,
     *,
@@ -131,9 +125,6 @@ def safe_request_assessment(incident_id: str, **kwargs: Any) -> IncidentAssessme
         return None
 
 
-# ---------------------------------------------------------------------------
-# Stage A helpers
-# ---------------------------------------------------------------------------
 def _resolve_area(incident: dict[str, Any]) -> tuple[dict[str, Any] | None, str, float | None]:
     from app.services.geo import administrative_area_service as aas
 
@@ -299,7 +290,6 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
         uncertainty.insert(0, "Possible false alarm: independent evidence does not support this report "
                               f"({credibility.get('suggestion')}). Confirm on scene before committing resources.")
 
-    # --- A4 wider event: related incidents scored together --------------------
     from app.services.intelligence.events import event_for_incident
 
     wider_event = event_for_incident(supabase, str(incident.get("id")))
@@ -339,7 +329,15 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
         uncertainty.append("Weather forecast unavailable; trajectory and weather factor not computed from forecast.")
 
     # --- A3 deployable teams (authoritative capacity) ------------------------
-    teams = resource_tools.get_deployable_teams()
+    # A failed read is "could not be read", never "no teams": the rest of the
+    # assessment still runs and the rescue stage reports itself unavailable.
+    teams_readable = True
+    try:
+        teams = resource_tools.get_deployable_teams()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("assessment: rescue teams unavailable: %s", exc)
+        teams, teams_readable = list[dict[str, Any]](), False
+        uncertainty.append("Rescue team capacity could not be read; no teams were suggested.")
     teams_by_id = {str(t.get("id")): t for t in teams}
     evidence.append(
         EvidenceItem(
@@ -348,7 +346,8 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
             source="vanguard.rescue_teams + mission_assignments (capacity_service)",
             status="available" if teams else "unavailable",
             retrieved_at=retrieved,
-            detail=f"{len(teams)} eligible team(s) with spare personnel",
+            detail=(f"{len(teams)} eligible team(s) with spare personnel" if teams_readable
+                    else "Team data could not be read"),
         )
     )
 
@@ -450,6 +449,10 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
     rescue_block: RescueBlock
     if incident.get("lat") is None or incident.get("lng") is None:
         rescue_block = RescueBlock(status="insufficient_evidence", reason="Incident has no coordinates.")
+    elif not teams_readable:
+        rescue_block = RescueBlock(status="unavailable", required_personnel=need,
+                                   required_personnel_basis=need_basis,
+                                   reason="Rescue team data could not be read.")
     else:
         rescue = run_rescue(
             {
@@ -576,9 +579,7 @@ def _execute(supabase: Any, run: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-# ---------------------------------------------------------------------------
 # Bulk: analyse every active incident that has no usable assessment yet
-# ---------------------------------------------------------------------------
 BULK_ASSESS_LIMIT = 50
 _INACTIVE = ("Resolved", "Rejected", "Archived")
 

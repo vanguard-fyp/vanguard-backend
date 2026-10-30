@@ -218,8 +218,6 @@ def fetch_observations() -> dict[str, Any]:
     data = {"states": states, "fetched_at": datetime.now(MYT).isoformat()}
     ok = any(s["levels"] is not None or s["rain"] is not None for s in states)
     with _lock:
-        # A total failure (site down) is kept briefly too, so callers do not
-        # re-request every state on each call and flood the log.
         _cache.update(at=now if ok else now - REFRESH_SECONDS + FAILED_RETRY_SECONDS, data=data)
     return data
 

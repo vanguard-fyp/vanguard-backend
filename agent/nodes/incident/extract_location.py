@@ -129,7 +129,6 @@ def extract_location(state: IncidentState) -> IncidentState:
         state["status"] = "pending-review"
         return state
 
-    # Resolve coordinates via the resilient geocoder tool (runtime-only call).
     try:
         from agent.tools.gis import geocode
 

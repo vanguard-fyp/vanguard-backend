@@ -89,7 +89,6 @@ def get_state_heatmap(year: str = "2026") -> List[StateHeatmapItem]:
     return analytics_service.get_state_heatmap(year=year)  # type: ignore[return-value]
 
 
-# ─── Export Endpoints ─────────────────────────────────────────────────────────
 
 @router.get("/export/csv")
 def export_analytics_csv(year: str = "2026") -> StreamingResponse:

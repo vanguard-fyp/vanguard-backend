@@ -88,9 +88,6 @@ __all__ = [
 ]
 
 
-# ---------------------------------------------------------------------------
-# Structured validation-error shape (Req 14.2)
-# ---------------------------------------------------------------------------
 def _validation_error(outcome: ValidationOutcome) -> dict[str, Any]:
     """Build the structured error dict returned when a guardrail rejects input.
 
@@ -101,9 +98,6 @@ def _validation_error(outcome: ValidationOutcome) -> dict[str, Any]:
     return {"ok": False, "error": "validation_failed", "details": list(outcome.errors)}
 
 
-# ---------------------------------------------------------------------------
-# Request schemas — the pre-reasoning input gate (Req 14.1)
-# ---------------------------------------------------------------------------
 class IncidentIntelligenceRequest(BaseModel):
     """Raw incident-report payload for :func:`run_incident_intelligence`.
 
@@ -196,9 +190,6 @@ class FullResponseRequest(BaseModel):
     model_config = {"extra": "allow"}
 
 
-# ---------------------------------------------------------------------------
-# Façade entry functions
-# ---------------------------------------------------------------------------
 def run_incident_intelligence(
     payload: dict[str, Any],
     *,

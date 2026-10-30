@@ -1,7 +1,7 @@
 """Citizen emergency assistance (Rescue / Medical) requests."""
 
 import uuid
-from typing import Any, Dict, List, Optional, cast
+from typing import Any, Dict, List, Optional, Tuple, cast
 
 from fastapi import HTTPException
 
@@ -16,15 +16,29 @@ _ASSIST_PRIORITY = {
 }
 
 
+_WEB_OFFICERS = {"NADMA Lead Officer", "Disaster Management Officer"}
+
+
+def _sos_actor(user: Optional[Dict[str, Any]]) -> Tuple[Dict[str, Any], bool]:
+    """The verified caller and whether they are an officer (citizens see only their own SOS)."""
+    if not user or not user.get("id") or user.get("auth_source") == "dev_fallback":
+        raise HTTPException(status_code=401, detail="Authentication is required")
+    if user.get("role") not in _WEB_OFFICERS | {"Citizen Reporter"}:
+        raise HTTPException(status_code=403, detail="SOS access is unavailable for this role")
+    return user, user.get("role") in _WEB_OFFICERS
+
+
 def list_assistance_requests(
     status_filter: Optional[str] = None,
     reporter_contact: Optional[str] = None,
+    current_user: Optional[Dict[str, Any]] = None,
 ) -> List[Dict[str, Any]]:
     """Retrieve citizen assistance requests, newest first.
 
     Joins disaster_types so the response always includes a human-readable
     `disaster_type` name alongside the UUID `disaster_type_id`.
     """
+    actor, officer = _sos_actor(current_user)
     supabase = require_supabase()
     try:
         query = (
@@ -34,7 +48,9 @@ def list_assistance_requests(
         )
         if status_filter:
             query = query.eq("status", status_filter)
-        if reporter_contact:
+        if not officer:
+            query = query.eq("reported_by_user_id", actor["id"])
+        elif reporter_contact:
             query = query.eq("reporter_contact", reporter_contact)
         res = query.execute()
         rows = [item for item in (res.data or []) if isinstance(item, dict)]
@@ -45,7 +61,7 @@ def list_assistance_requests(
         return rows
     except Exception as e:
         logger.error(f"Supabase assistance list error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=503, detail="SOS requests are temporarily unavailable")
 
 
 def create_assistance_request(
@@ -79,7 +95,6 @@ def create_assistance_request(
         data.setdefault("lat", raw.get("lat", 3.0738))
         data.setdefault("lng", raw.get("lng", 101.5183))
 
-    # Resolve disaster_type name → disaster_type_id UUID FK before inserting.
     if disaster_type_name:
         try:
             res = supabase.table("disaster_types").select("id").eq(
@@ -99,11 +114,13 @@ def create_assistance_request(
     data.setdefault("status", "Pending")
     data.setdefault("priority", _ASSIST_PRIORITY.get(data.get("request_type", "Rescue"), "High"))
 
+    # Account linkage is optional, but only a verified token can establish it.
     user_id = (current_user or {}).get("id")
-    if user_id and not data.get("reported_by_user_id"):
-        data["reported_by_user_id"] = user_id
+    if current_user and current_user.get("auth_source") == "dev_fallback":
+        raise HTTPException(status_code=401, detail="A verified identity is required")
+    data.pop("reporter_user_id", None)
+    data["reported_by_user_id"] = user_id
 
-    # Sequential display_id SOS-YYYY-NNN
     if not data.get("display_id"):
         try:
             curr_year = get_myr_now().year
@@ -130,56 +147,62 @@ def create_assistance_request(
         raise
     except Exception as e:
         logger.error(f"Supabase assistance create error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=503, detail="SOS requests are temporarily unavailable")
 
 
 def update_assistance_status(
     request_id: str,
     new_status: str,
     linked_incident_id: Optional[str] = None,
+    current_user: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Update the status of an assistance request (web Rescue Ops close-loop).
-
-    Accepts either the internal id or the public display_id (SOS-YYYY-NNN).
-    """
-    supabase = require_supabase()
+    """Enforce ownership and compare-and-set the SOS lifecycle without altering missions."""
+    actor, officer = _sos_actor(current_user)
     valid = {"Pending", "Acknowledged", "Dispatched", "Resolved", "Cancelled"}
     if new_status not in valid:
-        raise HTTPException(status_code=422, detail=f"Invalid status '{new_status}'")
-
-    # `id` is a UUID column: querying it with a display id (SOS-YYYY-NNN)
-    # makes Postgres raise before the display_id fallback runs, so pick the
-    # column from the shape of the value.
+        raise HTTPException(status_code=422, detail="Invalid SOS status")
+    if linked_incident_id and not officer:
+        raise HTTPException(status_code=403, detail="Only an officer can link an incident")
     try:
         uuid.UUID(request_id)
-        column, op = "id", "eq"
+        column, value = "id", request_id
     except ValueError:
-        column, op = "display_id", "ilike"
-
-    row = None
+        column, value = "display_id", request_id.upper()
+    supabase = require_supabase()
     try:
-        query = supabase.table("assistance_requests").select("*")
-        query = query.eq(column, request_id) if op == "eq" else query.ilike(column, request_id)
-        res = query.limit(1).execute()
-        if res.data:
-            row = res.data[0]
-    except Exception as e:
-        logger.error(f"Assistance lookup error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
-
-    if not row:
-        raise HTTPException(status_code=404, detail=f"Assistance request {request_id} not found")
-
-    update: Dict[str, Any] = {"status": new_status, "updated_at": get_myr_now_iso()}
-    if linked_incident_id:
-        update["linked_incident_id"] = linked_incident_id
-    try:
-        res = supabase.table("assistance_requests").update(update).eq("id", row["id"]).execute()
-        if not res.data:
-            raise HTTPException(status_code=500, detail="Failed to update assistance request")
-        return cast(Dict[str, Any], {**row, **res.data[0]})
+        query = supabase.table("assistance_requests").select("*").eq(column, value)
+        if not officer:
+            query = query.eq("reported_by_user_id", actor["id"])
+        rows = query.limit(1).execute().data or []
+        if not rows:
+            raise HTTPException(status_code=404, detail="Assistance request not found")
+        row: Dict[str, Any] = rows[0]
+        old_status = row["status"]
+        if old_status == new_status:
+            return row
+        if old_status in {"Resolved", "Cancelled"}:
+            raise HTTPException(status_code=409, detail="This SOS is closed; submit a new request if help is needed again")
+        if not officer and (new_status != "Cancelled" or old_status == "Dispatched"):
+            raise HTTPException(status_code=403, detail="Only an officer can make this status change")
+        transitions = {
+            "Pending": {"Acknowledged", "Cancelled"},
+            "Acknowledged": {"Dispatched", "Cancelled"},
+            "Dispatched": {"Resolved", "Cancelled"},
+        }
+        if new_status not in transitions.get(old_status, set()):
+            raise HTTPException(status_code=409, detail=f"Cannot change {old_status} to {new_status}")
+        update = {"status": new_status, "updated_at": get_myr_now_iso()}
+        if officer:
+            update["handled_by_user_id"] = actor["id"]
+        if linked_incident_id:
+            update["linked_incident_id"] = linked_incident_id
+        result = (supabase.table("assistance_requests").update(update)
+                  .eq("id", row["id"]).eq("status", old_status).execute())
+        if not result.data:
+            raise HTTPException(status_code=409, detail="This SOS changed while you were working; refresh and try again")
+        return {**row, **result.data[0]}
     except HTTPException:
         raise
-    except Exception as e:
-        logger.error(f"Assistance status update error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+    except Exception:
+        logger.exception("SOS status update failed")
+        raise HTTPException(status_code=503, detail="SOS requests are temporarily unavailable")

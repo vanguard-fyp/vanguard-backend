@@ -40,7 +40,6 @@ def list_users() -> List[Dict[str, Any]]:
                     []
                 )
 
-            # Build lookup maps
             for au in auth_users_list:
 
                 uid = get_auth_field(au, "id")
@@ -147,7 +146,6 @@ def create_user(payload: UserCreate, creator_name: str = "Admin") -> Dict[str, A
 def update_user(user_id: str, payload: UserUpdate, actor_name: str = "Admin") -> Dict[str, Any]:
     """Update details, role, or status of a user account."""
     supabase = require_supabase()
-    # Build snake_case update dict (model fields are already snake_case)
     raw = payload.model_dump(exclude_none=True)
     data: Dict[str, Any] = {}
     for field in ("name", "email", "agency", "role", "status", "phone_number", "avatar_url"):

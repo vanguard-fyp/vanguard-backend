@@ -51,7 +51,6 @@ def _bounding_box(lat: float, lon: float, radius_m: int) -> tuple[float, float, 
 #     to_rad = lambda d: d * math.pi / 180
 #     dlat = to_rad(lat2 - lat1)
 #     dlon = to_rad(lon2 - lon1)
-#     a = math.sin(dlat / 2) ** 2 + math.cos(to_rad(lat1)) * math.cos(to_rad(lat2)) * math.sin(dlon / 2) ** 2
 #     return r * 2 * math.asin(math.sqrt(a))
 
 def _haversine_km(

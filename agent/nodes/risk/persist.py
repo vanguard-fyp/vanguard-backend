@@ -122,7 +122,6 @@ def persist(state: RiskState) -> RiskState:
     )
     snapshot_id = snapshot_payload["id"]
 
-    # --- Step 1: insert the impact snapshot ---------------------------------
     try:
         client.table(_SNAPSHOTS_TABLE).insert(snapshot_payload).execute()
     except Exception as exc:  # noqa: BLE001 - degrade gracefully, never raise
@@ -135,7 +134,6 @@ def persist(state: RiskState) -> RiskState:
         _record_error(state, f"persist: snapshot insert failed: {exc}")
         return state
 
-    # --- Step 2: update incidents.ai_priority_score -------------------------
     try:
         update_payload = prepare_for_update({"ai_priority_score": priority_score})
         client.table(_INCIDENTS_TABLE).update(update_payload).eq(

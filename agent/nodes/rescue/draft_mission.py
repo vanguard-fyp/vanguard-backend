@@ -67,9 +67,6 @@ def _compute_recommended_personnel(
     # A recommendable team has at least one person; guard the upper bound at 1.
     upper = max(1, personnel_count)
 
-    # Determine the incident's personnel need. ``check_capacity`` may have
-    # annotated the team with the required need (capacity_met covers it, else
-    # available_capacity + capacity_shortfall reconstructs it).
     need = incident.get("required_personnel", incident.get("personnel_needed"))
     if need is None:
         available = _non_negative_int(team.get("available_capacity"), default=0)
@@ -79,7 +76,6 @@ def _compute_recommended_personnel(
     else:
         need_int = _non_negative_int(need, default=1)
 
-    # Clamp into [1, upper].
     return max(1, min(need_int if need_int >= 1 else 1, upper))
 
 
@@ -148,13 +144,11 @@ def draft_mission(state: RescueState) -> RescueState:
     """
     team = state.get("recommended_team")
     if not team:
-        # No recommendation to draft against (handled by recommend_team / the
-        # coordinate-error path). Leave personnel unset.
         return state
 
     incident = state.get("incident") or {}
 
-    # --- Deterministic: recommended_personnel in [1, personnel_count] -------
+    # --- Deterministic-------
     recommended_personnel = _compute_recommended_personnel(incident, team)
     state["recommended_personnel"] = recommended_personnel
 

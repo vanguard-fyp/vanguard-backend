@@ -112,8 +112,7 @@ def _source_signal(supabase: Any, incident: dict[str, Any]) -> tuple[dict[str, A
             logger.debug("credibility: reporter role lookup failed: %s", exc)
     official_source = any(k in source.lower() for k in _OFFICIAL_SOURCES)
     officer = bool(role) and role != "Citizen Reporter"
-    # Only a report raised automatically by a feed (no person attached) is a measurement;
-    # "Sensor Alert" picked on the form by an officer is still that officer's claim.
+
     sensor = any(k in source.lower() for k in _SENSOR_SOURCES) and not uid
     if sensor:
         return _signal("source", "Sensor reading", 20, f"Raised by an automatic sensor / telemetry feed ({source})."), True

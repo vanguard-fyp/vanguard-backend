@@ -92,6 +92,7 @@ def create_application() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Data-Stale", "X-Data-Fetched-At"],
     )
 
     # -------------------------------------------------------------
@@ -171,7 +172,7 @@ def create_application() -> FastAPI:
         }
 
     # -------------------------------------------------------------
-    # Register API Routes (/api and /api/v1)
+    # Register API Routes
     # -------------------------------------------------------------
     app.include_router(api_router, prefix="/api")
 

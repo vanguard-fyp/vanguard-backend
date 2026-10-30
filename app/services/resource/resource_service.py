@@ -11,9 +11,6 @@ from app.models.resource import (
 )
 from app.services.base import (
     require_supabase,
-    to_snake_case_dict,
-    prepare_for_insert,
-    prepare_for_update,
     get_myr_now,
     get_myr_now_iso,
 )
@@ -64,7 +61,7 @@ def _get_or_create_resource_type(
         if res.data and len(res.data) > 0:
             return cast(Dict[str, Any], res.data[0])
 
-    return new_type
+    raise HTTPException(status_code=503, detail="The resource catalogue could not be saved. Please retry.")
 
 
 def _get_default_warehouse_id(supabase: Any) -> str:
@@ -75,7 +72,7 @@ def _get_default_warehouse_id(supabase: Any) -> str:
             return str(res.data[0]["id"])
     except Exception as e:
         logger.warning(f"Could not load default warehouse: {e}")
-    return "00000005-0000-4000-8000-000000000001"
+    raise HTTPException(status_code=422, detail="Select an existing depot before adding stock.")
 
 
 # ─── Inventory Catalog ────────────────────────────────────────────────────────
@@ -151,7 +148,6 @@ def list_inventory() -> List[Dict[str, Any]]:
     """Retrieve current emergency relief stock levels across central depots and warehouses."""
     supabase = require_supabase()
     try:
-        # 1. Fetch warehouse_inventory with joined resource_types and warehouses
         res = (
             supabase.table("warehouse_inventory")
             .select("*, resource_types(*), warehouses(*)")
@@ -214,7 +210,6 @@ def create_inventory_item(payload: ResourceItemCreate) -> Dict[str, Any]:
             raise HTTPException(status_code=500, detail="Failed to create inventory item in database")
         clear_cache()
         row = res.data[0]
-        # Resolve warehouse name
         wh_name = "Central Logistics Depot"
         try:
             wh_res = supabase.table("warehouses").select("name, state, district").eq("id", wh_id).execute()
@@ -250,7 +245,6 @@ def _find_inventory_row(supabase: Any, item_id: str) -> Optional[Dict[str, Any]]
     if res.data:
         return cast(Dict[str, Any], res.data[0])
 
-    # Search by resource_type display_id
     res_rt = supabase.table("resource_types").select("id").ilike("display_id", item_id).execute()
     if res_rt.data:
         rt_id = res_rt.data[0]["id"]
@@ -270,7 +264,6 @@ def update_inventory_item(item_id: str, payload: ResourceItemUpdate) -> Dict[str
     real_id = existing["id"]
     rt_id = existing.get("resource_type_id")
 
-    # Update warehouse_inventory stock & threshold
     inv_update: Dict[str, Any] = {}
     if payload.stock_level is not None:
         inv_update["stock_level"] = max(0, payload.stock_level)
@@ -610,7 +603,6 @@ def create_resource_request(
     """Submit a new emergency relief resource request."""
     supabase = require_supabase()
     
-    # Resolve resource_type_id
     rt_id = payload.resource_type_id
     req_type = payload.request_type or request_type_of({"justification": payload.justification})
     if req_type == REQUISITION and not payload.incident_id:
@@ -921,7 +913,6 @@ def delete_resource_request(request_id: str) -> None:
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# ─── Agent-facing read helpers (data access owned by this service) ────────────
 
 def get_inventory_row(resource_type_id: str, warehouse_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
     """Return the warehouse_inventory row for a resource type (at ``warehouse_id`` when given)."""
@@ -935,7 +926,7 @@ def get_inventory_row(resource_type_id: str, warehouse_id: Optional[str] = None)
         return rows[0] if rows else None
     except Exception as exc:
         logger.warning(f"get_inventory_row failed for resource_type_id={resource_type_id}: {exc}")
-        return None
+        raise HTTPException(status_code=503, detail="Operational data is temporarily unavailable")
 
 
 def get_requests_for_type(resource_type_id: str, status: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -955,7 +946,7 @@ def get_requests_for_type(resource_type_id: str, status: Optional[str] = None) -
         logger.warning(
             f"get_requests_for_type failed for resource_type_id={resource_type_id} (status={status}): {exc}"
         )
-        return []
+        raise HTTPException(status_code=503, detail="Operational data is temporarily unavailable")
 
 
 def get_pending_requests(status: str = "Pending Approval") -> List[Dict[str, Any]]:
@@ -971,7 +962,7 @@ def get_pending_requests(status: str = "Pending Approval") -> List[Dict[str, Any
         return list(result.data or [])
     except Exception as exc:
         logger.warning(f"get_pending_requests failed (status={status}): {exc}")
-        return []
+        raise HTTPException(status_code=503, detail="Operational data is temporarily unavailable")
 
 
 def get_low_inventory(statuses: Tuple[str, ...] = ("Critical", "Low Stock")) -> List[Dict[str, Any]]:
@@ -987,4 +978,4 @@ def get_low_inventory(statuses: Tuple[str, ...] = ("Critical", "Low Stock")) -> 
         return list(result.data or [])
     except Exception as exc:
         logger.warning(f"get_low_inventory failed (statuses={statuses}): {exc}")
-        return []
+        raise HTTPException(status_code=503, detail="Operational data is temporarily unavailable")

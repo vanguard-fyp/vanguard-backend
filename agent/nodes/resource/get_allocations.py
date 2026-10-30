@@ -13,14 +13,6 @@ from __future__ import annotations
 
 from agent.state.resource_state import ResourceState
 from agent.tools import resources
-
-# IMPORTANT: approving a request already DEDUCTS its quantity from
-# warehouse_inventory.stock_level (resource_service.approve_resource_request),
-# so Approved/Dispatched quantities are already out of the stock figure and
-# must NOT be subtracted again (doing so double-counted every approval).
-# Nothing is "reserved" between approval and deduction in this schema, so the
-# committed quantity to subtract is zero; pending demand from OTHER requests is
-# reported separately as competing demand (not subtracted).
 COMMITTED_STATUSES: tuple[str, ...] = ()
 PENDING_STATUS = "Pending Approval"
 

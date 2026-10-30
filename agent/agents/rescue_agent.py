@@ -128,7 +128,6 @@ def run_rescue(
     ranked_teams = _map_ranked(list(final.get("ranked") or []))
     excluded = _map_excluded(list(final.get("excluded") or []))
 
-    # --- Error paths: no recommendation returned (Req 3.7, 3.12) ------------
     coordinate_error = final.get("coordinate_error")
     if coordinate_error:
         return RescueRecommendationResult(
@@ -150,7 +149,6 @@ def run_rescue(
             error="no suitable rescue team available",
         )
 
-    # --- Success path -------------------------------------------------------
     recommended_team_id = _as_uuid(final.get("recommended_team_id"))
     recommendation = final.get("recommendation")
     if not isinstance(recommendation, AdvisoryRecommendation):

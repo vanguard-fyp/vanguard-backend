@@ -6,7 +6,8 @@ delegates to ``resources.get_teams(status='Available')`` and stores the result
 in ``state['candidates']``.
 
 Pure orchestration code — no LLM, no scoring. The only I/O is the read-only
-team query, which already catches its own failures and returns ``[]`` on error.
+team query. If it fails, the error propagates (503) rather than becoming an
+empty list, which would wrongly read as "no suitable team".
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ def find_available(state: RescueState) -> RescueState:
 
     Returns:
         The same ``state`` with ``candidates`` set to the list of teams whose
-        status is ``Available``. On a tool-level read failure the list is empty.
+        status is ``Available``. A read failure raises; it is never an empty list.
     """
     # Capacity-aware: a team partly committed elsewhere is still a candidate for
     # its remaining personnel; Off-Duty / inactive / fully committed teams are not.

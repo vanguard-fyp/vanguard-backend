@@ -37,7 +37,7 @@ from agent.tools.gis import osm_places
 _CACHE_SECONDS = 600
 _TIMEOUT_S = 10.0
 
-# ── Google Places (New) ─────────────────────────────────────────────────────
+# ── Google Places API─────────────────────────────────────────────────────
 _GOOGLE_URL = "https://places.googleapis.com/v1/places:searchNearby"
 _GOOGLE_FIELDS = (
     "places.id,places.displayName,places.location,places.primaryType,"
@@ -63,12 +63,9 @@ def _google(lat: float, lng: float, radius_m: int, services: bool = False) -> li
     with httpx.Client(timeout=_TIMEOUT_S) as client:
         for category, types in (*_GOOGLE_GROUPS, *(_GOOGLE_SERVICE_GROUPS if services else ())):
             body = {
-                # Primary type only: a gym or school that also lists "doctor"
-                # among its types must not show up as a clinic.
                 "includedPrimaryTypes": list(types),
                 "maxResultCount": 20,
-                # POPULARITY returns the prominent places in the radius (real
-                # hospitals, not one-room departments); we sort by distance.
+                # POPULARITY returns the prominent places in the radius
                 "rankPreference": "POPULARITY",
                 "regionCode": "MY",
                 "locationRestriction": {
@@ -169,7 +166,7 @@ def _geoapify(lat: float, lng: float, radius_m: int, services: bool = False) -> 
     return places
 
 
-# ── Overpass / Nominatim (no key) ───────────────────────────────────────────
+# ── Overpass / Nominatim ───────────────────────────────────────────
 def _overpass(lat: float, lng: float, radius_m: int, services: bool = False) -> list[dict[str, Any]]:
     places = osm_places.fetch_raw(lat, lng, radius_m, services)
     for p in places:

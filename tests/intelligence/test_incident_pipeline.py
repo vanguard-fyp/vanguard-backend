@@ -14,6 +14,16 @@ from app.services.intelligence import repository as repo
 from app.services.intelligence.reasoning import find_unsupported_numbers
 from tests.conftest import AREA_ID, INCIDENT_ID, OFFICER_ID, TEAM_A
 
+
+@pytest.fixture
+def authenticated_officer_client(fake_db):
+    from app.core.security import get_current_user
+    app.main.app.dependency_overrides[get_current_user] = lambda: {
+        'id': OFFICER_ID, 'role': 'NADMA Lead Officer', 'name': 'Test officer', 'status': 'Active',
+    }
+    yield TestClient(app.main.app)
+    app.main.app.dependency_overrides.pop(get_current_user, None)
+
 FACT_COLUMNS = (
     "title", "severity", "status", "description", "location", "state", "district", "lat", "lng",
     "affected_population", "casualties_count", "infrastructure_damage", "accessibility_score",
@@ -213,8 +223,8 @@ def test_find_unsupported_numbers_allows_evidence_values():
 
 
 # --------------------------------------------------------------------------- 6
-def test_create_incident_endpoint_queues_and_runs_pipeline(fake_db, externals):
-    client = TestClient(app.main.app)
+def test_create_incident_endpoint_queues_and_runs_pipeline(fake_db, externals, authenticated_officer_client):
+    client = authenticated_officer_client
     payload = {
         "title": "Flash flood near market", "type": "Flood", "location": "Pasar Siti Khadijah",
         "state": "Kelantan", "district": "Kota Bharu", "coordinates": [6.13, 102.24],
@@ -235,8 +245,8 @@ def test_create_incident_endpoint_queues_and_runs_pipeline(fake_db, externals):
     assert got["priority_rank"] is not None
 
 
-def test_create_rejects_inline_base64_media(fake_db, externals):
-    client = TestClient(app.main.app)
+def test_create_rejects_inline_base64_media(fake_db, externals, authenticated_officer_client):
+    client = authenticated_officer_client
     res = client.post("/api/v1/incidents", json={
         "title": "x", "type": "Flood", "location": "y", "coordinates": [6.1, 102.2],
         "description": "z", "media_urls": ["data:image/png;base64,AAAA"],
@@ -244,8 +254,8 @@ def test_create_rejects_inline_base64_media(fake_db, externals):
     assert res.status_code == 422
 
 
-def test_reassess_endpoint_is_idempotent(fake_db, externals):
-    client = TestClient(app.main.app)
+def test_reassess_endpoint_is_idempotent(fake_db, externals, authenticated_officer_client):
+    client = authenticated_officer_client
     h = {"Idempotency-Key": "abc"}
     r1 = client.post(f"/api/v1/incidents/{INCIDENT_ID}/assessment", headers=h)
     r2 = client.post(f"/api/v1/incidents/{INCIDENT_ID}/assessment", headers=h)
@@ -311,3 +321,19 @@ def test_assess_pending_queues_only_unassessed_incidents(fake_db, externals):
         assert second == {"queued": 0, "skipped": 1, "limit": 50}
     finally:
         app.main.app.dependency_overrides.clear()
+
+
+def test_unreadable_team_data_degrades_the_rescue_stage_not_the_assessment(fake_db, externals, monkeypatch):
+    from fastapi import HTTPException
+
+    def down():
+        raise HTTPException(status_code=503, detail="Operational data is temporarily unavailable")
+
+    monkeypatch.setattr("agent.tools.resources.get_deployable_teams", down)
+    result = _run(fake_db)
+    # One stage without data makes the run "partial"; before the fix it was "failed".
+    assert result is not None and result.status == "partial", result.stage_status
+    assert result.stage_status["rescue"] == "unavailable"
+    assert result.rescue_recommendation["suggested_teams"] == []
+    assert result.rescue_recommendation["reason"] == "Rescue team data could not be read."
+    assert any("could not be read" in u for u in result.uncertainty)

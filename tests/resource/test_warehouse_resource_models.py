@@ -57,7 +57,7 @@ def resource_item_base_kwargs(draw: st.DrawFn) -> dict:
     """Generate valid keyword-arguments for ResourceItemBase."""
     return {
         "name": draw(nonempty_text),
-        "category": draw(nonempty_text),
+        "category": draw(st.sampled_from(["Food", "Medical supplies", "Rescue equipment", "Vehicles", "Emergency supplies", "Other"])),
         "unit": draw(nonempty_text),
         "stock_level": draw(nonneg_int),
         "min_threshold": draw(nonneg_int),
@@ -205,15 +205,15 @@ class TestResourceItemBaseVirtualFieldRemoval:
 
     @given(kwargs=resource_item_base_kwargs())
     @settings(max_examples=50)
-    def test_display_id_required_in_resource_item_base(self, kwargs: dict) -> None:
+    def test_display_id_can_be_generated_for_resource_item(self, kwargs: dict) -> None:
         """
-        Property 1 (ResourceItem): ResourceItemBase without `display_id` raises ValidationError.
+        Property 1 (ResourceItem): ResourceItemBase permits omitted IDs for server-side generation.
 
         Validates: Requirement 2.1
         """
         kwargs_no_id = {k: v for k, v in kwargs.items() if k != "display_id"}
-        with pytest.raises(ValidationError):
-            ResourceItemBase(**kwargs_no_id)
+        assert ResourceItemBase(**kwargs_no_id).display_id is None
+        assert ResourceItemBase(**kwargs).display_id == kwargs['display_id']
 
     @given(kwargs=resource_item_base_kwargs())
     @settings(max_examples=50)
@@ -282,15 +282,15 @@ class TestResourceRequestBaseModelChanges:
 
     @given(kwargs=resource_request_base_kwargs())
     @settings(max_examples=50)
-    def test_display_id_required(self, kwargs: dict) -> None:
+    def test_display_id_can_be_generated(self, kwargs: dict) -> None:
         """
-        Property 1 (ResourceRequest): ResourceRequestBase without `display_id` raises ValidationError.
+        Property 1 (ResourceRequest): ResourceRequestBase permits omitted IDs for server-side generation.
 
         Validates: Requirement 2.1, 8.2
         """
         kwargs_no_id = {k: v for k, v in kwargs.items() if k != "display_id"}
-        with pytest.raises(ValidationError):
-            ResourceRequestBase(**kwargs_no_id)
+        assert ResourceRequestBase(**kwargs_no_id).display_id is None
+        assert ResourceRequestBase(**kwargs).display_id == kwargs['display_id']
 
     @given(kwargs=resource_request_base_kwargs())
     @settings(max_examples=50)
@@ -308,22 +308,10 @@ class TestResourceRequestBaseModelChanges:
             f"ResourceRequestBase is missing required DB column keys: {missing}"
         )
 
-    def test_display_id_required_unit(self) -> None:
-        """
-        Unit: constructing ResourceRequestBase without `display_id` raises ValidationError
-        on a concrete example.
-
-        Validates: Requirement 8.2
-        """
-        with pytest.raises(ValidationError):
-            ResourceRequestBase(
-                agency="NADMA",
-                district="Kuala Lumpur",
-                quantity_requested=10,
-                urgency="High",
-                justification="Flood relief supplies needed",
-                # display_id intentionally omitted
-            )
+    def test_display_id_generated_unit(self) -> None:
+        model = ResourceRequestBase(agency="NADMA", district="Kuala Lumpur",
+            quantity_requested=10, urgency="High", justification="Flood relief supplies needed")
+        assert model.display_id is None
 
     def test_valid_resource_request_base_unit(self) -> None:
         """
@@ -374,7 +362,7 @@ class TestResourceRequestBaseModelChanges:
         """
         model = ResourceItemBase(
             name="Water Bottle",
-            category="Consumables",
+            category="Food",
             unit="litre",
             stock_level=500,
             min_threshold=100,

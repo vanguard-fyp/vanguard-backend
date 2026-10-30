@@ -137,7 +137,6 @@ def publish(
         _record_error(state, "issued_by_user_id required to publish")
         return state
 
-    # --- Allowed: write the active announcement row (Req 5.5) ---------------
     from app.services.base import (
         get_myr_now_iso,
         prepare_for_insert,
@@ -156,8 +155,7 @@ def publish(
     }
     payload.update(_resolve_target(state, draft))
 
-    # Re-validate targeting against canonical administrative areas at publish
-    # time (same rule as POST /announcements). Invalid targets publish nothing.
+    # Re-validate targeting against canonical administrative areas at publish, Invalid targets publish nothing.
     try:
         from app.services.announcement.announcement_service import canonicalise_targets
 
@@ -185,7 +183,7 @@ def publish(
     state["announcement_id"] = insert_payload["id"]
     state["error"] = None
 
-    # Same as POST /announcements: queue the citizen push (the worker sends it).
+    # queue the citizen push (the worker sends it).
     from app.services.notification import push_service
 
     push_service.push_for_announcement(insert_payload, created_by=issued_by_user_id)

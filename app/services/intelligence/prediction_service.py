@@ -161,10 +161,8 @@ def compute_gdacs_candidates() -> tuple[list[dict[str, Any]], bool]:
     return out, feed_ok
 
 
-# ---------------------------------------------------------------------------
 # Haze (transboundary smoke) — GDACS does not cover it, so it is detected from
 # the CAMS PM2.5 forecast (Open-Meteo air-quality API) at every district centroid.
-# ---------------------------------------------------------------------------
 # Default trigger: 35.5 µg/m³ 24-h mean = AQI 101 "Unhealthy for sensitive groups";
 # administrators can move it to AQI 151 / 201 (System Administration → thresholds).
 HAZE_PM25_THRESHOLD = 35.5
@@ -461,8 +459,6 @@ def list_current(limit: int = 50) -> list[dict[str, Any]]:
     )
 
 
-# Fields a citizen may see: what, where, when, how sure, and the advisory text.
-# Scores, signals, evidence and review state stay officer-only.
 _PUBLIC_FIELDS = (
     "id", "hazard_type", "state", "district", "lat", "lng",
     "projected_within_hours", "confidence", "advisory", "generated_at",

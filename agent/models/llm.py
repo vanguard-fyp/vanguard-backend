@@ -167,7 +167,7 @@ def _gemini_call(model: str) -> Callable[[str, type[BaseModel] | None, int | Non
 
 
 # ---------------------------------------------------------------------------
-# OpenAI-compatible fallback (OpenRouter, Groq, DeepSeek, xAI…)
+# OpenAI-compatible fallback (OpenRouter, Groq)
 # ---------------------------------------------------------------------------
 def _fallback_models() -> list[str]:
     """``FALLBACK_LLM_MODEL`` may list several models, comma-separated, tried in order."""

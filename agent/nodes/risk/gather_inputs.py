@@ -18,35 +18,25 @@ from __future__ import annotations
 
 from agent.state.risk_state import RiskState
 
-# ---------------------------------------------------------------------------
 # Documented accepted ranges and defaults for the 7 scoring inputs.
-# ---------------------------------------------------------------------------
 
-# Categorical severity levels (case-insensitive). Default: "Medium".
 SEVERITY_LEVELS: tuple[str, ...] = ("Critical", "High", "Medium", "Low")
 DEFAULT_SEVERITY = "Medium"
 
-# Categorical urgency levels (case-insensitive). Default: "Medium".
 URGENCY_LEVELS: tuple[str, ...] = ("Critical", "High", "Medium", "Low")
 DEFAULT_URGENCY = "Medium"
 
-# affected_population: int >= 0. Default: 0.
 DEFAULT_AFFECTED_POPULATION = 0
 
-# accessibility_score: int in [0, 100] (higher = easier to reach).
-# Default: 50 (neutral / unknown accessibility).
 ACCESSIBILITY_MIN = 0
 ACCESSIBILITY_MAX = 100
 DEFAULT_ACCESSIBILITY_SCORE = 50
 
-# Categorical infrastructure_damage (case-insensitive). Default: "Minor".
 INFRASTRUCTURE_LEVELS: tuple[str, ...] = ("Severe", "Moderate", "Minor", "None")
 DEFAULT_INFRASTRUCTURE_DAMAGE = "Minor"
 
-# weather_condition: free text / severity hint. Default: "Unknown".
 DEFAULT_WEATHER_CONDITION = "Unknown"
 
-# casualties_count: int >= 0. Default: 0.
 DEFAULT_CASUALTIES_COUNT = 0
 
 
@@ -113,25 +103,21 @@ def gather_inputs(state: RiskState) -> RiskState:
             f"{attribute}: substituted documented default {default!r}"
         )
 
-    # --- severity (categorical) ---
     severity = _canonical_category(raw.get("severity"), SEVERITY_LEVELS)
     if severity is None:
         severity = DEFAULT_SEVERITY
         _record("severity", DEFAULT_SEVERITY)
 
-    # --- urgency (categorical) ---
     urgency = _canonical_category(raw.get("urgency"), URGENCY_LEVELS)
     if urgency is None:
         urgency = DEFAULT_URGENCY
         _record("urgency", DEFAULT_URGENCY)
 
-    # --- affected_population (int >= 0) ---
     affected_population = _coerce_non_negative_int(raw.get("affected_population"))
     if affected_population is None:
         affected_population = DEFAULT_AFFECTED_POPULATION
         _record("affected_population", DEFAULT_AFFECTED_POPULATION)
 
-    # --- accessibility_score (int in [0, 100]) ---
     accessibility_score = _coerce_non_negative_int(raw.get("accessibility_score"))
     if accessibility_score is None or not (
         ACCESSIBILITY_MIN <= accessibility_score <= ACCESSIBILITY_MAX
@@ -139,7 +125,6 @@ def gather_inputs(state: RiskState) -> RiskState:
         accessibility_score = DEFAULT_ACCESSIBILITY_SCORE
         _record("accessibility_score", DEFAULT_ACCESSIBILITY_SCORE)
 
-    # --- infrastructure_damage (categorical) ---
     infrastructure_damage = _canonical_category(
         raw.get("infrastructure_damage"), INFRASTRUCTURE_LEVELS
     )
@@ -147,7 +132,6 @@ def gather_inputs(state: RiskState) -> RiskState:
         infrastructure_damage = DEFAULT_INFRASTRUCTURE_DAMAGE
         _record("infrastructure_damage", DEFAULT_INFRASTRUCTURE_DAMAGE)
 
-    # --- weather_condition (free text, must be a non-empty string) ---
     weather_raw = raw.get("weather_condition")
     if isinstance(weather_raw, str) and weather_raw.strip():
         weather_condition = weather_raw.strip()
@@ -155,14 +139,12 @@ def gather_inputs(state: RiskState) -> RiskState:
         weather_condition = DEFAULT_WEATHER_CONDITION
         _record("weather_condition", DEFAULT_WEATHER_CONDITION)
 
-    # --- casualties_count (int >= 0) ---
     casualties_count = _coerce_non_negative_int(raw.get("casualties_count"))
     if casualties_count is None:
         casualties_count = DEFAULT_CASUALTIES_COUNT
         _record("casualties_count", DEFAULT_CASUALTIES_COUNT)
 
     # Write cleaned inputs back; preserve any extra context keys already present
-    # (e.g. district/hazard used by project_impact) that are not scoring inputs.
     cleaned = dict(raw)
     cleaned.update(
         {
