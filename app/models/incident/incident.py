@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -281,6 +282,8 @@ class AssistanceRequestCreate(BaseModel):
     media_urls: List[str] = Field(default_factory=list)
     reporter_contact: Optional[str] = Field(None, max_length=255)
     linked_incident_id: Optional[str] = None
+    # When the citizen asked for help, if the phone queued the request offline.
+    requested_at: Optional[datetime] = None
 
     model_config = ConfigDict(populate_by_name=True)
 

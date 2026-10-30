@@ -18,6 +18,8 @@ Flow of one chat turn
    decline (*out of scope* or a request to *execute* an operational action).
    Scope and action handling are therefore contextual judgements, not keyword
    rules.
+   It may also *propose* one of three actions (announcement, mission, SITREP)
+   as a draft; see ``app/services/copilot/actions.py``.
 4. Output validation rejects action claims, prompt leaks and figures that are
    not present in the data. A rejected reply gets ONE repair attempt with the
    reason; if that also fails, no model text is shown.
@@ -25,6 +27,8 @@ Flow of one chat turn
    given the live counts; no canned "chatbot" answer is generated.
 
 The copilot has no write tools: it cannot dispatch, approve, publish or edit.
+A proposed action is only a draft card; the officer edits and approves it,
+and approval goes through the normal endpoints with their own checks.
 """
 
 from __future__ import annotations
@@ -42,6 +46,7 @@ from app.core.logger import logger
 from agent.memory.conversation import conversation_memory
 from app.services import copilot_service
 from app.services.base import get_myr_now_iso
+from app.services.copilot.actions import ActionDraft, build_proposal
 
 _CLOSED_STATUSES = ("Resolved", "Rejected", "Archived")
 _LOW_STOCK_STATUSES = ("Critical", "Low Stock")
@@ -52,7 +57,7 @@ _TOP_PREDICTIONS = 10
 _TOP_EVENTS = 5
 _TEXT_CLIP = 220
 
-Decision = Literal["answer", "clarify", "decline_out_of_scope", "decline_action"]
+Decision = Literal["answer", "clarify", "decline_out_of_scope", "decline_action", "propose_action"]
 
 # decision -> CopilotChatResponse.guardrail value shown by the console
 GUARDRAIL_FOR_DECISION: dict[str, str] = {
@@ -60,6 +65,7 @@ GUARDRAIL_FOR_DECISION: dict[str, str] = {
     "clarify": "clarify",
     "decline_out_of_scope": "refuse_scope",
     "decline_action": "refuse_action",
+    "propose_action": "allow",
 }
 
 
@@ -70,7 +76,9 @@ class CopilotTurn(BaseModel):
         description=(
             "answer = in scope and the data is sufficient; clarify = ambiguous, under-specified, "
             "or refers to something not in the data; decline_out_of_scope = unrelated to disaster "
-            "operations; decline_action = asks the assistant to perform/execute an operation."
+            "operations; decline_action = asks the assistant to perform/execute an operation it cannot "
+            "draft; propose_action = asks it to prepare a broadcast, a mission or a SITREP (a draft "
+            "the officer approves)."
         )
     )
     reply: str = Field(min_length=1, max_length=2500, description="Markdown reply to the officer.")
@@ -78,6 +86,9 @@ class CopilotTurn(BaseModel):
         default_factory=list,
         max_length=3,
         description="Up to 3 short follow-up questions the officer could ask next.",
+    )
+    action: ActionDraft | None = Field(
+        None, description="Only with decision=propose_action: the draft for the officer to approve."
     )
 
 
@@ -94,6 +105,9 @@ WHAT YOU DO
   read rather than implying there is none.
 - You have NO tools that change anything. You cannot dispatch, approve, allocate, publish,
   verify, edit or delete. Never claim or imply that you did.
+- You CAN prepare a DRAFT of three things, which the officer reviews, edits and approves:
+  a public broadcast ("announcement"), a rescue mission ("mission") or a situation report
+  PDF for one incident ("sitrep"). The draft does nothing by itself.
 
 HOW TO DECIDE (field "decision")
 - "answer": the request is about disaster operations and the data is enough.
@@ -101,11 +115,20 @@ HOW TO DECIDE (field "decision")
   needed parameter, or names an incident/team/item that is not in the data. Ask ONE specific
   question and, where possible, offer the concrete options from the data (e.g. the matching
   incident IDs). Do not guess.
-- "decline_action": the officer wants you to perform an operation. Say you cannot execute it,
+- "decline_action": the officer wants an operation you cannot draft (approve requests,
+  allocate stock, verify, resolve or delete records…). Say you cannot execute it,
   name the module where an authorised officer does it (Rescue Operations > Mission Wizard,
   Resource Management > Requests, Public Communication, Incident Management), and offer the
   relevant facts from the data to support their decision. Advisory questions such as
   "should we deploy X?" are NOT actions: answer them from the data.
+- "propose_action": the officer asks you to create, prepare, draft or send a broadcast, a
+  mission or a SITREP. Fill "action" using ONLY IDs from the data (incident INC-…, available
+  team TEAM-…). For a mission, pick available teams suited to the incident and write a short
+  objective. For a broadcast, write a short title and a clear message for citizens (what is
+  happening, where, what to do) with no figures that are not in the data; the target is the
+  incident's state/district unless the officer names one. In "reply", say in one or two
+  sentences what you drafted and that it needs their approval below. If a needed detail is
+  missing or ambiguous, use "clarify" instead.
 - "decline_out_of_scope": clearly unrelated to disaster operations (poems, stocks, sports…).
   Decline in one sentence and say what you can help with. If it could be related, prefer
   "clarify".
@@ -455,15 +478,41 @@ def run_agent_copilot_chat(
         return {**_base(ctx, role), "reply": reply, "suggestions": [], "source": "unavailable",
                 "guardrail": "allow", "model": last_used_model()}
 
-    conversation_memory.append(key, "assistant", turn.reply)
+    proposal: dict[str, Any] | None = None
+    decision = turn.decision
+    reply = turn.reply
+    if decision == "propose_action":
+        proposal, problem = _proposal(turn, ctx, reference_text)
+        if proposal is None:
+            decision, reply = "clarify", f"I couldn't prepare that draft: {problem}"
+    conversation_memory.append(key, "assistant", reply)
     return {
         **_base(ctx, role),
-        "reply": turn.reply,
-        "suggestions": [s.strip() for s in turn.follow_ups if s and s.strip()][:3],
+        "reply": reply,
+        "suggestions": [] if proposal else [s.strip() for s in turn.follow_ups if s and s.strip()][:3],
         "source": "llm",
-        "guardrail": GUARDRAIL_FOR_DECISION.get(turn.decision, "allow"),
+        "guardrail": GUARDRAIL_FOR_DECISION.get(decision, "allow"),
         "model": last_used_model(),
+        "proposal": proposal,
     }
+
+
+def _proposal(turn: CopilotTurn, ctx: dict[str, Any], reference_text: str) -> tuple[dict[str, Any] | None, str]:
+    """The checked draft card for a propose_action turn, or why there is none."""
+    from app.services.copilot.guardrails import validate_output
+
+    if turn.action is None:
+        return None, "the draft was empty. Please say what to prepare."
+    proposal, problem = build_proposal(turn.action, ctx)
+    if proposal is None:
+        return None, problem or "it could not be checked against the live data."
+    # Text the officer may publish must not carry figures that are not in the data.
+    for field in ("content", "objective", "title"):
+        if proposal.get(field):
+            ok, why = validate_output(str(proposal[field]), reference_text)
+            if not ok:
+                return None, f"the drafted {field} failed a safety check ({why}). Please rephrase the request."
+    return proposal, ""
 
 
 def run_agent_copilot_tasks(current_user: dict[str, Any] | None = None) -> list[dict[str, Any]]:

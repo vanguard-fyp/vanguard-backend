@@ -1,6 +1,7 @@
 """Citizen emergency assistance (Rescue / Medical) requests."""
 
 import uuid
+from datetime import timedelta
 from typing import Any, Dict, List, Optional, Tuple, cast
 
 from fastapi import HTTPException
@@ -8,6 +9,8 @@ from fastapi import HTTPException
 from app.models.incident import AssistanceRequestCreate
 from app.services.base import get_myr_now, get_myr_now_iso, prepare_for_insert, require_supabase
 from app.core.logger import logger
+
+OFFLINE_MAX_AGE = timedelta(days=3)
 
 _ASSIST_PRIORITY = {
     "Medical Assistance": "Critical",
@@ -76,6 +79,7 @@ def create_assistance_request(
     raw = payload.model_dump()
     coords = raw.pop("coordinates", None)
     disaster_type_name: Optional[str] = raw.pop("disaster_type", None)
+    requested_at = raw.pop("requested_at", None)
 
     data = prepare_for_insert(raw)
 
@@ -109,6 +113,15 @@ def create_assistance_request(
                 )
         except Exception as e:
             logger.warning(f"disaster_type lookup error: {e} — field omitted.")
+
+    # A request queued offline keeps the time it was made (MYR), within reason:
+    # never in the future, never older than OFFLINE_MAX_AGE.
+    if requested_at is not None:
+        now = get_myr_now()
+        if requested_at.tzinfo is None:
+            requested_at = requested_at.replace(tzinfo=now.tzinfo)
+        if now - OFFLINE_MAX_AGE <= requested_at <= now:
+            data["created_at"] = requested_at.astimezone(now.tzinfo).isoformat()
 
     data.setdefault("request_type", "Rescue")
     data.setdefault("status", "Pending")

@@ -110,7 +110,7 @@ def login_officer(payload: LoginRequest) -> TokenResponse:
             status_code=status.HTTP_403_FORBIDDEN,
             detail=(
                 "Access denied. Only NADMA Lead Officers and Disaster Management "
-                "Officers may access the web Command Centre."
+                "Officers may access the command centre."
             ),
         )
 

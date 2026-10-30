@@ -41,6 +41,9 @@ class CopilotChatResponse(BaseModel):
     # unavailable = no model reply could be produced (providers down / reply failed validation)
     source: str = "llm"
     model: Optional[str] = None
+    # A drafted action (announcement | mission | sitrep) for the officer to edit and approve.
+    # Nothing has been done: approval goes through the normal endpoints.
+    proposal: Optional[Dict[str, Any]] = None
 
 
 def _require_operator(current_user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
