@@ -61,8 +61,9 @@ class FakeQuery:
         self.op, self.payload = "insert", payload
         return self
 
-    def upsert(self, payload: Any, on_conflict: str = "id") -> FakeQuery:
+    def upsert(self, payload: Any, on_conflict: str = "id", ignore_duplicates: bool = False) -> FakeQuery:
         self.op, self.payload, self.conflict = "upsert", payload, on_conflict
+        self.ignore_duplicates = ignore_duplicates
         return self
 
     def update(self, payload: dict) -> FakeQuery:
@@ -174,8 +175,14 @@ class FakeQuery:
             table = self.db.tables.setdefault(self.table, [])
             out = []
             for item in self.payload if isinstance(self.payload, list) else [self.payload]:
-                hit = next((r for r in table if str(r.get(self.conflict)) == str(item.get(self.conflict))), None)
+                columns = self.conflict.split(",")
+                hit = next(
+                    (r for r in table if all(str(r.get(c)) == str(item.get(c)) for c in columns)),
+                    None,
+                )
                 if hit:
+                    if self.ignore_duplicates:
+                        continue
                     hit.update(copy.deepcopy(item))
                 else:
                     hit = copy.deepcopy(item)

@@ -39,10 +39,11 @@ def forward_geocode(
 def search_places(
     q: str = Query(..., min_length=1, max_length=100),
     limit: int = Query(6, ge=1, le=10),
+    google: bool = Query(False, description="Also search Google Places (billed), for the GIS map search"),
     current_user: Dict[str, Any] = Depends(get_current_user),
 ) -> List[Dict[str, Any]]:
-    """Real places and addresses in Malaysia (OpenStreetMap), for map and form search."""
-    return geocode_service.search_places(q, limit)
+    """Real places and addresses in Malaysia, for map and form search."""
+    return geocode_service.search_places(q, limit, use_google=google)
 
 
 @router.get("/layers", response_model=List[Dict[str, Any]])

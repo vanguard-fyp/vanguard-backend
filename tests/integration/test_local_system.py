@@ -339,7 +339,7 @@ def test_announcement_directory_and_threshold_writes_persist(world):
     assert admin.table("announcements").select("active").eq("id", notice_id).single().execute().data["active"] is False
 
     profile = request("POST", "/users", tokens["lead"], json={"name": "Integration directory " + suffix,
-        "email": f"directory-{suffix}@example.test", "agency": "NADMA", "role": "Disaster Management Officer"})
+        "email": f"directory-{suffix}@example.test", "phone_number": "+60123456789", "agency": "NADMA", "role": "Disaster Management Officer"})
     assert profile.status_code == 201, profile.text
     user_id = profile.json()["id"]
     changed = request("PATCH", f"/users/{user_id}", tokens["lead"], json={"status": "Inactive"})

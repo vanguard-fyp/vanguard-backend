@@ -39,6 +39,15 @@ _TIMEOUT_S = 10.0
 
 # ── Google Places API─────────────────────────────────────────────────────
 _GOOGLE_URL = "https://places.googleapis.com/v1/places:searchNearby"
+_GOOGLE_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText"
+_GOOGLE_SEARCH_FIELDS = (
+    "places.id,places.displayName,places.location,places.formattedAddress,"
+    "places.primaryType,places.primaryTypeDisplayName"
+)
+_MALAYSIA_RECT = {
+    "low": {"latitude": 0.85, "longitude": 99.6},
+    "high": {"latitude": 7.4, "longitude": 119.3},
+}
 _GOOGLE_FIELDS = (
     "places.id,places.displayName,places.location,places.primaryType,"
     "places.types,places.formattedAddress,places.businessStatus"
@@ -100,6 +109,58 @@ def _google(lat: float, lng: float, radius_m: int, services: bool = False) -> li
                     }
                 )
     return places
+
+
+@ttl_cache(ttl_seconds=_CACHE_SECONDS)
+def _google_search(query: str, limit: int) -> list[dict[str, Any]]:
+    headers = {
+        "X-Goog-Api-Key": agent_settings.GOOGLE_PLACES_API_KEY,
+        "X-Goog-FieldMask": _GOOGLE_SEARCH_FIELDS,
+        "Content-Type": "application/json",
+    }
+    body = {
+        "textQuery": query,
+        "pageSize": limit,
+        "regionCode": "MY",
+        "locationRestriction": {"rectangle": _MALAYSIA_RECT},
+    }
+    with httpx.Client(timeout=_TIMEOUT_S) as client:
+        resp = client.post(_GOOGLE_SEARCH_URL, headers=headers, json=body)
+        resp.raise_for_status()
+    out: list[dict[str, Any]] = []
+    for p in resp.json().get("places") or []:
+        loc = p.get("location") or {}
+        name = ((p.get("displayName") or {}).get("text") or "").strip()
+        if not name or loc.get("latitude") is None:
+            continue
+        address = p.get("formattedAddress") or ""
+        out.append(
+            {
+                "id": f"google-{p.get('id')}",
+                "name": name,
+                "address": address,
+                "display_name": ", ".join(x for x in (name, address) if x),
+                "type": p.get("primaryType"),
+                "kind_label": (p.get("primaryTypeDisplayName") or {}).get("text"),
+                "lat": float(loc["latitude"]),
+                "lng": float(loc["longitude"]),
+                "source": "Google",
+            }
+        )
+    return out
+
+
+def search_text(query: str, limit: int = 8) -> list[dict[str, Any]]:
+    """Free-text place search in Malaysia through Google Places. Never raises;
+    ``[]`` when no key is set or Google does not answer, so callers can fall back."""
+    if not agent_settings.GOOGLE_PLACES_API_KEY:
+        return []
+    try:
+        # Failures stay out of the cache, so the next search tries Google again.
+        return _google_search(" ".join(query.lower().split()), max(1, min(limit, 20)))
+    except Exception as exc:  # noqa: BLE001 — the caller has an OpenStreetMap fallback
+        logger.warning("places: Google text search failed: %s", exc)
+        return []
 
 
 # ── Geoapify Places ─────────────────────────────────────────────────────────
@@ -232,4 +293,4 @@ def get_places(lat: float, lng: float, radius_km: float, services: bool = False)
     return out
 
 
-__all__ = ["get_places"]
+__all__ = ["get_places", "search_text"]

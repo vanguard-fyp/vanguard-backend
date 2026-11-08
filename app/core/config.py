@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     PUSH_PUBSUB_TOPIC: str = ""
     PUSH_DISPATCH_TIMEOUT_SECONDS: int = 30
 
+    # Flood sensor nodes sign their uploads with this; must match secrets.h in
+    # the firmware. Uploads are refused while it is empty.
+    IOT_UPLOAD_KEY: str = ""
+
     @property
     def cors_origins_list(self) -> List[str]:
         return [origin.strip() for origin in self.CORS_ORIGINS.split(",") if origin.strip()]

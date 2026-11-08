@@ -4,6 +4,8 @@
 -- Industry Standard: Internal UUID PKs + Public Display IDs
 -- Run this FIRST in the Supabase SQL Editor before seed.sql
 --
+-- Flood sensors and SOS relay: migrations/20261103_iot_sensor_readings.sql and
+-- 20261105_sos_client_request_id.sql.
 -- Consolidated through migrations/20261011_drop_ai_recommendations.sql
 -- (system_settings: 20261018_system_settings.sql):
 -- includes the AI pipeline / dispatch / media changes of
@@ -617,6 +619,9 @@ CREATE TABLE IF NOT EXISTS assistance_requests (
         priority VARCHAR(15) CHECK (
             priority IN ('Critical', 'High', 'Medium', 'Low')
         ),
+        -- The phone's ID for this SOS: however many routes deliver it (a flood
+        -- sensor, the phone's own queue), officers see one request.
+        client_request_id UUID,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -742,6 +747,32 @@ CREATE TABLE IF NOT EXISTS push_jobs (
     started_at TIMESTAMPTZ,
     completed_at TIMESTAMPTZ,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+-- ============================================================
+-- Tables: iot_nodes, sensor_readings
+-- Flood sensor nodes upload directly to the API over Wi-Fi. A node's seq restarts
+-- at boot, so a reading is identified by (node_id, boot_id, seq) and retries never
+-- duplicate it. Backend-only (service role).
+-- ============================================================
+CREATE TABLE IF NOT EXISTS iot_nodes (
+    node_id INT PRIMARY KEY CHECK (node_id BETWEEN 0 AND 65535),
+    name TEXT,
+    last_seen_at TIMESTAMPTZ,
+    last_level_mm INT,
+    last_status SMALLINT CHECK (last_status BETWEEN 0 AND 3),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS sensor_readings (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    node_id INT NOT NULL REFERENCES iot_nodes(node_id) ON DELETE CASCADE,
+    boot_id BIGINT NOT NULL,
+    seq BIGINT NOT NULL,
+    uptime_s BIGINT NOT NULL,
+    level_mm INT NOT NULL CHECK (level_mm BETWEEN 0 AND 65535),
+    status SMALLINT NOT NULL CHECK (status BETWEEN 0 AND 3),  -- 0 normal, 1 warning, 2 critical, 3 sensor fault
+    recorded_at TIMESTAMPTZ NOT NULL,
+    received_at TIMESTAMPTZ NOT NULL,
+    UNIQUE (node_id, boot_id, seq)
 );
 -- ============================================================
 -- Tables (mobile, Supabase-managed): voice matching
@@ -908,6 +939,9 @@ CREATE INDEX IF NOT EXISTS idx_assistance_reporter ON assistance_requests(report
 CREATE INDEX IF NOT EXISTS idx_assistance_contact ON assistance_requests(reporter_contact);
 CREATE INDEX IF NOT EXISTS idx_assistance_linked_incident ON assistance_requests(linked_incident_id);
 CREATE INDEX IF NOT EXISTS idx_assistance_handled_by ON assistance_requests(handled_by_user_id);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_assistance_client_request_id ON assistance_requests(client_request_id)
+    WHERE client_request_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_sensor_readings_node_time ON sensor_readings(node_id, recorded_at DESC);
 CREATE INDEX IF NOT EXISTS idx_evac_routes_active ON evacuation_routes(is_active);
 CREATE INDEX IF NOT EXISTS idx_evac_routes_safety ON evacuation_routes(safety_level);
 CREATE INDEX IF NOT EXISTS idx_evac_routes_incident ON evacuation_routes(incident_id);
@@ -1012,14 +1046,14 @@ EXECUTE format(
 END LOOP;
 END $$;
 -- ============================================================
--- AI pipeline and system-settings tables are backend-only: service_role (which bypasses RLS) is
+-- AI pipeline, system-settings and sensor tables are backend-only: service_role (which bypasses RLS) is
 -- the only reader/writer. They are deliberately NOT in the loop above, and the
 -- blanket GRANTs above are revoked here so anon/authenticated get nothing.
 -- The backend MUST run with SUPABASE_SERVICE_ROLE_KEY.
 -- ============================================================
 DO $$
 DECLARE t TEXT;
-BEGIN FOREACH t IN ARRAY ARRAY ['incident_assessments', 'hazard_predictions', 'system_settings', 'push_jobs'] LOOP
+BEGIN FOREACH t IN ARRAY ARRAY ['incident_assessments', 'hazard_predictions', 'system_settings', 'push_jobs', 'iot_nodes', 'sensor_readings'] LOOP
 EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY;', t);
 EXECUTE format('REVOKE ALL ON %I FROM anon, authenticated;', t);
 EXECUTE format('DROP POLICY IF EXISTS "service_role_all_%1$s" ON %1$I;', t);

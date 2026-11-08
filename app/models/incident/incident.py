@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
+from uuid import UUID
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.common import DisasterLevel, DisasterType, IncidentStatus, SeverityLevel
@@ -284,6 +285,8 @@ class AssistanceRequestCreate(BaseModel):
     linked_incident_id: Optional[str] = None
     # When the citizen asked for help, if the phone queued the request offline.
     requested_at: Optional[datetime] = None
+    # The phone's ID for this request: however many routes deliver it, it is one SOS.
+    client_request_id: Optional[UUID] = None
 
     model_config = ConfigDict(populate_by_name=True)
 

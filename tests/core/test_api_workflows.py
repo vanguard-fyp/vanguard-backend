@@ -758,3 +758,18 @@ def test_broadcast_draft_ai_is_cached(fake_db, as_user, externals, monkeypatch):
     assert first["source"] == "llm" and again.get("cached") is True and len(calls) == 1
     assert "Flood at Kampung Sireh" in calls[0]  # the active incident in the district is given as a fact
     draft_service.clear_draft_cache()
+
+
+def test_officer_phone_number_is_required_but_status_edits_still_work():
+    from pydantic import ValidationError
+
+    from app.models.user import UserCreate, UserUpdate
+
+    base = {"name": "A", "email": "a@example.test", "agency": "NADMA", "role": "Disaster Management Officer"}
+    for bad in ({}, {"phone_number": ""}, {"phone_number": "123"}):
+        with pytest.raises(ValidationError):
+            UserCreate(**base, **bad)
+    assert UserCreate(**base, phone_number=" +60-12-345 6789 ").phone_number == "+60-12-345 6789"
+    with pytest.raises(ValidationError):
+        UserUpdate(phone_number="")
+    assert UserUpdate(status="Inactive").phone_number is None  # accounts without a number stay manageable

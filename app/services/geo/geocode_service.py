@@ -214,6 +214,8 @@ _TYPE_LABEL = {
     "neighbourhood": "Neighbourhood", "hamlet": "Village", "locality": "Locality", "island": "Island",
     "river": "River", "station": "Station", "hospital": "Hospital", "school": "School", "road": "Road",
 }
+# Below an exact district or state name, above anything OpenStreetMap would add.
+_GOOGLE_RANK = 85
 _area_index: dict[str, Any] = {"rows": [], "at": 0.0}
 
 
@@ -285,11 +287,12 @@ def _local_areas(q: str) -> list[dict[str, Any]]:
     return out
 
 
-def search_places(query: str, limit: int = 6) -> list[dict[str, Any]]:
+def search_places(query: str, limit: int = 6, use_google: bool = False) -> list[dict[str, Any]]:
     """Free-text place search inside Malaysia, ranked so useful destinations come first.
 
     1. Malaysia's own district and state list (instant, exact names).
-    2. Photon (OpenStreetMap, typo-tolerant), then Nominatim as a fallback.
+    2. With ``use_google``, Google Places (businesses and facilities by name or type).
+    3. Photon (OpenStreetMap, typo-tolerant), then Nominatim, when Google gave nothing.
     Results are ranked by place kind (district/town before roads and buildings)
     and by how well the name matches, and duplicates are merged. Everything goes
     through the backend (no browser CORS block) and is cached."""
@@ -298,9 +301,20 @@ def search_places(query: str, limit: int = 6) -> list[dict[str, Any]]:
         return []
     limit = max(1, min(limit, 10))
     results = _local_areas(q)
-    osm = _photon_search(q, 10)
-    if not osm:
-        osm = _nominatim_search(q, 10)
+    google: list[dict[str, Any]] = []
+    if use_google:
+        from agent.tools import gis
+
+        google = gis.search_text(q, 10)
+    for r in google:
+        lat, lng = float(r["lat"]), float(r["lng"])
+        if in_malaysia(lat, lng):
+            results.append({**r, "_score": _GOOGLE_RANK + _match_strength(str(r.get("name") or ""), q)})
+    osm: list[dict[str, Any]] = []
+    if not google:
+        osm = _photon_search(q, 10)
+        if not osm:
+            osm = _nominatim_search(q, 10)
     for r in osm:
         name = str(r.get("name") or "")
         # Keep typo matches ("kelntan" -> Kelantan) but drop loose ones ("flood" -> "Food Avenue").
@@ -321,7 +335,7 @@ def search_places(query: str, limit: int = 6) -> list[dict[str, Any]]:
             continue
         kept.append(r)
     for r in kept:
-        r["kind_label"] = _TYPE_LABEL.get(str(r.get("type") or ""), "Place")
+        r["kind_label"] = r.get("kind_label") or _TYPE_LABEL.get(str(r.get("type") or ""), "Place")
         r.pop("_score", None)
     return kept[:limit]
 

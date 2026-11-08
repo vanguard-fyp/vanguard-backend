@@ -1,18 +1,31 @@
+import re
 from typing import Literal, Optional
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, field_validator
 
 from app.models.common import UserRole
+
+
+def _require_phone(value: Optional[str]) -> Optional[str]:
+    """A phone number, when given, must be a real one (never blank)."""
+    if value is None:
+        return None
+    if len(re.sub(r"\D", "", value)) < 9:
+        raise ValueError("A valid phone number is required")
+    return value.strip()
 
 
 class UserCreate(BaseModel):
     name: str
     email: str
-    phone_number: Optional[str] = None
+    phone_number: str
     agency: str
     role: UserRole
     status: Literal["Active", "Inactive"] = "Active"
+    avatar_url: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)
+
+    _phone = field_validator("phone_number")(_require_phone)
 
 
 class UserUpdate(BaseModel):
@@ -25,6 +38,8 @@ class UserUpdate(BaseModel):
     avatar_url: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)
+
+    _phone = field_validator("phone_number")(_require_phone)
 
 
 class UserResponse(BaseModel):

@@ -67,6 +67,21 @@ def list_assistance_requests(
         raise HTTPException(status_code=503, detail="SOS requests are temporarily unavailable")
 
 
+def _find_by_client_request_id(supabase: Any, client_request_id: str) -> Optional[Dict[str, Any]]:
+    res = supabase.table("assistance_requests").select("*").eq("client_request_id", client_request_id).limit(1).execute()
+    return cast(Dict[str, Any], res.data[0]) if res.data else None
+
+
+def _existing_request(supabase: Any, client_request_id: str, user_id: Optional[str]) -> Optional[Dict[str, Any]]:
+    """The SOS another route already delivered. A sensor can't say who sent it, so
+    the phone's own copy links it to the account if it has no owner yet."""
+    existing = _find_by_client_request_id(supabase, client_request_id)
+    if existing and user_id and not existing.get("reported_by_user_id"):
+        supabase.table("assistance_requests").update({"reported_by_user_id": user_id}).eq("id", existing["id"]).execute()
+        existing["reported_by_user_id"] = user_id
+    return existing
+
+
 def create_assistance_request(
     payload: AssistanceRequestCreate,
     current_user: Optional[Dict[str, Any]] = None,
@@ -80,6 +95,8 @@ def create_assistance_request(
     coords = raw.pop("coordinates", None)
     disaster_type_name: Optional[str] = raw.pop("disaster_type", None)
     requested_at = raw.pop("requested_at", None)
+    client_request_id = str(raw["client_request_id"]) if raw.get("client_request_id") else None
+    raw["client_request_id"] = client_request_id
 
     data = prepare_for_insert(raw)
 
@@ -134,6 +151,15 @@ def create_assistance_request(
     data.pop("reporter_user_id", None)
     data["reported_by_user_id"] = user_id
 
+    if client_request_id:
+        try:
+            existing = _existing_request(supabase, client_request_id, user_id)
+        except Exception as e:
+            logger.error(f"Supabase assistance lookup error: {e}")
+            raise HTTPException(status_code=503, detail="SOS requests are temporarily unavailable")
+        if existing:
+            return existing
+
     if not data.get("display_id"):
         try:
             curr_year = get_myr_now().year
@@ -159,6 +185,14 @@ def create_assistance_request(
     except HTTPException:
         raise
     except Exception as e:
+        # Another route may have delivered this same SOS a moment ago.
+        if client_request_id:
+            try:
+                existing = _existing_request(supabase, client_request_id, user_id)
+            except Exception:
+                existing = None
+            if existing:
+                return existing
         logger.error(f"Supabase assistance create error: {e}")
         raise HTTPException(status_code=503, detail="SOS requests are temporarily unavailable")
 

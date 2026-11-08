@@ -130,6 +130,8 @@ def create_user(payload: UserCreate, creator_name: str = "Admin") -> Dict[str, A
         }
         if payload.phone_number:
             new_user["phone_number"] = payload.phone_number
+        if payload.avatar_url:
+            new_user["avatar_url"] = payload.avatar_url
         res = supabase.table("users").insert(new_user).execute()
         if not res.data:
             raise HTTPException(status_code=500, detail="Failed to create user in database")
