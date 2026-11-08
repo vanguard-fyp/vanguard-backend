@@ -90,7 +90,7 @@ def _compute_tasks() -> List[Dict[str, Any]]:
     def incidents() -> List[Dict[str, Any]]:
         return (
             supabase.table("incidents")
-            .select("id, display_id, title, status, severity, district, state, affected_population")
+            .select("id, display_id, title, status, severity, district, administrative_district, state, affected_population")
             .neq("status", "Resolved")
             .neq("status", "Rejected")
             .execute()
@@ -145,16 +145,20 @@ def _compute_tasks() -> List[Dict[str, Any]]:
         latest = repo.latest_usable_for_incidents(supabase, [str(i["id"]) for i in active])
         return [i for i in active if ((latest.get(str(i["id"])) or {}).get("credibility") or {}).get("verdict") == "Possibly false"]
 
-    (active_incidents, pending_requests, stock, active_missions,
-     current_predictions, events, flagged) = run_parallel(
-        _safe("incidents", incidents, []),
+    from app.services.intelligence import relief_centres
+
+    (incident_rows, pending_requests, stock, active_missions,
+     current_predictions, events, flagged, open_centres) = run_parallel(
+        _safe("incidents", incidents, None),
         _safe("resource requests", requests, []),
         _safe("inventory", low_stock, []),
         _safe("missions", missions, []),
         _safe("predictions", predictions, []),
         _safe("wider events", wider_events, []),
         _safe("evidence checks", false_alarms, []),
+        _safe("JKM relief centres", relief_centres.centres, None),
     )
+    active_incidents: List[Dict[str, Any]] = incident_rows or []
 
     tasks: List[Dict[str, Any]] = []
 
@@ -265,6 +269,11 @@ def _compute_tasks() -> List[Dict[str, Any]]:
     # 4. Intelligence: early warnings, under-declared wider events, possible false alarms
     tasks.extend(_intelligence_tasks(current_predictions, events, flagged))
 
+    # 5. People already in JKM relief centres where no incident is recorded here
+    # (only when both lists were read: a failed read must not look like a gap).
+    if incident_rows is not None and open_centres:
+        tasks.extend(_relief_gap_tasks(relief_centres.uncovered_districts(open_centres, incident_rows)))
+
     # Sort tasks: Critical first, then High, then Medium
     priority_weight = {"Critical": 0, "High": 1, "Medium": 2, "Low": 3}
     tasks.sort(key=lambda t: priority_weight.get(t.get("priority", "Medium"), 4))
@@ -274,6 +283,26 @@ def _compute_tasks() -> List[Dict[str, Any]]:
 def _score_priority(score: Any) -> str:
     s = float(score or 0)
     return "Critical" if s >= 80 else ("High" if s >= 65 else "Medium")
+
+
+def _relief_gap_tasks(gaps: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """JKM has people evacuated in a district with no active incident: an officer decides."""
+    return [{
+        "id": f"task-jkm-gap-{g['state']}-{g['district']}",
+        "category": "Relief Centres",
+        "priority": "High",
+        "title": f"No incident recorded: {g['district']}, {g['state']}",
+        "description": (
+            f"JKM reports {g['open']} relief centre{'' if g['open'] == 1 else 's'} open with {g['victims']} victims "
+            "here, but Vanguard has no active incident. Confirm and create one if needed."
+        ),
+        "actionLabel": "Open Incidents",
+        "link": "/situational/incidents",
+        "displayId": f"{g['open']} PPS open",
+        "badge": "JKM",
+        "icon": "alert-triangle",
+        "dueTime": "Today",
+    } for g in gaps[:2]]
 
 
 def _intelligence_tasks(

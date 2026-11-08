@@ -160,3 +160,37 @@ def test_format_change_makes_the_state_unavailable_and_is_reported(monkeypatch):
     _, all_ok = jw.compute_observed_candidates()
     assert all_ok is False  # Pahang's river predictions are kept, not expired
     jw.clear_cache()
+
+
+def test_a_moved_page_falls_back_to_the_other_known_address(monkeypatch):
+    import httpx
+
+    def moved(url):
+        if "aras-air-data" in url or "searchresultrainfall" in url:
+            raise httpx.HTTPStatusError("gone", request=httpx.Request("GET", url), response=httpx.Response(404))
+        return REAL_WL if "waterleveldata" in url else REAL_RF
+
+    monkeypatch.setattr(jw, "_get", moved)
+    state = jw._fetch_state("PHG")
+    # Read from the fallback (the saved pages are too old for any reading to count as fresh).
+    assert state["levels"] is not None and state["rain"] is not None and state["format_changed"] is False
+
+
+def test_every_address_gone_is_reported_not_silently_normal(monkeypatch):
+    import httpx
+
+    def gone(url):
+        raise httpx.HTTPStatusError("gone", request=httpx.Request("GET", url), response=httpx.Response(404))
+
+    monkeypatch.setattr(jw, "_get", gone)
+    state = jw._fetch_state("PHG")
+    assert state["levels"] is None and state["rain"] is None and state["format_changed"] is True
+
+
+def test_a_network_failure_is_unavailable_not_a_format_change(monkeypatch):
+    def down(url):
+        raise OSError("connection reset")
+
+    monkeypatch.setattr(jw, "_get", down)
+    state = jw._fetch_state("PHG")
+    assert state["levels"] is None and state["format_changed"] is False

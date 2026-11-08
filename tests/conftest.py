@@ -89,6 +89,15 @@ def _no_real_official_warnings(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_relief_centres(monkeypatch):
+    """Tests never call the JKM feed: no centres open by default."""
+    from app.services.intelligence import relief_centres
+
+    relief_centres.clear_cache()
+    monkeypatch.setattr(relief_centres, "_fetch", lambda: [])
+
+
+@pytest.fixture(autouse=True)
 def _no_real_push_dispatch(monkeypatch):
     """Tests never hand push jobs to a real worker, whatever .env.development
     says; a test that needs dispatch sets the mode and stubs httpx itself."""

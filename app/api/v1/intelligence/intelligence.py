@@ -65,6 +65,24 @@ def list_predictions(
     return prediction_service.list_current(limit)
 
 
+@router.get("/relief-centres", response_model=Dict[str, Any])
+def list_relief_centres(
+    state: str | None = Query(None, max_length=60),
+    district: str | None = Query(None, max_length=100),
+    current_user: Dict[str, Any] = Depends(require_permission("VIEW_ALL")),
+) -> Dict[str, Any]:
+    """Relief centres open now according to JKM, optionally for one state/district.
+    ``available`` is false when the feed could not be read (unknown, not "none open")."""
+    from app.services.intelligence import relief_centres as rc
+
+    found = rc.centres()
+    if found is None:
+        return {"available": False, "source": rc.SOURCE, "centres": [], "summary": None}
+    rows = rc.for_area(found, state, [district] if district else None) if state else found
+    return {"available": True, "source": rc.SOURCE, "centres": rows, "summary": rc.summarise(rows),
+            "nearly_full_pct": rc.NEARLY_FULL_PCT}
+
+
 @router.get("/predictions/public", response_model=List[Dict[str, Any]])
 def list_public_predictions(
     limit: int = Query(20, ge=1, le=50),

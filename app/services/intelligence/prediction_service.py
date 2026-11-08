@@ -510,6 +510,15 @@ def list_current(limit: int = 50) -> list[dict[str, Any]]:
         ).data or []
     )
     rows = attach_history(rows)
+    # JKM's open relief centres in the same districts: context only, never the score.
+    from app.services.intelligence import relief_centres
+
+    try:
+        relief_centres.attach(rows)
+    except Exception as exc:  # noqa: BLE001 — context only; the predictions still list
+        logger.warning("relief centre matching failed: %s", exc)
+        for row in rows:
+            row["relief_centres"] = None
     # Official MET warnings in force for the same hazard and area: context only, never the score.
     from app.services.intelligence import official_warnings
 

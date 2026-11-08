@@ -11,9 +11,11 @@ This watch reads what JPS stations measure now:
   rain since midnight at or above the heavy-rain setting adds to the flood case.
 
 Readings that are older than ``STALE_HOURS``, zero/negative (sensor fault) or
-the -9999 "no data" marker are ignored, never treated as dry or normal. The
-public site has no API: its tables are parsed as published, and a state that
-cannot be read is reported unavailable (its predictions are not expired). A
+the -9999 "no data" marker are ignored, never treated as dry or normal. JPS
+has no live API (data.gov.my's flood-warning feed stopped updating in Feb 2024),
+so its tables are parsed as published. The site has moved these pages more than
+once, so each table has more than one known address, tried in order. A state
+that cannot be read is reported unavailable (its predictions are not expired). A
 page that loads but no longer has the expected table (columns, timestamps) is
 a format change, not "all normal": it is reported as such (``format_notes``)
 so a site redesign cannot silently clear river warnings.
@@ -35,9 +37,17 @@ from app.services.system.settings_service import setting
 
 MODEL = "jps-observed-v1"
 BASE = "https://publicinfobanjir.water.gov.my"
-# Per-state pages (site redesign, Oct 2026): /waterleveldata/<State name>.
-WATER_LEVEL_URL = BASE + "/waterleveldata/{state}"
-RAINFALL_URL = BASE + "/rainfalldata/{state}"
+# Known addresses of each per-state table, newest first ({code} = JPS state code,
+# {state} = name). The first is what the public pages load as of Nov 2026.
+WATER_LEVEL_URLS = (
+    BASE + "/aras-air/data-paras-air/aras-air-data/?state={code}&district=ALL&station=ALL&lang=en",
+    BASE + "/waterleveldata/{state}",
+)
+RAINFALL_URLS = (
+    BASE + "/wp-content/themes/shapely/agency/searchresultrainfall.php"
+           "?state={code}&district=ALL&station=ALL&loginStatus=0&language=en",
+    BASE + "/rainfalldata/{state}",
+)
 FAILED_RETRY_SECONDS = 2 * 60  # when every state failed, wait a little before retrying
 REFRESH_SECONDS = 10 * 60  # stations report every 15 min; do not hammer the public site
 STALE_HOURS = 3.0
@@ -50,6 +60,7 @@ STATES = {
     "PLS": "perlis", "KDH": "kedah", "PNG": "pulau pinang", "PRK": "perak", "SEL": "selangor",
     "WLH": "kuala lumpur", "PTJ": "putrajaya", "NSN": "negeri sembilan", "MLK": "melaka",
     "JHR": "johor", "PHG": "pahang", "TRG": "terengganu", "KEL": "kelantan", "SRK": "sarawak", "SAB": "sabah",
+    "WLP": "labuan",
 }
 # JPS state code → the state name used in the site's page URLs. Putrajaya has
 # no page of its own (its gauges are listed under Kuala Lumpur).
@@ -57,9 +68,8 @@ JPS_PAGE = {
     "PLS": "Perlis", "KDH": "Kedah", "PNG": "Pulau Pinang", "PRK": "Perak", "SEL": "Selangor",
     "WLH": "Wilayah Persekutuan Kuala Lumpur", "NSN": "Negeri Sembilan", "MLK": "Melaka",
     "JHR": "Johor", "PHG": "Pahang", "TRG": "Terengganu", "KEL": "Kelantan", "SRK": "Sarawak", "SAB": "Sabah",
-    "LBN": "Wilayah Persekutuan Labuan",
+    "WLP": "Wilayah Persekutuan Labuan",
 }
-STATES.setdefault("LBN", "labuan")
 LEVELS = ("ALERT", "WARNING", "DANGER")
 LEVEL_INTENSITY = {"ALERT": 1.0, "WARNING": 1.5, "DANGER": 2.0}
 
@@ -211,14 +221,23 @@ def _get(url: str) -> str:
 def _fetch_state(code: str) -> dict[str, Any]:
     now = datetime.now(MYT)
     out: dict[str, Any] = {"code": code, "levels": None, "rain": None, "format_changed": False}
-    for key, url, parse in (("levels", WATER_LEVEL_URL, parse_water_levels), ("rain", RAINFALL_URL, parse_rainfall)):
-        try:
-            out[key] = parse(_get(url.format(state=quote(JPS_PAGE[code]))), now)
-        except FormatChanged as exc:
+    for key, urls, parse in (("levels", WATER_LEVEL_URLS, parse_water_levels), ("rain", RAINFALL_URLS, parse_rainfall)):
+        changed: list[str] = []  # addresses that answered without the expected table, or are gone
+        for url in urls:
+            try:
+                out[key] = parse(_get(url.format(code=code, state=quote(JPS_PAGE[code]))), now)
+                break
+            except FormatChanged as exc:
+                changed.append(str(exc))
+            except Exception as exc:  # noqa: BLE001 — try the next address, else that state is unavailable
+                if getattr(getattr(exc, "response", None), "status_code", None) == 404:
+                    changed.append(f"{url}: not found")
+                else:
+                    logger.warning("JPS %s unavailable for %s: %s", key, code, exc)
+        if out[key] is None and len(changed) == len(urls):
             out["format_changed"] = True
-            logger.error("JPS page format changed for %s (%s): %s; readings treated as unavailable", code, key, exc)
-        except Exception as exc:  # noqa: BLE001 — that state is reported unavailable
-            logger.warning("JPS %s unavailable for %s: %s", key, code, exc)
+            logger.error("JPS page format or address changed for %s (%s): %s; readings treated as unavailable",
+                         code, key, "; ".join(changed))
     return out
 
 

@@ -147,6 +147,9 @@ RULES
    "Possibly false" or "Needs verification", mention it when discussing that incident.
 7. If an incident is part of a wider event whose declared level is below its spread
    ("under_declared"), point that out when relevant.
+8. "jkm_relief_centres_open_now_by_district" is JKM's official count of people in relief centres.
+   It only counts people who reached a centre, so it can be lower than the people affected, and
+   no centres listed does not mean there is no flood.
 """
 
 
@@ -169,7 +172,7 @@ def _fact(incident: dict[str, Any], field: str) -> Any:
 _EMPTY_CTX: dict[str, Any] = {
     "active": [], "critical": [], "unverified": [], "available_teams": [], "pending_requests": [],
     "low_inventory": [], "assessments": {}, "predictions": [], "scan": {}, "events": [], "missions": [],
-    "announcements": [], "unavailable": [],
+    "announcements": [], "relief_centres": [], "unavailable": [],
 }
 
 
@@ -182,6 +185,15 @@ def _safe(name: str, fn: Callable[[], Any], default: Any, unavailable: list[str]
         logger.warning("copilot: %s unavailable: %s", name, exc)
         unavailable.append(name)
         return default
+
+
+def _relief_centres() -> list[dict[str, Any]]:
+    from app.services.intelligence import relief_centres
+
+    found = relief_centres.centres()
+    if found is None:
+        raise RuntimeError("JKM feed unavailable")
+    return relief_centres.by_district(found)
 
 
 def _gather_context() -> dict[str, Any]:
@@ -205,6 +217,7 @@ def _gather_context() -> dict[str, Any]:
         "events": _safe("wider_events", intel.get_wider_events, [], unavailable),
         "missions": [redact(m) for m in _safe("rescue_missions", intel.get_active_missions, [], unavailable)],
         "announcements": _safe("public_broadcasts", lambda: intel.get_recent_announcements(_TOP_ITEMS), [], unavailable),
+        "relief_centres": _safe("jkm_relief_centres", _relief_centres, [], unavailable),
         "unavailable": unavailable,
     }
 
@@ -356,6 +369,12 @@ def compact_context(ctx: dict[str, Any]) -> str:
             {k: v for k, v in {"title": a.get("title"), "category": a.get("category"), "severity": a.get("severity"),
                                "target_state": a.get("target_state"), "issued_at": a.get("issued_at")}.items() if v}
             for a in (ctx.get("announcements") or [])[:_TOP_ITEMS]
+        ],
+        "jkm_relief_centres_open_now_by_district": [
+            {k: v for k, v in {"district": r["district"], "state": r["state"], "centres_open": r["open"],
+                               "victims_in_centres": r["victims"], "families": r["families"],
+                               "centres_nearly_full": r["nearly_full"] or None}.items() if v is not None}
+            for r in (ctx.get("relief_centres") or [])[:_TOP_INCIDENTS]
         ],
         "unavailable_sources": ctx.get("unavailable") or [],
         "available_teams": [
