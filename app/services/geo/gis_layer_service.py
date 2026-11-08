@@ -5,7 +5,7 @@ responses need validation (geometry inside Malaysia, attribute allow-list), and
 a short cache protects a development server we do not control.
 
 Layer facts below were verified against each layer's REST metadata on
-2026-10-10 (see doc/vanguard_ai_integration_audit.md). The PlanMalaysia CCTV
+2026-10-10. The PlanMalaysia CCTV
 layer is deliberately not proxied: it holds static camera positions only (no
 image or video URL field), so it gave officers nothing actionable.
 """

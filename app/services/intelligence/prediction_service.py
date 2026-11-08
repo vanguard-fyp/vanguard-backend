@@ -510,6 +510,13 @@ def list_current(limit: int = 50) -> list[dict[str, Any]]:
         ).data or []
     )
     rows = attach_history(rows)
+    # DOSM poverty and age figures for the district: context only, never the score.
+    from app.services.intelligence import district_profile
+
+    try:
+        district_profile.attach(rows)
+    except Exception as exc:  # noqa: BLE001 — context only; the predictions still list
+        logger.warning("district profile lookup failed: %s", exc)
     # JKM's open relief centres in the same districts: context only, never the score.
     from app.services.intelligence import relief_centres
 
