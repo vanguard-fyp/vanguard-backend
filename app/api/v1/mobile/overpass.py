@@ -16,8 +16,10 @@ import math
 from typing import Any
 
 import httpx
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse
+
+from app.core.security import get_authenticated_user
 
 router = APIRouter(prefix="/overpass", tags=["overpass"])
 
@@ -105,6 +107,7 @@ async def proxy_overpass(
     lng: float = Query(..., description="Centre longitude"),
     radius: int = Query(8000, ge=500, le=30000, description="Search radius in metres"),
     limit: int = Query(60, ge=1, le=200, description="Max result elements per amenity type"),
+    current_user: dict[str, Any] = Depends(get_authenticated_user),
 ) -> JSONResponse:
     """
     Fetch nearby emergency facilities via Nominatim (OSM geocoding API).

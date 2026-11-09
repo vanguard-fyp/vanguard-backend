@@ -29,7 +29,9 @@ def get_warehouses(
 
 
 @router.get("/{warehouse_id}", response_model=WarehouseResponse)
-def get_warehouse(warehouse_id: str) -> WarehouseResponse:
+def get_warehouse(
+    warehouse_id: str, current_user: Dict[str, Any] = Depends(require_permission("VIEW_ALL"))
+) -> WarehouseResponse:
     """Fetch details of a single strategic warehouse."""
     item = warehouse_service.get_warehouse(warehouse_id)
     return WarehouseResponse.model_validate(item)

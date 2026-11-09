@@ -1,5 +1,5 @@
 from typing import Any, Dict, List, Optional, cast
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 
 from app.models.analytics import (
@@ -9,9 +9,12 @@ from app.models.analytics import (
     MonthlyTrendItem,
     StateHeatmapItem,
 )
+from app.core.security import require_permission
 from app.services import analytics_service
 
-router = APIRouter(prefix="/analytics", tags=["Analytics & EOC Performance"])
+router = APIRouter(
+    prefix="/analytics", tags=["Analytics & EOC Performance"], dependencies=[Depends(require_permission("VIEW_ALL"))]
+)
 
 
 @router.get("/summary")

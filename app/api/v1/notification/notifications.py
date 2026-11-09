@@ -2,7 +2,7 @@ from typing import Any, Dict, List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from app.core.security import get_authenticated_user, require_approver, require_permission
+from app.core.security import get_sos_reporter, get_authenticated_user, require_approver, require_permission
 from app.models.common import SeverityLevel
 from app.models.notification import (
     NotificationCreate,
@@ -16,12 +16,17 @@ router = APIRouter(prefix="/notifications", tags=["Notifications & System Alerts
 
 
 @router.post("/register-device", response_model=Dict[str, Any], status_code=status.HTTP_201_CREATED)
-def register_device_token(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Register / upsert an FCM device token for push notification fan-out."""
+def register_device_token(
+    payload: Dict[str, Any],
+    current_user: Optional[Dict[str, Any]] = Depends(get_sos_reporter),
+) -> Dict[str, Any]:
+    """Register / upsert an FCM device token for push notification fan-out.
+    The owner comes from the verified token, never the request body; a device
+    with no valid sign-in is registered without an owner."""
     return mobile_service.register_device_token(
         token=payload.get("token") or payload.get("fcm_token") or "",
         platform=payload.get("platform", "android"),
-        user_id=payload.get("user_id") or payload.get("userId"),
+        user_id=str(current_user["id"]) if current_user else None,
         # Optional, with the citizen's consent: used to target area alerts.
         lat=payload.get("lat"),
         lng=payload.get("lng"),

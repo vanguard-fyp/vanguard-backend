@@ -30,7 +30,7 @@ from app.services.incident import media_service
 from app.services.intelligence import pipeline as analysis_pipeline
 from app.services.intelligence import repository as assessment_repo
 from app.services.intelligence.contract import IncidentAssessment
-from app.core.security import get_current_user, get_authenticated_user, get_sos_reporter, require_roles, require_permission
+from app.core.security import ROLE_PERMISSIONS, get_current_user, get_authenticated_user, get_sos_reporter, require_roles, require_permission
 
 router = APIRouter(prefix="/incidents", tags=["Incidents & Situational Intelligence"])
 
@@ -174,6 +174,16 @@ def update_assistance_request_status(
 
 # ─── Incidents ────────────────────────────────────────────────────────────────
 
+def _visible_to(row: Dict[str, Any], viewer: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Incidents are public; who reported one is not. Reporter details stay with
+    officers and the reporter themself."""
+    granted = ROLE_PERMISSIONS.get(str((viewer or {}).get("role")), set())
+    own = viewer is not None and str(row.get("reported_by_user_id")) == str(viewer.get("id"))
+    if own or "VIEW_ALL" in granted or "SUPERADMIN" in granted:
+        return row
+    return {**row, "reporter_name": None, "reporter_contact": None}
+
+
 @router.get("", response_model=Union[List[IncidentResponse], Page[IncidentResponse]])
 def list_incidents(
     severity: Optional[str] = Query(None, description="Filter by severity (Critical, High, Medium, Low)"),
@@ -185,6 +195,7 @@ def list_incidents(
     disaster_type: Optional[str] = Query(None, description="Disaster type name, e.g. Flood (paginated mode)"),
     limit: int = Query(DEFAULT_PAGE_LIMIT, ge=1, le=MAX_PAGE_LIMIT),
     offset: int = Query(0, ge=0),
+    viewer: Optional[Dict[str, Any]] = Depends(get_sos_reporter),
 ) -> Union[List[IncidentResponse], Page[IncidentResponse]]:
     """List incidents. Legacy clients (mobile) get a plain array; pass
     ``paginated=true`` for a server-side page ordered by occurred_at desc, id desc."""
@@ -194,10 +205,11 @@ def list_incidents(
             district=district, search=search, active_only=active_only, disaster_type=disaster_type,
         )
         return Page[IncidentResponse](
-            items=[IncidentResponse.model_validate(r) for r in rows], total=total, limit=limit, offset=offset
+            items=[IncidentResponse.model_validate(_visible_to(r, viewer)) for r in rows],
+            total=total, limit=limit, offset=offset,
         )
     incidents = incident_service.list_incidents(severity=severity, status_filter=status, district=district)
-    return [IncidentResponse.model_validate(item) for item in incidents]
+    return [IncidentResponse.model_validate(_visible_to(item, viewer)) for item in incidents]
 
 
 def _analysis_ref(model: Optional[IncidentAssessment]) -> Optional[IncidentAnalysisRef]:
@@ -348,10 +360,12 @@ def reassess_incident(
 
 
 @router.get("/{incident_id}", response_model=IncidentResponse)
-def get_incident(incident_id: str) -> IncidentResponse:
+def get_incident(
+    incident_id: str, viewer: Optional[Dict[str, Any]] = Depends(get_sos_reporter)
+) -> IncidentResponse:
     """Retrieve single incident details by ID."""
     incident = incident_service.get_incident_by_id(incident_id)
-    return IncidentResponse.model_validate(incident)
+    return IncidentResponse.model_validate(_visible_to(incident, viewer))
 
 
 def _incident_public_id(incident_id: str) -> str:
@@ -364,13 +378,17 @@ def _incident_public_id(incident_id: str) -> str:
 
 
 @router.get("/{incident_id}/logs", response_model=List[Dict[str, Any]])
-def get_incident_logs(incident_id: str) -> List[Dict[str, Any]]:
+def get_incident_logs(
+    incident_id: str, current_user: Dict[str, Any] = Depends(require_permission("VIEW_ALL"))
+) -> List[Dict[str, Any]]:
     """Retrieve the full operational audit log for a specific incident."""
     return incident_service.get_incident_logs(incident_id)
 
 
 @router.get("/{incident_id}/sitrep-pdf")
-def export_incident_sitrep_pdf(incident_id: str) -> StreamingResponse:
+def export_incident_sitrep_pdf(
+    incident_id: str, current_user: Dict[str, Any] = Depends(require_permission("VIEW_ALL"))
+) -> StreamingResponse:
     """Generate and download official Malaysian NADMA Situational Report (SITREP) PDF."""
     from fastapi.responses import StreamingResponse
     from app.services.export_service import generate_sitrep_pdf
@@ -384,7 +402,9 @@ def export_incident_sitrep_pdf(incident_id: str) -> StreamingResponse:
 
 
 @router.get("/{incident_id}/sitrep-poster")
-def export_incident_sitrep_poster(incident_id: str) -> StreamingResponse:
+def export_incident_sitrep_poster(
+    incident_id: str, current_user: Dict[str, Any] = Depends(require_permission("VIEW_ALL"))
+) -> StreamingResponse:
     """Generate and download creative AI Emergency Disaster Advisory & Warning Poster PDF."""
     from fastapi.responses import StreamingResponse
     from app.services.export_service import generate_sitrep_poster
