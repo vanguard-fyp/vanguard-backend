@@ -30,6 +30,7 @@ I/O (``collect``) is separated from the pure functions so each is unit-tested.
 
 from __future__ import annotations
 
+import statistics
 import threading
 import time
 
@@ -140,6 +141,7 @@ FAMILY_RADIUS_KM = {
     "flood": 2.0, "flash_flood": 1.5, "landslide": 0.5, "storm": 3.0, "haze": 10.0, "fire": 2.0,
     "drought": 15.0, "earthquake": 10.0, "volcano": 10.0, "structural": 1.0, "other": 1.0,
 }
+RIVER_SEARCH_DEG = 0.1  # about 11 km
 DROUGHT_RIVER_DAYS = 30  # recent window for "usual" river flow
 FIRE_RADIUS_KM = 15.0
 LOW_FLOW_RATIO = 0.6
@@ -209,6 +211,35 @@ def _cached_fetch(name: str, lat: float, lng: float, fn: Callable[[], Any]) -> A
     return value
 
 
+def _river_near(lat: float, lng: float, past_days: int) -> Any:
+    """River flow at the point. The river model has no cell at many coastal and small-stream
+    points, so fall back to the district's main river, then the largest river close by.
+    ``extra["read_at"]`` says when the reading is not from the point itself."""
+    from agent.tools import weather
+    from app.services.geo import administrative_area_service as aas
+    from app.services.intelligence import climatology
+
+    river = weather.get_river_discharge(lat, lng, past_days=past_days)
+    if river is not None:
+        return river
+    area = aas.resolve_area_for_point(lat, lng)
+    main = climatology.river_point(area.get("id")) if area else None
+    if main is not None:
+        river = weather.get_river_discharge(main[0], main[1], past_days=past_days)
+        if river is not None:
+            river.extra["read_at"] = "the district's main river"
+            return river
+    step = RIVER_SEARCH_DEG
+    ring = [(lat + a * step, lng + b * step) for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b]
+    nearby = weather.get_river_discharge_batch(ring, past_days=past_days) or []
+    found = [r for r in nearby if r is not None]
+    if not found:
+        return None
+    best = max(found, key=lambda r: statistics.median(v for v in r.discharge_m3s if v is not None))
+    best.extra["read_at"] = "the nearest modelled river (about 11 km away)"
+    return best
+
+
 def _fetchers(family: str, needs: tuple[str, ...], lat: float, lng: float, hours: int) -> dict[str, Callable[[], Any]]:
     from agent.tools import disaster, weather
 
@@ -218,10 +249,8 @@ def _fetchers(family: str, needs: tuple[str, ...], lat: float, lng: float, hours
     if "conditions" in needs:
         jobs["conditions"] = lambda: weather.get_hourly_conditions(lat, lng, hours)
     if "river" in needs:
-        jobs["river"] = (
-            (lambda: weather.get_river_discharge(lat, lng, past_days=DROUGHT_RIVER_DAYS))
-            if family == "drought" else (lambda: weather.get_river_discharge(lat, lng))
-        )
+        days = DROUGHT_RIVER_DAYS if family == "drought" else 7
+        jobs["river"] = lambda: _river_near(lat, lng, days)
     if "pm25" in needs:
         jobs["pm25"] = lambda: weather.get_pm25_series(lat, lng)
     if "hotspots" in needs:
@@ -560,6 +589,7 @@ def observations(
         low = min(future, key=lambda x: x[1]) if future else None
         median = past[len(past) // 2] if past else None
         obs["river_discharge"] = {
+            **({"read_at": inputs.river.extra["read_at"]} if inputs.river.extra.get("read_at") else {}),
             "today_m3s": today,
             "recent_median_m3s": median,
             "recent_days": rv.today_index,
@@ -665,6 +695,8 @@ def evidence_items(family: str, inputs: HazardInputs, obs: dict[str, Any], retri
                       f"forecast low {rv['forecast_low_m3s']} m³/s")
         elif rv:
             detail = f"today {rv['today_m3s']} m³/s, forecast peak {rv['forecast_peak_m3s']} m³/s on {rv['forecast_peak_date']}"
+        if rv and detail and rv.get("read_at"):
+            detail += f" (read at {rv['read_at']})"
         items.append(EvidenceItem(
             key="river_discharge",
             label="River flow vs usual (low-flow check)" if drought else "River discharge (water level proxy)",

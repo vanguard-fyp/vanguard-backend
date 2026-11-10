@@ -117,13 +117,55 @@ def list_users() -> List[Dict[str, Any]]:
         )
 
 
+def _invite_redirect() -> str:
+    from app.core.config import settings
+
+    return f"{settings.FRONTEND_URL.rstrip('/')}/set-password"
+
+
+def _send_invite(supabase: Any, email: str, name: str) -> str:
+    """Email a Supabase Auth invite and return the auth user id.
+
+    The officer opens the link and chooses their own password; the admin never
+    sets or sees it. Re-inviting someone who has not accepted yet sends a fresh link.
+    """
+    try:
+        res = supabase.auth.admin.invite_user_by_email(
+            email, {"redirect_to": _invite_redirect(), "data": {"name": name}}
+        )
+    except Exception as e:
+        msg = str(e)
+        logger.warning(f"Supabase invite failed for {email}: {msg}")
+        if "already been registered" in msg.lower():
+            raise HTTPException(status_code=409, detail="This email already has an active sign-in account.")
+        if "rate limit" in msg.lower():
+            raise HTTPException(status_code=429, detail="Too many invite emails sent. Try again later.")
+        raise HTTPException(status_code=502, detail="The invite email could not be sent.")
+    uid = get_auth_field(getattr(res, "user", None), "id")
+    if not uid:
+        raise HTTPException(status_code=502, detail="The invite email could not be sent.")
+    return str(uid)
+
+
 def create_user(payload: UserCreate, creator_name: str = "Admin") -> Dict[str, Any]:
-    """Create a new user account / officer profile."""
+    """Create an officer profile and email them an invite to set their password.
+
+    The ``public.users`` row takes the Supabase Auth user's id, because sign-in
+    looks the profile up by that id. If saving the profile fails, the auth user
+    is removed again so the email can be reused.
+    """
     supabase = require_supabase()
+    email = payload.email.strip().lower()
+    existing = supabase.table("users").select("id").ilike("email", email).limit(1).execute()
+    if existing.data:
+        raise HTTPException(status_code=409, detail="A user with this email already exists.")
+
+    auth_id = _send_invite(supabase, email, payload.name)
     try:
         new_user = {
+            "id": auth_id,
+            "email": email,
             "name": payload.name,
-            "email": payload.email,
             "agency": payload.agency,
             "role": payload.role,
             "status": payload.status,
@@ -136,13 +178,39 @@ def create_user(payload: UserCreate, creator_name: str = "Admin") -> Dict[str, A
         if not res.data:
             raise HTTPException(status_code=500, detail="Failed to create user in database")
         created = res.data[0]
-        logger.info(f"User {created['id']} ({payload.name}) created by {creator_name}")
+        logger.info(f"User {created['id']} ({payload.name}) invited by {creator_name}")
         return cast(Dict[str, Any], created)
-    except HTTPException:
-        raise
     except Exception as e:
         logger.error(f"Supabase user create error: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        try:
+            supabase.auth.admin.delete_user(auth_id)
+        except Exception as de:
+            logger.warning(f"Could not remove auth user {auth_id} after failed create: {de}")
+        if isinstance(e, HTTPException):
+            raise
+        raise HTTPException(status_code=500, detail="The user could not be saved.")
+
+
+def resend_invite(user_id: str, actor_name: str = "Admin") -> None:
+    """Send a fresh invite to an officer who has not set a password yet."""
+    supabase = require_supabase()
+    rows = supabase.table("users").select("id,email,name").eq("id", user_id).limit(1).execute().data or []
+    if not rows:
+        raise HTTPException(status_code=404, detail="User not found")
+    row = cast(Dict[str, Any], rows[0])
+    try:
+        auth_user = getattr(supabase.auth.admin.get_user_by_id(user_id), "user", None)
+    except Exception:
+        auth_user = None
+    if auth_user is None:
+        raise HTTPException(
+            status_code=409,
+            detail="This profile has no sign-in account. Delete it and create the user again.",
+        )
+    if get_auth_field(auth_user, "last_sign_in_at"):
+        raise HTTPException(status_code=409, detail="This user has already set a password and signed in.")
+    _send_invite(supabase, str(row["email"]), str(row.get("name") or ""))
+    logger.info(f"Invite re-sent to user {user_id} by {actor_name}")
 
 
 def update_user(user_id: str, payload: UserUpdate, actor_name: str = "Admin") -> Dict[str, Any]:
@@ -177,6 +245,12 @@ def delete_user(user_id: str, actor_name: str = "Admin") -> None:
     except Exception as e:
         logger.error(f"Supabase user delete error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+    # Remove the sign-in account too, so the person can no longer sign in and
+    # the email can be invited again. Older profiles may have none.
+    try:
+        supabase.auth.admin.delete_user(user_id)
+    except Exception as e:
+        logger.info(f"No auth account removed for user {user_id}: {e}")
 
 
 import uuid

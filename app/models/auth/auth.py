@@ -7,6 +7,13 @@ class LoginRequest(BaseModel):
     password: str = "password"
 
 
+class SetPasswordRequest(BaseModel):
+    """An invited officer choosing their password (token comes from the invite link)."""
+
+    access_token: str = Field(min_length=20, description="Supabase access token from the invite link")
+    password: str = Field(min_length=8, max_length=72)
+
+
 class RefreshTokenRequest(BaseModel):
     refresh_token: str = Field(description="Signed JWT refresh token")
 

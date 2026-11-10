@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     # CORS origins as comma-separated or list
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
 
+    # Where the web dashboard runs. Invite emails send new officers to
+    # {FRONTEND_URL}/set-password; add that URL to Supabase Auth → URL
+    # Configuration → Redirect URLs or Supabase falls back to the Site URL.
+    FRONTEND_URL: str = "http://localhost:5173"
+
     # Supabase credentials
     SUPABASE_URL: str = Field(default="")
     SUPABASE_KEY: str = Field(default="")

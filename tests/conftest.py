@@ -207,6 +207,7 @@ def externals(monkeypatch):
     clear_fetch_cache()
     monkeypatch.setattr("agent.tools.weather.get_hourly_conditions", lambda lat, lng, hours=72: state["conditions"])
     monkeypatch.setattr("agent.tools.weather.get_river_discharge", lambda lat, lng, **_: state["river"])
+    monkeypatch.setattr("agent.tools.weather.get_river_discharge_batch", lambda points, **_: None)
     monkeypatch.setattr("agent.tools.weather.get_pm25_series", lambda lat, lng, **_: state["pm25"])
     monkeypatch.setattr(routing, "get_route", lambda a, b: RouteData(distance_km=3.2, duration_min=7.5, points=[]))
     monkeypatch.setattr("agent.tools.gis.accessibility.get_route", lambda a, b: RouteData(distance_km=3.2, duration_min=7.5, points=[]))

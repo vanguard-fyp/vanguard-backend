@@ -603,6 +603,67 @@ def _release_teams_if_idle(supabase: Any, team_ids: List[str], mission_id_to_exc
             logger.warning(f"Could not release rescue team {tid}: {e}")
 
 
+_WAITING_ASSIGNMENTS = ["Assigned", "Accepted"]
+_ACTIVE_ASSIGNMENTS = [*_WAITING_ASSIGNMENTS, "En Route", "On Scene"]
+
+
+def _send_waiting_teams(supabase: Any, mission_id: str) -> List[str]:
+    """Mission-level move: only teams still waiting go En Route (never Withdrawn or Completed)."""
+    rows = (supabase.table("mission_assignments").select("team_id").eq("mission_id", mission_id)
+            .in_("status", _WAITING_ASSIGNMENTS).execute()).data or []
+    team_ids = [r["team_id"] for r in rows if r.get("team_id")]
+    if team_ids:
+        (supabase.table("mission_assignments").update({"status": "En Route"}).eq("mission_id", mission_id)
+         .in_("status", _WAITING_ASSIGNMENTS).execute())
+        supabase.table("rescue_teams").update({"status": "En Route"}).in_("id", team_ids).execute()
+    return team_ids
+
+
+def mobilize_team(mission_id: str, team_id: str, current_user: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Send ONE team of a mission En Route; the other teams keep their own status.
+    The mission becomes In Progress when its first team moves."""
+    supabase = require_supabase()
+    existing = _find_mission_row(supabase, mission_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail=f"Mission {mission_id} not found")
+    real_id = existing["id"]
+    if existing.get("status") not in ("Pending", "In Progress"):
+        raise HTTPException(status_code=409, detail=f"This mission is {existing.get('status')}; its teams cannot be mobilized")
+    rows = (supabase.table("mission_assignments").select("*").eq("mission_id", real_id)
+            .eq("team_id", team_id).limit(1).execute()).data or []
+    if not rows:
+        raise HTTPException(status_code=404, detail="This team is not assigned to the mission")
+    assignment = rows[0]
+    if assignment.get("status") not in _WAITING_ASSIGNMENTS:
+        raise HTTPException(status_code=409, detail=f"This team is already {assignment.get('status')}")
+    moved = (supabase.table("mission_assignments").update({"status": "En Route"}).eq("id", assignment["id"])
+             .eq("status", assignment["status"]).execute()).data
+    if not moved:
+        raise HTTPException(status_code=409, detail="This team changed while you were working; refresh and try again")
+    team_rows = supabase.table("rescue_teams").update({"status": "En Route"}).eq("id", team_id).execute().data or []
+    now_iso = get_myr_now_iso()
+    if existing.get("status") == "Pending":
+        supabase.table("missions").update({"status": "In Progress", "updated_at": now_iso}).eq("id", real_id).execute()
+    if existing.get("incident_id"):
+        name = team_rows[0].get("name") if team_rows else "A team"
+        user = current_user or {}
+        try:
+            supabase.table("incident_logs").insert({
+                "incident_id": existing["incident_id"],
+                "actor_user_id": user.get("id") if user.get("auth_source") != "dev_fallback" else None,
+                "actor_name_snapshot": user.get("name") or "EOC Rescue Coordinator",
+                "actor_role_snapshot": user.get("role") or "Rescue Coordinator",
+                "actor_agency_snapshot": user.get("agency") or "NADMA EOC",
+                "action": "Team Mobilized",
+                "detail": f"{name} is en route ({existing.get('display_id') or existing.get('title', 'Mission')})",
+                "logged_at": now_iso,
+            }).execute()
+        except Exception as log_err:
+            logger.warning(f"Team mobilize log error: {log_err}")
+    clear_cache()
+    return get_mission(str(real_id))
+
+
 def update_mission_status(
     mission_id: str, new_status: str, current_user: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
@@ -631,18 +692,20 @@ def update_mission_status(
             assigned_team_ids = [existing["assigned_team_id"]]
 
         if new_status.strip().lower() in ("completed", "resolved"):
-            supabase.table("mission_assignments").update({"status": "Completed"}).eq("mission_id", real_id).execute()
+            (supabase.table("mission_assignments").update({"status": "Completed"}).eq("mission_id", real_id)
+             .in_("status", _ACTIVE_ASSIGNMENTS).execute())
             _release_teams_if_idle(supabase, assigned_team_ids, mission_id_to_exclude=real_id)
         elif new_status.strip().lower() in ("aborted", "cancelled"):
-            supabase.table("mission_assignments").update({"status": "Withdrawn"}).eq("mission_id", real_id).execute()
+            (supabase.table("mission_assignments").update({"status": "Withdrawn"}).eq("mission_id", real_id)
+             .in_("status", _ACTIVE_ASSIGNMENTS).execute())
             _release_teams_if_idle(supabase, assigned_team_ids, mission_id_to_exclude=real_id)
         elif new_status.strip().lower() in ("in progress", "en route"):
-            supabase.table("mission_assignments").update({"status": "En Route"}).eq("mission_id", real_id).execute()
-            if assigned_team_ids:
-                supabase.table("rescue_teams").update({"status": "En Route"}).in_("id", assigned_team_ids).execute()
-                logger.info(f"Updated rescue teams {assigned_team_ids} status to En Route for mission {real_id}")
+            if existing.get("status") != new_status:  # already In Progress: each team moves on its own
+                moved_ids = _send_waiting_teams(supabase, real_id)
+                logger.info(f"Updated rescue teams {moved_ids} status to En Route for mission {real_id}")
         elif new_status.strip().lower() == "pending":
-            supabase.table("mission_assignments").update({"status": "Assigned"}).eq("mission_id", real_id).execute()
+            (supabase.table("mission_assignments").update({"status": "Assigned"}).eq("mission_id", real_id)
+             .in_("status", _ACTIVE_ASSIGNMENTS).execute())
             if assigned_team_ids:
                 supabase.table("rescue_teams").update({"status": "Deployed"}).in_("id", assigned_team_ids).execute()
 
@@ -741,20 +804,16 @@ def update_mission(mission_id: str, payload: MissionUpdate) -> Dict[str, Any]:
 
         if data.get("status") in ("Completed", "Aborted"):
             assignment_status = "Completed" if data["status"] == "Completed" else "Withdrawn"
-            supabase.table("mission_assignments").update({"status": assignment_status}).eq("mission_id", real_id).execute()
+            (supabase.table("mission_assignments").update({"status": assignment_status}).eq("mission_id", real_id)
+             .in_("status", _ACTIVE_ASSIGNMENTS).execute())
             assign_res = supabase.table("mission_assignments").select("team_id").eq("mission_id", real_id).execute()
             assigned_team_ids = [a["team_id"] for a in (assign_res.data or []) if a.get("team_id")]
             if not assigned_team_ids and existing.get("assigned_team_id"):
                 assigned_team_ids = [existing["assigned_team_id"]]
             _release_teams_if_idle(supabase, assigned_team_ids, mission_id_to_exclude=real_id)
-        elif str(data.get("status", "")).strip().lower() in ("in progress", "en route"):
-            supabase.table("mission_assignments").update({"status": "En Route"}).eq("mission_id", real_id).execute()
-            assign_res = supabase.table("mission_assignments").select("team_id").eq("mission_id", real_id).execute()
-            assigned_team_ids = [a["team_id"] for a in (assign_res.data or []) if a.get("team_id")]
-            if not assigned_team_ids and existing.get("assigned_team_id"):
-                assigned_team_ids = [existing["assigned_team_id"]]
-            if assigned_team_ids:
-                supabase.table("rescue_teams").update({"status": "En Route"}).in_("id", assigned_team_ids).execute()
+        elif (str(data.get("status", "")).strip().lower() in ("in progress", "en route")
+              and existing.get("status") != data["status"]):  # the edit form re-sends the status on every save
+            _send_waiting_teams(supabase, real_id)
 
         clear_cache()
         enriched = _enrich_missions_with_teams_and_incident(supabase, res.data)

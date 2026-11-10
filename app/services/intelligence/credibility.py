@@ -6,9 +6,12 @@ a suggestion for the reviewing officer.
 
 Signals (each adds or removes points from a neutral 50):
 
-* **Source** — shown for context but NOT scored for people: an officer's or a
-  citizen's word is not evidence by itself. Only automatic sensor / telemetry
-  reports (measurements) add points.
+* **Source** — an incident entered by an officer adds some points (a trained,
+  accountable reporter), a sensor / telemetry reading adds more. A citizen's
+  report, including one an officer only relayed, adds none.
+* **Early warning** — a recent Vanguard warning for the same hazard and district.
+  A forecast warning does not add to "Conditions" when those already support the
+  report, because both come from the same weather data.
 * **Corroboration** — other open reports of the same hazard within 5 km and
   48 h of this one.
 * **Conditions** — whether measured/forecast conditions fit the claimed hazard
@@ -37,7 +40,11 @@ from pydantic import BaseModel, Field
 
 from app.core.logger import logger
 
-CREDIBILITY_VERSION = "credibility-v1"
+CREDIBILITY_VERSION = "credibility-v2"
+
+_OFFICER_POINTS = 10
+_EARLY_WARNING_POINTS = 15
+_EARLY_WARNING_HOURS = 72
 
 _CORROBORATION_KM = 5.0
 _CORROBORATION_HOURS = 48
@@ -116,11 +123,56 @@ def _source_signal(supabase: Any, incident: dict[str, Any]) -> tuple[dict[str, A
     sensor = any(k in source.lower() for k in _SENSOR_SOURCES) and not uid
     if sensor:
         return _signal("source", "Sensor reading", 20, f"Raised by an automatic sensor / telemetry feed ({source})."), True
+    if "citizen" in source.lower() and officer:
+        return _signal("source", "Citizen report relayed by an officer", 0,
+                       f"Entered by {role} on behalf of a member of the public."), True
     if officer or (official_source and role != "Citizen Reporter"):
         who = f"{role}" if officer else source
-        return _signal("source", "Reported by an officer", 0,
-                       f"Entered by {who}. Who reported it is not scored; only checkable facts are."), True
+        return _signal("source", "Reported by an officer", _OFFICER_POINTS, f"Entered by {who}."), True
     return _signal("source", "Citizen report", 0, f"Submitted by a member of the public (source: {source or 'n/a'})."), False
+
+
+def _early_warning_signal(
+    supabase: Any, incident: dict[str, Any], family: str, conditions: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    """A recent early warning for the same hazard and district (active, or promoted to this report)."""
+    from app.services.intelligence.hazard_evidence import hazard_family
+    from app.services.intelligence.official_warnings import _norm
+
+    state = incident.get("state")
+    names = {_norm(d) for d in (incident.get("district"), incident.get("administrative_district")) if d}
+    if not state or not names:
+        return None
+    try:
+        rows = (supabase.table("hazard_predictions")
+                .select("hazard_type, state, district, signals, hazard_score, generated_at")
+                .eq("state", state).in_("status", ["active", "promoted"]).execute()).data or []
+    except Exception as exc:  # noqa: BLE001 — absence is never a penalty
+        logger.debug("credibility: early warning lookup failed: %s", exc)
+        return None
+    now = _ts(incident.get("occurred_at")) or datetime.now(timezone.utc)
+    rain = ("flood", "flash_flood")
+    best: dict[str, Any] | None = None
+    for p in rows:
+        kind = hazard_family(p.get("hazard_type"))
+        if kind != family and not (kind in rain and family in rain):
+            continue
+        made = _ts(p.get("generated_at"))
+        if made is None or abs((now - made).total_seconds()) > _EARLY_WARNING_HOURS * 3600:
+            continue
+        signals = p.get("signals") or {}
+        covered = {_norm(d) for d in (signals.get("districts_affected") or [p.get("district")]) if d}
+        if covered & names and (best is None or (p.get("hazard_score") or 0) > (best.get("hazard_score") or 0)):
+            best = p
+    if best is None:
+        return None
+    observed = (best.get("signals") or {}).get("basis") == "observed"
+    what = "JPS gauges measured" if observed else "Vanguard forecast"
+    detail = f"{what} {best.get('hazard_type')} here (hazard score {best.get('hazard_score')}/100)."
+    if not observed and conditions is not None and int(conditions["points"]) > 0:
+        return _signal("early_warning", "Early warning for this area", 0,
+                       detail + " Not added again: it uses the same weather data as the conditions check.")
+    return _signal("early_warning", "Early warning for this area", _EARLY_WARNING_POINTS, detail)
 
 
 def _corroboration_signal(supabase: Any, incident: dict[str, Any], family: str) -> dict[str, Any]:
@@ -424,8 +476,10 @@ def assess_credibility(supabase: Any, incident: dict[str, Any], family: str, haz
         source_sig, is_official = _source_signal(supabase, incident)
         signals.append(source_sig)
         signals.append(_corroboration_signal(supabase, incident, family))
+        conditions = _conditions_signal(family, hazard_obs or {})
         for sig in (
-            _conditions_signal(family, hazard_obs or {}),
+            conditions,
+            _early_warning_signal(supabase, incident, family, conditions),
             _history_signal(supabase, incident, is_official),
             _detail_signal(incident, len(incident.get("media_urls") or [])),
         ):

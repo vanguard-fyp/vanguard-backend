@@ -18,6 +18,8 @@ from datetime import UTC, datetime
 from collections.abc import Callable
 from typing import Any
 
+import time
+
 import httpx
 
 from app.core.logger import logger
@@ -120,32 +122,42 @@ def get_hourly_conditions(lat: float, lng: float, hours: int = 72) -> HourlyCond
         return None
 
 
+_BATCH_RETRY_SECONDS = 3.0
+
+
 def _batched(
     points: list[tuple[float, float]],
     url: str,
     params_for: Callable[[str, str], dict[str, Any]],
     parse: Callable[[dict[str, Any]], Any],
 ) -> list[Any] | None:
-    """Multi-location requests (Open-Meteo accepts comma lists). None when the service is down."""
+    """Multi-location requests (Open-Meteo accepts comma lists). None only when every request
+    failed; a request that fails twice leaves just its own locations empty."""
     out: list[Any] = []
-    try:
-        with httpx.Client(timeout=30.0) as client:
-            for i in range(0, len(points), _BATCH):
-                chunk = points[i:i + _BATCH]
-                resp = client.get(url, params=params_for(
-                    ",".join(f"{la:.4f}" for la, _ in chunk), ",".join(f"{lo:.4f}" for _, lo in chunk)))
-                resp.raise_for_status()
-                body = resp.json()
-                items = body if isinstance(body, list) else [body]
-                for j in range(len(chunk)):
-                    try:
-                        out.append(parse(items[j]) if j < len(items) else None)
-                    except Exception:  # noqa: BLE001 — one bad location never drops the rest
-                        out.append(None)
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("batch request to %s failed: %s", url, exc)
-        return None
-    return out
+    answered = False
+    with httpx.Client(timeout=30.0) as client:
+        for i in range(0, len(points), _BATCH):
+            chunk = points[i:i + _BATCH]
+            body: Any = None
+            for attempt in range(2):
+                try:
+                    resp = client.get(url, params=params_for(
+                        ",".join(f"{la:.4f}" for la, _ in chunk), ",".join(f"{lo:.4f}" for _, lo in chunk)))
+                    resp.raise_for_status()
+                    body = resp.json()
+                    answered = True
+                    break
+                except Exception as exc:  # noqa: BLE001
+                    logger.warning("batch request to %s failed (attempt %d): %s", url, attempt + 1, exc)
+                    if attempt == 0:
+                        time.sleep(_BATCH_RETRY_SECONDS)
+            items = body if isinstance(body, list) else ([body] if body is not None else [])
+            for j in range(len(chunk)):
+                try:
+                    out.append(parse(items[j]) if j < len(items) else None)
+                except Exception:  # noqa: BLE001 — one bad location never drops the rest
+                    out.append(None)
+    return out if answered else None
 
 
 def get_hourly_conditions_batch(points: list[tuple[float, float]], hours: int = 72) -> list[HourlyConditions | None] | None:

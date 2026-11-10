@@ -3,7 +3,13 @@ from typing import Any, Dict
 
 from fastapi import HTTPException, status
 
-from app.models.auth import LoginRequest, RefreshTokenRequest, TokenRefreshResponse, TokenResponse
+from app.models.auth import (
+    LoginRequest,
+    RefreshTokenRequest,
+    SetPasswordRequest,
+    TokenRefreshResponse,
+    TokenResponse,
+)
 from app.core.database import new_auth_client
 from app.services.base import require_supabase
 from app.core.logger import logger
@@ -40,6 +46,44 @@ def _enrich_user_from_db(supabase: Any, user_id: str) -> Dict[str, Any] | None:
     except Exception as e:
         logger.warning(f"Could not enrich user profile from DB: {e}")
     return None
+
+
+def set_invited_password(payload: SetPasswordRequest) -> Dict[str, str]:
+    """Let an invited officer choose their password.
+
+    The access token from the invite link proves they own the email. Only
+    people with a staff profile in ``public.users`` can use this, and the
+    password is set on their own auth account (the token's user), never another.
+    """
+    supabase = require_supabase()
+    try:
+        auth_user = getattr(supabase.auth.get_user(payload.access_token), "user", None)
+    except Exception as e:
+        logger.info(f"Invite token rejected: {e}")
+        auth_user = None
+    user_id = getattr(auth_user, "id", None)
+    if not user_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="This invite link is invalid or has expired. Ask your administrator to resend it.",
+        )
+    profile = _enrich_user_from_db(supabase, str(user_id))
+    if profile is None:
+        raise HTTPException(status_code=403, detail="Your account is not registered in the system.")
+    if profile.get("status") != "Active":
+        raise HTTPException(status_code=403, detail="This account is inactive.")
+    try:
+        supabase.auth.admin.update_user_by_id(str(user_id), {"password": payload.password})
+    except Exception as e:
+        logger.warning(f"Setting password failed for {user_id}: {e}")
+        msg = str(e).lower()
+        detail = (
+            "Choose a stronger password." if "password" in msg and ("weak" in msg or "short" in msg)
+            else "Your password could not be saved. Try again."
+        )
+        raise HTTPException(status_code=400, detail=detail)
+    logger.info(f"Invited user {user_id} set their password")
+    return {"email": str(profile.get("email") or ""), "status": "ok"}
 
 
 def login_officer(payload: LoginRequest) -> TokenResponse:

@@ -147,6 +147,16 @@ def add_teams_to_mission(
     return MissionResponse.model_validate(mission_service.get_mission(str(existing["id"])))
 
 
+@router.patch("/{mission_id}/teams/{team_id}/mobilize", response_model=MissionResponse)
+def mobilize_team(
+    mission_id: str,
+    team_id: str,
+    current_user: Dict[str, Any] = Depends(require_permission("MANAGE_MISSIONS")),
+) -> MissionResponse:
+    """Send one team En Route. The mission's other teams are not changed."""
+    return MissionResponse.model_validate(mission_service.mobilize_team(mission_id, team_id, current_user=current_user))
+
+
 @router.patch("/{mission_id}/status", response_model=MissionResponse)
 def update_mission_status(
     mission_id: str,

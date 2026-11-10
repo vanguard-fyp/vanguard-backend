@@ -622,6 +622,8 @@ CREATE TABLE IF NOT EXISTS assistance_requests (
         -- The phone's ID for this SOS: however many routes deliver it (a flood
         -- sensor, the phone's own queue), officers see one request.
         client_request_id UUID,
+        -- Why an officer closed this SOS without (or after) sending a team.
+        closure_reason TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

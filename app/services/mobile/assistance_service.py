@@ -197,11 +197,35 @@ def create_assistance_request(
         raise HTTPException(status_code=503, detail="SOS requests are temporarily unavailable")
 
 
+def _has_team_on_scene(supabase: Any, incident_id: str) -> bool:
+    """Whether a live mission with a committed team is working this incident."""
+    missions = (supabase.table("missions").select("id").eq("incident_id", incident_id)
+                .in_("status", ["Pending", "In Progress"]).execute()).data or []
+    if not missions:
+        return False
+    teams = (supabase.table("mission_assignments").select("id").in_("mission_id", [m["id"] for m in missions])
+             .in_("status", ["Assigned", "Accepted", "En Route", "On Scene"]).limit(1).execute()).data
+    return bool(teams)
+
+
+def _apply_sos_update(supabase: Any, row_id: Any, old_status: str, update: Dict[str, Any]) -> Any:
+    try:
+        return supabase.table("assistance_requests").update(update).eq("id", row_id).eq("status", old_status).execute()
+    except Exception as exc:
+        if "closure_reason" not in str(exc):
+            raise
+        # The migration adding this column has not been applied yet: never block closing an SOS.
+        logger.warning("assistance_requests.closure_reason is missing; run 20261110_sos_closure_reason.sql")
+        kept = {k: v for k, v in update.items() if k != "closure_reason"}
+        return supabase.table("assistance_requests").update(kept).eq("id", row_id).eq("status", old_status).execute()
+
+
 def update_assistance_status(
     request_id: str,
     new_status: str,
     linked_incident_id: Optional[str] = None,
     current_user: Optional[Dict[str, Any]] = None,
+    closure_reason: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Enforce ownership and compare-and-set the SOS lifecycle without altering missions."""
     actor, officer = _sos_actor(current_user)
@@ -232,21 +256,42 @@ def update_assistance_status(
         if not officer and (new_status != "Cancelled" or old_status == "Dispatched"):
             raise HTTPException(status_code=403, detail="Only an officer can make this status change")
         transitions = {
-            "Pending": {"Acknowledged", "Cancelled"},
-            "Acknowledged": {"Dispatched", "Cancelled"},
+            "Pending": {"Acknowledged", "Resolved", "Cancelled"},
+            "Acknowledged": {"Dispatched", "Resolved", "Cancelled"},
             "Dispatched": {"Resolved", "Cancelled"},
         }
         if new_status not in transitions.get(old_status, set()):
             raise HTTPException(status_code=409, detail=f"Cannot change {old_status} to {new_status}")
-        update = {"status": new_status, "updated_at": get_myr_now_iso()}
+        # Closing without a team being sent must say why (a Dispatched SOS that ends normally need not).
+        if officer and not closure_reason and (
+            new_status == "Cancelled" or (new_status == "Resolved" and old_status != "Dispatched")
+        ):
+            raise HTTPException(status_code=422, detail="Choose a reason for closing this SOS")
+        if new_status == "Dispatched" and linked_incident_id and not _has_team_on_scene(supabase, linked_incident_id):
+            raise HTTPException(status_code=409, detail="That incident has no active team; deploy a squad instead")
+        update: Dict[str, Any] = {"status": new_status, "updated_at": get_myr_now_iso()}
         if officer:
             update["handled_by_user_id"] = actor["id"]
+            if closure_reason and new_status in ("Resolved", "Cancelled"):
+                update["closure_reason"] = closure_reason
         if linked_incident_id:
             update["linked_incident_id"] = linked_incident_id
-        result = (supabase.table("assistance_requests").update(update)
-                  .eq("id", row["id"]).eq("status", old_status).execute())
+        result = _apply_sos_update(supabase, row["id"], old_status, update)
         if not result.data:
             raise HTTPException(status_code=409, detail="This SOS changed while you were working; refresh and try again")
+        if new_status == "Dispatched" and linked_incident_id:
+            try:
+                supabase.table("incident_logs").insert({
+                    "incident_id": linked_incident_id,
+                    "actor_user_id": actor["id"],
+                    "actor_name_snapshot": actor.get("name") or "EOC Officer",
+                    "actor_role_snapshot": actor.get("role"),
+                    "action": "SOS Linked",
+                    "detail": f"{row.get('display_id')} ({row.get('people_affected') or 1} people) linked to this response",
+                    "logged_at": get_myr_now_iso(),
+                }).execute()
+            except Exception as log_err:  # noqa: BLE001 — the SOS is already linked
+                logger.warning(f"SOS link log error: {log_err}")
         return {**row, **result.data[0]}
     except HTTPException:
         raise

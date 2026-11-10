@@ -98,6 +98,21 @@ def upload_incident_media(data: bytes, declared_type: str | None, uploader_id: s
     }
 
 
+def cover_photos(incidents: list[dict[str, Any]]) -> dict[str, str]:
+    """{incident id: viewable URL} of each incident's most recently added photo."""
+    videos = {f".{ext}" for ext in VIDEO_TYPES.values()}
+    latest: dict[str, str] = {}
+    for inc in incidents:
+        for ref in reversed(inc.get("media_urls") or []):
+            viewable = ref.startswith(REF_PREFIX) or ref.startswith("http")
+            if viewable and not any(ref.lower().split("?")[0].endswith(v) for v in videos):
+                latest[str(inc["id"])] = ref
+                break
+    urls = {e["ref"]: e.get("url") for e in resolve_media(sorted(set(latest.values())))
+            if e.get("status") == "available"} if latest else {}
+    return {iid: str(urls[ref]) for iid, ref in latest.items() if urls.get(ref)}
+
+
 def resolve_media(refs: list[str]) -> list[dict[str, Any]]:
     """Return viewable entries for stored references (signed URLs for private refs)."""
     out: list[dict[str, Any]] = []

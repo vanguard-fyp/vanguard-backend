@@ -195,7 +195,7 @@ def forward(state: str | None, district: str | None, postcode: str | None) -> di
     return {
         "status": "unresolved", "lat": None, "lng": None, **_area_payload(area), "postcode": pc,
         "candidates": [], "sources": {},
-        "message": "Location could not be resolved; adjust the pin manually.",
+        "message": "Location could not be resolved.",
     }
 
 

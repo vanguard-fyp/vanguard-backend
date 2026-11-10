@@ -149,7 +149,7 @@ def test_owner_cancellation_and_guest_officer_handling(world):
     own = submit(tokens["citizen_a"])
     assert request("PATCH", f"/incidents/assistance-requests/{own['id']}/status", tokens["citizen_a"], json={"status": "Cancelled"}).status_code == 200
     guest = submit()
-    assert request("PATCH", f"/incidents/assistance-requests/{guest['id']}/status", tokens["officer"], json={"status": "Cancelled"}).status_code == 200
+    assert request("PATCH", f"/incidents/assistance-requests/{guest['id']}/status", tokens["officer"], json={"status": "Cancelled", "closure_reason": "Duplicate report"}).status_code == 200
 
 
 def test_real_web_login_and_role_rejection(world):
@@ -300,7 +300,7 @@ def test_same_sos_competing_status_changes_use_compare_and_set(world):
     sos = submit(world[2]["citizen_a"])
     path = f"/incidents/assistance-requests/{sos['id']}/status"
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(lambda status: request("PATCH", path, world[2]["officer"], json={"status": status}), ["Acknowledged", "Cancelled"]))
+        results = list(pool.map(lambda status: request("PATCH", path, world[2]["officer"], json={"status": status, "closure_reason": "Duplicate report"}), ["Acknowledged", "Cancelled"]))
     assert all(response.status_code in {200, 409} for response in results)
     stored = world[0].table("assistance_requests").select("status").eq("id", sos["id"]).single().execute().data["status"]
     assert stored in {"Acknowledged", "Cancelled"}

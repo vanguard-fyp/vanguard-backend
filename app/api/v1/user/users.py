@@ -57,6 +57,16 @@ def create_user(
     return UserResponse.model_validate(created)
 
 
+@router.post("/{user_id}/resend-invite", status_code=status.HTTP_204_NO_CONTENT)
+def resend_invite(
+    user_id: str,
+    current_user: Dict[str, Any] = Depends(require_permission("SYSTEM_ADMIN")),
+) -> None:
+    """Email a fresh invite link to an officer who has not set a password yet."""
+    user_service.resend_invite(user_id, actor_name=current_user.get("name", "Admin"))
+    return None
+
+
 @router.patch("/{user_id}", response_model=UserResponse)
 def update_user(
     user_id: str,

@@ -48,7 +48,7 @@ def _db_with_role(role):
     return db
 
 
-def test_who_reported_is_not_evidence():
+def test_an_officer_adds_some_marks_but_cannot_outweigh_the_facts():
     inc = {"id": "x", "source": "Agency Patrol", "reported_by_user_id": "u1", "lat": 3.1, "lng": 101.6,
            "occurred_at": "2026-10-15T00:00:00+00:00", "description": "Water rising at the junction near the market area.",
            "media_urls": [], "status": "Verified"}
@@ -56,11 +56,11 @@ def test_who_reported_is_not_evidence():
     officer = cred.assess_credibility(_db_with_role("Disaster Management Officer"), dict(inc), "flood", dry)
     citizen = cred.assess_credibility(_db_with_role("Citizen Reporter"), dict(inc), "flood", dry)
     src = next(s for s in officer["signals"] if s["key"] == "source")
-    assert src["points"] == 0
-    # Same facts → same score, whether an officer or a citizen reported it (and even if "Verified").
-    assert officer["score"] == citizen["score"] and officer["verdict"] != "Likely genuine"
-    # A form choice of "Sensor Alert" by a person is still that person's claim.
+    assert src["points"] == 10
+    # An officer counts for something, but dry weather still stops it reading as genuine.
+    assert officer["score"] == citizen["score"] + 10 and officer["verdict"] != "Likely genuine"
+    # A form choice of "Sensor Alert" by a person is still that person's report, not a measurement.
     picked = cred.assess_credibility(_db_with_role("Disaster Management Officer"), {**inc, "source": "Sensor Alert"}, "flood", dry)
-    assert next(s for s in picked["signals"] if s["key"] == "source")["points"] == 0
+    assert next(s for s in picked["signals"] if s["key"] == "source")["points"] == 10
     feed = cred.assess_credibility(_db_with_role("Citizen Reporter"), {**inc, "source": "JPS Water Sensor", "reported_by_user_id": None}, "flood", dry)
     assert next(s for s in feed["signals"] if s["key"] == "source")["points"] == 20

@@ -271,6 +271,9 @@ class EvacuationRouteResponse(BaseModel):
 # -------------------------------------------------------------
 AssistanceType = Literal["Rescue", "Medical Assistance", "Other"]
 AssistanceStatus = Literal["Pending", "Acknowledged", "Dispatched", "Resolved", "Cancelled"]
+SosClosureReason = Literal[
+    "Duplicate report", "Already rescued", "Citizen safe", "False report", "Handled by another agency", "Other"
+]
 
 
 class AssistanceRequestCreate(BaseModel):
@@ -314,6 +317,7 @@ class AssistanceStatusUpdate(BaseModel):
     status: AssistanceStatus
     linked_incident_id: Optional[str] = Field(None, validation_alias=AliasChoices("linked_incident_id", "linkedIncidentId"))
     notes: Optional[str] = None
+    closure_reason: Optional[SosClosureReason] = Field(None, validation_alias=AliasChoices("closure_reason", "closureReason"))
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -332,6 +336,7 @@ class AssistanceRequestResponse(BaseModel):
     reporter_contact: Optional[str] = None
     reported_by_user_id: Optional[str] = Field(None, alias="reporter_user_id")
     linked_incident_id: Optional[str] = None
+    closure_reason: Optional[str] = None
     status: AssistanceStatus = "Pending"
     priority: Literal["Critical", "High", "Medium", "Low"] = "High"
     created_at: Optional[str] = None

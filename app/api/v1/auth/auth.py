@@ -2,7 +2,7 @@ from typing import Any, Dict
 
 from fastapi import APIRouter, Depends
 
-from app.models.auth import LoginRequest, RefreshTokenRequest, TokenRefreshResponse, TokenResponse
+from app.models.auth import LoginRequest, RefreshTokenRequest, SetPasswordRequest, TokenRefreshResponse, TokenResponse
 from app.services import auth_service
 from app.core.security import get_authenticated_user
 
@@ -17,6 +17,12 @@ def login(payload: LoginRequest) -> TokenResponse:
     Citizens authenticate through the mobile app using Supabase tokens directly.
     """
     return auth_service.login_officer(payload)
+
+
+@router.post("/set-password")
+def set_password(payload: SetPasswordRequest) -> Dict[str, str]:
+    """An invited officer sets their own password using the token from the invite email."""
+    return auth_service.set_invited_password(payload)
 
 
 @router.post("/refresh", response_model=TokenRefreshResponse)

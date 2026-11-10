@@ -147,7 +147,9 @@ def _log_value(supabase: Any, key: str, value: Any) -> str:
         except Exception:  # noqa: BLE001
             return "changed"
     if key == "description":
-        return "updated"
+        # " · " separates entries in the log line, so it cannot appear inside one.
+        text = " ".join(str(value).split()).replace(" · ", " - ")
+        return text if len(text) <= 300 else text[:297] + "…"
     if key == "media_urls":
         return f"{len(value)} attached" if isinstance(value, list) else "updated"
     if key == "field_verification" and isinstance(value, dict):
@@ -165,6 +167,16 @@ def _log_value(supabase: Any, key: str, value: Any) -> str:
         return "updated"
     text = str(value)
     return text if len(text) <= 80 else text[:77] + "…"
+
+
+def _actually_changed(data: Dict[str, Any], before: Dict[str, Any]) -> Dict[str, Any]:
+    """The submitted fields that differ from the record (the edit form sends every field)."""
+    def same(a: Any, b: Any) -> bool:
+        if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool):
+            return float(a) == float(b)
+        return bool(a == b)
+
+    return {k: v for k, v in data.items() if not (k in before and same(v, before[k]))}
 
 
 def describe_changes(supabase: Any, data: Dict[str, Any]) -> str:
@@ -911,12 +923,13 @@ def update_incident(
         if not res.data:
             raise HTTPException(status_code=404, detail=f"Incident {incident_id} not found")
         clear_cache()
-        changes = describe_changes(supabase, data)
-        if data.get("status") == "Verified":
+        changed = _actually_changed(data, row)
+        changes = describe_changes(supabase, changed)
+        if changed.get("status") == "Verified":
             log_action = "Incident Verified"
-        elif data.get("status") == "Rejected":
+        elif changed.get("status") == "Rejected":
             log_action = "Incident Rejected"
-        elif data.get("severity"):
+        elif changed.get("severity"):
             log_action = "Severity Changed"
         else:
             log_action = "Incident Updated"

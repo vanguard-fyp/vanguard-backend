@@ -168,6 +168,7 @@ def update_assistance_request_status(
         payload.status,
         linked_incident_id=payload.linked_incident_id,
         current_user=current_user,
+        closure_reason=payload.closure_reason,
     )
     return AssistanceRequestResponse.model_validate(updated)
 
@@ -275,6 +276,15 @@ async def upload_incident_media(
         raise HTTPException(status_code=413, detail="File too large.")
     result = media_service.upload_incident_media(data, file.content_type, _user_uuid(current_user))
     return MediaUploadResponse(**{k: result[k] for k in MediaUploadResponse.model_fields})
+
+
+@router.get("/media-covers", response_model=Dict[str, str])
+def get_incident_media_covers(
+    current_user: Dict[str, Any] = Depends(require_permission("VIEW_ALL")),
+) -> Dict[str, str]:
+    """Latest photo of every incident for the officers' list (short-lived signed URLs).
+    Separate from the public list, which must never expose private evidence."""
+    return media_service.cover_photos(incident_service.list_incidents())
 
 
 @router.get("/{incident_id}/media", response_model=List[Dict[str, Any]])
