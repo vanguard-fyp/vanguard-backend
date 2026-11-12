@@ -511,23 +511,81 @@ def _myt(dt: datetime) -> datetime:
     return dt.astimezone(timezone(timedelta(hours=_MYT_OFFSET_HOURS)))
 
 
+# ─── Reporting periods ────────────────────────────────────────────────────────
+# Every ``year`` parameter in this module is a period key: a calendar year
+# ("2026") or a Northeast Monsoon season ("NEM2025" = 1 Nov 2025 to 31 Mar 2026,
+# the fixed window used to compare seasons; MET's declared start and end dates
+# vary by a few days each year). Times are compared in Malaysia time.
+SEASON_PREFIX = "NEM"
+SEASON_MONTHS = ["Nov", "Dec", "Jan", "Feb", "Mar"]
+
+
+def _season_start_year(period: str) -> Optional[int]:
+    p = str(period).strip().upper()
+    if p.startswith(SEASON_PREFIX) and p[len(SEASON_PREFIX):].isdigit():
+        return int(p[len(SEASON_PREFIX):])
+    return None
+
+
+def _validate_period(period: str) -> None:
+    if _season_start_year(period) is None and not str(period).strip().isdigit():
+        raise HTTPException(status_code=422, detail=f"Unknown period '{period}'. Use a year (2026) or a season (NEM2025).")
+
+
+def _in_period(dt_myt: datetime, period: str) -> bool:
+    start = _season_start_year(period)
+    if start is None:
+        return str(dt_myt.year) == str(period).strip()
+    return (dt_myt.year == start and dt_myt.month >= 11) or (dt_myt.year == start + 1 and dt_myt.month <= 3)
+
+
+def prior_period(period: str) -> str:
+    """The period before: the previous year, or the previous monsoon season."""
+    _validate_period(period)
+    start = _season_start_year(period)
+    return f"{SEASON_PREFIX}{start - 1}" if start is not None else str(int(period) - 1)
+
+
+def period_label(period: str) -> str:
+    """Human label: "2026" or "NEM 2025/26 (Nov 2025 – Mar 2026)"."""
+    start = _season_start_year(period)
+    if start is None:
+        return str(period)
+    return f"NEM {start}/{str(start + 1)[-2:]} (Nov {start} – Mar {start + 1})"
+
+
+def period_short_label(period: str) -> str:
+    start = _season_start_year(period)
+    return str(period) if start is None else f"NEM {start}/{str(start + 1)[-2:]}"
+
+
 def _year_incidents(supabase: Any, year: str, columns: str) -> List[Dict[str, Any]]:
-    """Incidents whose occurred_at falls in ``year`` (Asia/Kuala_Lumpur); _dt attached."""
+    """Incidents whose occurred_at falls in the period ``year`` (Malaysia time); _dt attached."""
+    _validate_period(year)
     rows = cast(List[Dict[str, Any]], supabase.table("incidents").select(columns).execute().data or [])
     out: List[Dict[str, Any]] = []
     for r in rows:
         dt = _parse_iso_datetime(r.get("occurred_at"))
-        if dt and str(_myt(dt).year) == str(year):
+        if dt and _in_period(_myt(dt), year):
             out.append({**r, "_dt": _myt(dt)})
     return out
 
 
 def _months_for(year: str) -> List[str]:
-    """All 12 months for past years; up to the current month for the current year."""
+    """The period's months, cut at the current month while the period is in progress."""
     now = _myt(datetime.now(timezone.utc))
-    if str(year) == str(now.year):
-        return ALL_MONTHS[: now.month]
-    return list(ALL_MONTHS)
+    start = _season_start_year(year)
+    if start is None:
+        if str(year) == str(now.year):
+            return ALL_MONTHS[: now.month]
+        return list(ALL_MONTHS)
+    months: List[str] = []
+    for i, m in enumerate(SEASON_MONTHS):
+        y, mo = (start, 11 + i) if i < 2 else (start + 1, i - 1)
+        if (y, mo) > (now.year, now.month):
+            break
+        months.append(m)
+    return months
 
 
 def _reported_affected(r: Dict[str, Any]) -> int:
@@ -638,7 +696,7 @@ def _dispatch_latencies(year: Optional[str] = None, excluded: Optional[Dict[str,
     rejected: Dict[Tuple[str, str], str] = {}
     for m in mission_rows:
         t0 = occurred.get(str(m.get("incident_id")))
-        if not t0 or (year and str(_myt(t0).year) != str(year)):
+        if not t0 or (year and not _in_period(_myt(t0), year)):
             continue
         for a in m.get("mission_assignments") or []:
             if not isinstance(a, dict):
@@ -793,10 +851,10 @@ def _pct_change(cur: float, prev: float) -> Optional[float]:
 
 @ttl_cache(ttl_seconds=15.0)
 def get_analytics_summary(year: str = "2026") -> Dict[str, Any]:
-    """Year KPIs compared with the previous year. Comparisons are null when the
-    previous year has no data; nothing is estimated."""
+    """Period KPIs compared with the previous period (year or monsoon season).
+    Comparisons are null when the previous period has no data; nothing is estimated."""
     supabase = require_supabase()
-    prior = str(int(year) - 1)
+    prior = prior_period(year)
 
     def _year_stats(y: str) -> Dict[str, Any]:
         rows = _year_incidents(supabase, y, "occurred_at, status, affected_population, field_verification")
@@ -823,6 +881,8 @@ def get_analytics_summary(year: str = "2026") -> Dict[str, Any]:
     return {
         "year": str(year),
         "comparison_year": prior,
+        "period_label": period_short_label(year),
+        "comparison_label": period_short_label(prior),
         "total_incidents": cur["total"],
         "total_resolved": cur["resolved"],
         "resolution_rate": cur["rate"],

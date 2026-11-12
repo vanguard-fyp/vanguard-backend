@@ -83,6 +83,18 @@ def list_relief_centres(
             "nearly_full_pct": rc.NEARLY_FULL_PCT}
 
 
+@router.get("/met-hazards", response_model=Dict[str, Any])
+def get_met_hazards(
+    current_user: Dict[str, Any] = Depends(require_permission("VIEW_ALL")),
+) -> Dict[str, Any]:
+    """National hazard watch: MET earthquakes (last 7 days) and heatwave status by
+    district (MET criteria on forecast temperatures). Context only; each part says
+    ``available: false`` when its source could not be read."""
+    from app.services.intelligence import met_hazards
+
+    return met_hazards.watch()
+
+
 @router.get("/predictions/public", response_model=List[Dict[str, Any]])
 def list_public_predictions(
     limit: int = Query(20, ge=1, le=50),

@@ -35,13 +35,33 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         # Prepare the Copilot "Today's briefing" so the first sign-in shows it at once.
         from app.services.copilot.copilot_service import warm_cache
         asyncio.create_task(asyncio.to_thread(warm_cache))
+        # Keep the earthquake/heatwave watch warm: the heatwave check reads every
+        # district's forecast (~30 s), so the national SITREP should not wait for it.
+        met_task = asyncio.create_task(_met_watch_refresher())
     yield
     if scan_task:
         scan_task.cancel()
+        met_task.cancel()
     logger.info(f"Shutting down {settings.PROJECT_NAME}...")
 
 
 _SCHEDULER_IDLE_CHECK_SECONDS = 300
+_MET_WATCH_REFRESH_SECONDS = 170 * 60  # just under the 3 h heatwave cache
+
+
+async def _met_watch_refresher() -> None:
+    """Refresh the MET earthquake and heatwave watch in a worker thread before its cache expires."""
+    from app.services.intelligence import met_hazards
+
+    await asyncio.sleep(20)  # let the app finish starting
+    while True:
+        try:
+            await asyncio.to_thread(met_hazards.refresh)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            logger.warning(f"MET hazard watch refresh error: {exc}")
+        await asyncio.sleep(_MET_WATCH_REFRESH_SECONDS)
 
 
 async def _prediction_scheduler() -> None:

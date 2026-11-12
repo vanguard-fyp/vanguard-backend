@@ -11,10 +11,13 @@ Grouping (deterministic, single-linkage):
   (flood and flash flood count as one kind), happened within LINK_HOURS of each
   other and are within LINK_KM of each other. Linked chains form one event.
 
-Suggested level from the event's spread (NADMA Directive 20 tiers):
+Suggested level from the event's spread (Arahan NADMA No. 1 tiers, which
+replaced MKN Directive No. 20 in August 2024):
   more than one state → Level 3: Federal; more than one district → Level 2: State;
   otherwise Level 1: District. ``under_declared`` is set when the highest level
-  declared on any member is below this.
+  declared on any member is below this. Spread is only one of the directive's
+  criteria (it also weighs complexity, damage, local resources and response
+  time), so this is a suggestion for the officer, never a declaration.
 
 Combined priority: the same weighted risk model as single incidents
 (agent/nodes/risk), fed with the event's totals: highest severity, summed

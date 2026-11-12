@@ -29,6 +29,11 @@ def _na(value: Any, suffix: str = "") -> str:
     return "n/a" if value is None else f"{value}{suffix}"
 
 
+def _label(period: str) -> str:
+    """Display name of a period key: "2026" or "NEM 2025/26 (Nov 2025 – Mar 2026)"."""
+    return analytics_service.period_label(period)
+
+
 def _fetch_all_analytics(year: str) -> Dict[str, Any]:
     """Gather all analytics data needed for export in one place."""
     try:
@@ -65,7 +70,7 @@ def generate_csv(year: str) -> Generator[str, None, None]:
         return val
 
     writer.writerow(["Vanguard EDMS — Analytics Export Report"])
-    writer.writerow([f"Year: {year}"])
+    writer.writerow([f"Period: {_label(year)}"])
     writer.writerow([f"Generated: {get_myr_now().strftime('%Y-%m-%d %H:%M MYT')}"])
     writer.writerow([])
     yield flush()
@@ -186,7 +191,7 @@ def generate_excel(year: str) -> IO[bytes]:
         ws1 = wb.create_sheet(title="Monthly Trends")
     ws1.sheet_view.showGridLines = True
 
-    ws1.cell(row=1, column=1, value=f"Vanguard EDMS — Monthly Incident & Resolution Trends ({year})").font = title_font
+    ws1.cell(row=1, column=1, value=f"Vanguard EDMS — Monthly Incident & Resolution Trends ({_label(year)})").font = title_font
     ws1.cell(row=2, column=1, value=f"Generated: {get_myr_now().strftime('%Y-%m-%d %H:%M MYT')} | Confidential").font = subtitle_font
 
     headers_1 = ["Month", "Total Incidents", "Resolved Incidents", "Resolution Rate (%)"]
@@ -222,7 +227,7 @@ def generate_excel(year: str) -> IO[bytes]:
     ws2 = wb.create_sheet(title="Disaster & Severity")
     ws2.sheet_view.showGridLines = True
 
-    ws2.cell(row=1, column=1, value=f"Vanguard EDMS — Disaster Type & Severity Distribution ({year})").font = title_font
+    ws2.cell(row=1, column=1, value=f"Vanguard EDMS — Disaster Type & Severity Distribution ({_label(year)})").font = title_font
 
     ws2.cell(row=3, column=1, value="Disaster Type Distribution").font = bold_data_font
     headers_2a = ["Disaster Type", "Incident Count", "Proportion (%)"]
@@ -278,7 +283,7 @@ def generate_excel(year: str) -> IO[bytes]:
     ws3 = wb.create_sheet(title="Agency & Teams")
     ws3.sheet_view.showGridLines = True
 
-    ws3.cell(row=1, column=1, value=f"Vanguard EDMS — Agency Response & Squad Deployment ({year})").font = title_font
+    ws3.cell(row=1, column=1, value=f"Vanguard EDMS — Agency Response & Squad Deployment ({_label(year)})").font = title_font
 
     ws3.cell(row=3, column=1, value="Agency Response Times").font = bold_data_font
     headers_3a = ["Agency", "Average Response Time (Minutes)"]
@@ -333,7 +338,7 @@ def generate_excel(year: str) -> IO[bytes]:
     ws4 = wb.create_sheet(title="State Summary")
     ws4.sheet_view.showGridLines = True
 
-    ws4.cell(row=1, column=1, value=f"Vanguard EDMS — State Disaster Impact & Response Performance ({year})").font = title_font
+    ws4.cell(row=1, column=1, value=f"Vanguard EDMS — State Disaster Impact & Response Performance ({_label(year)})").font = title_font
 
     headers_4 = ["State", "Total Incidents", "Peak Severity", "Response Rate (%)", "Avg Resolution (hrs)", "Estimated Affected Population"]
     for col_idx, h in enumerate(headers_4, start=1):
@@ -370,7 +375,7 @@ def generate_excel(year: str) -> IO[bytes]:
     ws5 = wb.create_sheet(title="Resource Utilization")
     ws5.sheet_view.showGridLines = True
 
-    ws5.cell(row=1, column=1, value=f"Vanguard EDMS — Emergency Resource Inventory Utilization ({year})").font = title_font
+    ws5.cell(row=1, column=1, value=f"Vanguard EDMS — Emergency Resource Inventory Utilization ({_label(year)})").font = title_font
 
     headers_5 = ["Category / Asset", "Utilization Rate (%)"]
     for col_idx, h in enumerate(headers_5, start=1):
@@ -399,382 +404,346 @@ def generate_excel(year: str) -> IO[bytes]:
     return buf
 
 
-def _build_monthly_trends_drawing(trends: List[Dict[str, Any]]) -> Any:
-    """Generate a vector bar chart drawing for monthly incident trends."""
+_PDF_FONT = "Helvetica"
+_PDF_FONT_BOLD = "Helvetica-Bold"
+_INK = "#334155"
+_MUTED = "#64748b"
+_GRID = "#e2e8f0"
+_TYPE_PALETTE = ["#2563eb", "#f59e0b", "#ef4444", "#10b981", "#8b5cf6", "#06b6d4", "#64748b", "#ca8a04", "#be123c"]
+
+
+def _num(value: Any) -> float:
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _nice_max(value: float, minimum: float = 5.0) -> float:
+    """A round axis top at or above ``value``: 5, 10, 20, 50, 100, 200, ..."""
+    top = max(value, minimum)
+    step = 1.0
+    while True:
+        for m in (1, 2, 5):
+            if m * step >= top:
+                return m * step
+        step *= 10
+
+
+def _style_axes(bc: Any, colors: Any) -> None:
+    for axis in (bc.categoryAxis, bc.valueAxis):
+        axis.labels.fontName = _PDF_FONT
+        axis.labels.fillColor = colors.HexColor(_MUTED)
+        axis.strokeColor = colors.HexColor("#cbd5e1")
+    bc.categoryAxis.labels.fontSize = 7.5
+    bc.categoryAxis.labels.dy = -6
+    bc.valueAxis.labels.fontSize = 7
+    bc.valueAxis.visibleGrid = True
+    bc.valueAxis.gridStrokeColor = colors.HexColor(_GRID)
+    bc.valueAxis.gridStrokeWidth = 0.5
+
+
+def _legend_row(d: Any, x: float, y: float, items: List[tuple], colors: Any) -> None:
+    """Small square + label pairs laid out left to right, starting at (x, y)."""
+    from reportlab.graphics.shapes import Rect, String
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+
+    for color, label in items:
+        d.add(Rect(x, y - 1, 7, 7, fillColor=colors.HexColor(color), strokeColor=None))
+        d.add(String(x + 10, y, label, fontName=_PDF_FONT, fontSize=7.5, fillColor=colors.HexColor(_INK)))
+        x += 10 + stringWidth(label, _PDF_FONT, 7.5) + 14
+
+
+def _build_monthly_trends_drawing(trends: List[Dict[str, Any]], width: float = 470) -> Any:
+    """Grouped bars per month: incidents reported and how many are now resolved."""
     from reportlab.graphics.shapes import Drawing
     from reportlab.graphics.charts.barcharts import VerticalBarChart
-    from reportlab.graphics.charts.legends import Legend
     from reportlab.lib import colors
 
-    d = Drawing(470, 130)
+    months = [str(t.get("month") or "")[:3] for t in (trends or [])] or ["-"]
+    inc = [_num(t.get("incidents")) for t in (trends or [])] or [0.0]
+    res = [_num(t.get("resolved")) for t in (trends or [])] or [0.0]
+
+    d = Drawing(width, 150)
     bc = VerticalBarChart()
-    bc.x = 35
-    bc.y = 20
-    bc.height = 80
-    bc.width = 420
-    
-    months: List[str] = []
-    inc_data: List[float] = []
-    res_data: List[float] = []
-    for t in (trends or []):
-        months.append(str(t.get("month") or "")[:3] or "Mon")
-        try:
-            inc_data.append(float(t.get("incidents") or 0))
-        except (ValueError, TypeError):
-            inc_data.append(0.0)
-        try:
-            res_data.append(float(t.get("resolved") or 0))
-        except (ValueError, TypeError):
-            res_data.append(0.0)
-
-    if not months:
-        months = ["Jan", "Feb", "Mar"]
-        inc_data = [0.0, 0.0, 0.0]
-        res_data = [0.0, 0.0, 0.0]
-
-    max_val = max(max(inc_data + [10.0]), max(res_data + [10.0]))
-    
-    bc.data = [inc_data, res_data]
+    bc.x, bc.y, bc.height, bc.width = 30, 22, 100, width - 40
+    bc.data = [inc, res]
     bc.categoryAxis.categoryNames = months
-    bc.categoryAxis.labels.fontSize = 7.5
-    bc.categoryAxis.labels.dy = -10
     bc.valueAxis.valueMin = 0
-    bc.valueAxis.valueMax = (int(max_val) // 10 + 1) * 10
-    bc.valueAxis.valueStep = max(5, bc.valueAxis.valueMax // 4)
-    bc.valueAxis.labels.fontSize = 7
+    bc.valueAxis.valueMax = _nice_max(max(inc + res))
+    bc.valueAxis.valueStep = bc.valueAxis.valueMax / 5
+    bc.groupSpacing = 6 if len(months) > 6 else 30
+    bc.barSpacing = 1
     bc.bars[0].fillColor = colors.HexColor("#2563eb")
     bc.bars[1].fillColor = colors.HexColor("#10b981")
+    for i in (0, 1):
+        bc.bars[i].strokeColor = None
+    _style_axes(bc, colors)
     d.add(bc)
-
-    leg = Legend()
-    leg.x = 280
-    leg.y = 122
-    leg.dx = 6
-    leg.dy = 6
-    leg.fontName = "Helvetica-Bold"
-    leg.fontSize = 7
-    leg.boxAnchor = "nw"
-    leg.columnMaximum = 1
-    leg.colorNamePairs = [
-        (colors.HexColor("#2563eb"), "Incidents Reported"),
-        (colors.HexColor("#10b981"), "Resolved Incidents"),
-    ]
-    d.add(leg)
+    _legend_row(d, 30, 138, [("#2563eb", "Incidents reported"), ("#10b981", "Resolved")], colors)
     return d
 
 
-def _build_disaster_pie_drawing(types_data: List[Dict[str, Any]]) -> Any:
-    """Generate a vector pie chart drawing for disaster type distribution."""
-    from reportlab.graphics.shapes import Drawing
+def _build_disaster_pie_drawing(types_data: List[Dict[str, Any]], width: float = 470) -> Any:
+    """Donut of the hazard types that occurred, with a legend of counts and shares beside it."""
+    from reportlab.graphics.shapes import Drawing, Rect, String
     from reportlab.graphics.charts.piecharts import Pie
-    from reportlab.graphics.charts.legends import Legend
     from reportlab.lib import colors
 
-    d = Drawing(470, 135)
+    rows = [(str(t.get("name") or "Type"), _num(t.get("value", t.get("count")))) for t in (types_data or [])]
+    rows = [r for r in rows if r[1] > 0]
+    total = sum(v for _n, v in rows)
+    height = max(130, 22 + 16 * len(rows))
+    d = Drawing(width, height)
+    if not rows:
+        d.add(String(0, height / 2, "No incidents in this period.", fontName=_PDF_FONT, fontSize=9,
+                     fillColor=colors.HexColor(_MUTED)))
+        return d
+
     pc = Pie()
-    pc.x = 45
-    pc.y = 20
-    pc.width = 95
-    pc.height = 95
-    
-    values: List[float] = []
-    labels: List[str] = []
-    for t in (types_data or []):
-        try:
-            val = float(t.get("value") if t.get("value") is not None else t.get("count", 0))
-            values.append(max(0.1, val))
-        except (ValueError, TypeError):
-            values.append(0.1)
-        labels.append(str(t.get("name") or "Type"))
-
-    if not values:
-        values = [1.0]
-        labels = ["General"]
-
-    total = sum(values) or 1.0
-    pc.data = values
-    pc.labels = [f"{round(v/total*100)}%" for v in values]
-    pc.simpleLabels = 0
-    
-    palette = [
-        colors.HexColor("#2563eb"), colors.HexColor("#f59e0b"),
-        colors.HexColor("#ef4444"), colors.HexColor("#10b981"),
-        colors.HexColor("#8b5cf6"), colors.HexColor("#06b6d4"),
-    ]
-    for i in range(len(values)):
-        pc.slices[i].fillColor = palette[i % len(palette)]
-        pc.slices[i].strokeWidth = 0.5
+    size = 110
+    pc.x, pc.y, pc.width, pc.height = 20, (height - size) / 2, size, size
+    pc.data = [v for _n, v in rows]
+    pc.labels = None
+    pc.innerRadiusFraction = 0.55
+    pc.strokeWidth = 0
+    for i in range(len(rows)):
+        pc.slices[i].fillColor = colors.HexColor(_TYPE_PALETTE[i % len(_TYPE_PALETTE)])
         pc.slices[i].strokeColor = colors.white
+        pc.slices[i].strokeWidth = 1
     d.add(pc)
+    d.add(String(20 + size / 2, height / 2 - 4, f"{int(total)}", fontName=_PDF_FONT_BOLD, fontSize=13,
+                 fillColor=colors.HexColor("#0f172a"), textAnchor="middle"))
 
-    leg = Legend()
-    leg.x = 185
-    leg.y = 115
-    leg.dx = 7
-    leg.dy = 7
-    leg.fontName = "Helvetica"
-    leg.fontSize = 8.5
-    leg.boxAnchor = "nw"
-    leg.columnMaximum = 3
-    leg.colorNamePairs = [
-        (palette[i % len(palette)], f"{labels[i]}: {int(values[i])} ({round(values[i]/total*100)}%)")
-        for i in range(len(labels))
-    ]
-    d.add(leg)
+    x0 = 170
+    y = height / 2 + (len(rows) - 1) * 8
+    for i, (name, v) in enumerate(rows):
+        d.add(Rect(x0, y - 1, 8, 8, fillColor=colors.HexColor(_TYPE_PALETTE[i % len(_TYPE_PALETTE)]), strokeColor=None))
+        d.add(String(x0 + 14, y, name, fontName=_PDF_FONT, fontSize=8.5, fillColor=colors.HexColor(_INK)))
+        d.add(String(width - 10, y, f"{int(v)}  ({v / total * 100:.0f}%)", fontName=_PDF_FONT_BOLD, fontSize=8.5,
+                     fillColor=colors.HexColor("#0f172a"), textAnchor="end"))
+        y -= 16
     return d
 
 
-def _build_agency_response_drawing(agency_data: List[Dict[str, Any]]) -> Any:
-    """Generate a vector bar chart drawing for agency response times."""
+def _build_agency_response_drawing(agency_data: List[Dict[str, Any]], width: float = 470) -> Any:
+    """Average minutes from incident to first team assigned, per agency (blank when not measured)."""
     from reportlab.graphics.shapes import Drawing
     from reportlab.graphics.charts.barcharts import VerticalBarChart
     from reportlab.lib import colors
 
-    d = Drawing(470, 105)
+    agencies = [str(a.get("agency") or "-") for a in (agency_data or [])] or ["-"]
+    mins = [_num(a.get("avg_mins")) for a in (agency_data or [])] or [0.0]
+
+    d = Drawing(width, 125)
     bc = VerticalBarChart()
-    bc.x = 35
-    bc.y = 20
-    bc.height = 70
-    bc.width = 420
-    
-    agencies: List[str] = []
-    mins: List[float] = []
-    for a in (agency_data or []):
-        agencies.append(str(a.get("agency") or "Agency"))
-        raw_m = a.get("avg_mins") if a.get("avg_mins") is not None else a.get("avgMins", 0)
-        try:
-            mins.append(float(raw_m or 0))
-        except (ValueError, TypeError):
-            mins.append(0.0)
-
-    if not agencies:
-        agencies = ["SMART", "BOMBA", "APM"]
-        mins = [0.0, 0.0, 0.0]
-
+    bc.x, bc.y, bc.height, bc.width = 34, 20, 90, width - 44
     bc.data = [mins]
     bc.categoryAxis.categoryNames = agencies
-    bc.categoryAxis.labels.fontSize = 8
-    bc.categoryAxis.labels.dy = -10
-    max_m = max(mins + [30.0])
     bc.valueAxis.valueMin = 0
-    bc.valueAxis.valueMax = (int(max_m) // 10 + 1) * 10
-    bc.valueAxis.valueStep = max(5, bc.valueAxis.valueMax // 4)
-    bc.valueAxis.labels.fontSize = 7
+    bc.valueAxis.valueMax = _nice_max(max(mins), 30)
+    bc.valueAxis.valueStep = bc.valueAxis.valueMax / 5
+    bc.groupSpacing = 25
     bc.bars[0].fillColor = colors.HexColor("#2563eb")
+    bc.bars[0].strokeColor = None
+    bc.barLabelFormat = "%d"
+    bc.barLabels.fontName = _PDF_FONT
+    bc.barLabels.fontSize = 7
+    bc.barLabels.nudge = 6
+    _style_axes(bc, colors)
     d.add(bc)
     return d
 
 
-def _build_resource_util_drawing(res_data: List[Dict[str, Any]]) -> Any:
-    """Generate visual progress gauge bars for resource category utilization."""
+def _build_resource_util_drawing(res_data: List[Dict[str, Any]], width: float = 470) -> Any:
+    """One progress bar per supply category: share of stock allocated."""
     from reportlab.graphics.shapes import Drawing, Rect, String
     from reportlab.lib import colors
 
-    d = Drawing(470, 85)
-    y_start = 68
-    for idx, item in enumerate((res_data or [])[:4]):
+    items = (res_data or [])[:6]
+    d = Drawing(width, max(20, 20 * len(items)))
+    label_w, value_w = 140, 40
+    track = width - label_w - value_w - 10
+    for idx, item in enumerate(items):
         name = str(item.get("name") or item.get("category") or "Resource")
-        raw_val = item.get("value") if item.get("value") is not None else item.get("used", 0)
-        try:
-            val = min(100, max(0, int(float(raw_val or 0))))
-        except (ValueError, TypeError):
-            val = 0
-        y = y_start - (idx * 20)
-        
-        d.add(String(10, y + 2, f"{name[:24]}", fontName="Helvetica-Bold", fontSize=8, fillColor=colors.HexColor("#334155")))
-        # Background bar track
-        bg_bar = Rect(160, y, 240, 9, rx=3, ry=3)
-        bg_bar.fillColor = colors.HexColor("#f1f5f9")
-        bg_bar.strokeColor = colors.HexColor("#cbd5e1")
-        bg_bar.strokeWidth = 0.5
-        d.add(bg_bar)
-
-        # Fill bar
-        bar_color = colors.HexColor("#ef4444") if val > 80 else colors.HexColor("#f59e0b") if val > 50 else colors.HexColor("#10b981")
-        fill_w = max(4, int(240 * (val / 100)))
-        fill_bar = Rect(160, y, fill_w, 9, rx=3, ry=3)
-        fill_bar.fillColor = bar_color
-        fill_bar.strokeColor = colors.transparent
-        fill_bar.strokeWidth = 0
-        d.add(fill_bar)
-        d.add(String(410, y + 2, f"{val}%", fontName="Helvetica-Bold", fontSize=8, fillColor=colors.HexColor("#0f172a")))
+        val = int(min(100, max(0, _num(item.get("value", item.get("used"))))))
+        y = d.height - 14 - idx * 20
+        color = "#ef4444" if val > 80 else "#f59e0b" if val > 50 else "#10b981"
+        d.add(String(0, y + 1, name[:28], fontName=_PDF_FONT, fontSize=8.5, fillColor=colors.HexColor(_INK)))
+        d.add(Rect(label_w, y, track, 8, rx=4, ry=4, fillColor=colors.HexColor("#f1f5f9"), strokeColor=None))
+        if val:
+            d.add(Rect(label_w, y, max(8, track * val / 100), 8, rx=4, ry=4, fillColor=colors.HexColor(color), strokeColor=None))
+        d.add(String(width, y + 1, f"{val}%", fontName=_PDF_FONT_BOLD, fontSize=8.5,
+                     fillColor=colors.HexColor("#0f172a"), textAnchor="end"))
     return d
 
 
 def generate_pdf(year: str) -> IO[bytes]:
-    """
-    Generate a structured executive PDF report with graphical charts and tables using ReportLab.
-    Returns an in-memory BytesIO ready for StreamingResponse.
-    """
+    """Executive analytics report (A4 PDF) for a year or monsoon season."""
     try:
         from reportlab.lib import colors
         from reportlab.lib.pagesizes import A4
         from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
         from reportlab.lib.units import cm
         from reportlab.platypus import (
-            SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
-            HRFlowable, PageBreak,
+            SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable, KeepTogether,
         )
     except ImportError:
         raise HTTPException(status_code=500, detail="reportlab not installed. Run: uv add reportlab")
 
     data = _fetch_all_analytics(year)
+    label = _label(year)
     buf = io.BytesIO()
-
     doc = SimpleDocTemplate(
-        buf, pagesize=A4,
-        rightMargin=1.8 * cm, leftMargin=1.8 * cm,
-        topMargin=2.0 * cm, bottomMargin=1.8 * cm,
-        title=f"Vanguard EDMS Executive Report {year}",
+        buf, pagesize=A4, rightMargin=1.8 * cm, leftMargin=1.8 * cm, topMargin=1.8 * cm, bottomMargin=1.8 * cm,
+        title=f"Vanguard EDMS Executive Report {label}",
     )
+    W = doc.width
     styles = getSampleStyleSheet()
+    title_style = ParagraphStyle("VTitle", parent=styles["Title"], fontName=_PDF_FONT_BOLD, fontSize=20,
+                                 leading=24, textColor=colors.HexColor("#0f172a"), alignment=0, spaceAfter=2)
+    subtitle_style = ParagraphStyle("VSubtitle", parent=styles["Normal"], fontSize=10.5, leading=14,
+                                    textColor=colors.HexColor(_MUTED), spaceAfter=4)
+    meta_style = ParagraphStyle("VMeta", parent=styles["Normal"], fontSize=8, textColor=colors.HexColor(_MUTED))
+    section_style = ParagraphStyle("VSection", parent=styles["Heading2"], fontName=_PDF_FONT_BOLD, fontSize=12,
+                                   leading=15, textColor=colors.HexColor("#1e40af"), spaceBefore=16, spaceAfter=8)
+    cell_style = ParagraphStyle("VCell", parent=styles["Normal"], fontSize=8.5, leading=11, textColor=colors.HexColor("#1e293b"))
+    head_style = ParagraphStyle("VHead", parent=cell_style, fontName=_PDF_FONT_BOLD, textColor=colors.white)
+    note_style = ParagraphStyle("VNote", parent=styles["Normal"], fontSize=7.5, leading=10, textColor=colors.HexColor(_MUTED))
 
-    title_style = ParagraphStyle("VTitle", parent=styles["Title"], fontSize=20,
-                                  textColor=colors.HexColor("#0f172a"), spaceAfter=4)
-    subtitle_style = ParagraphStyle("VSubtitle", parent=styles["Normal"], fontSize=10.5,
-                                     textColor=colors.HexColor("#64748b"), spaceAfter=14)
-    section_style = ParagraphStyle("VSection", parent=styles["Heading2"], fontSize=12,
-                                    textColor=colors.HexColor("#1e40af"), spaceBefore=14, spaceAfter=6)
-    footer_style = ParagraphStyle("VFooter", parent=styles["Normal"], fontSize=7.5, textColor=colors.grey)
+    def make_table(headers: List[str], rows: List[List[Any]], fractions: List[float], align_right: tuple = ()) -> Table:
+        """Full-width table; every cell wraps, numeric columns can be right-aligned."""
+        def para(v: Any, st: Any, col: int) -> Paragraph:
+            if col in align_right:
+                st = ParagraphStyle(f"{st.name}R", parent=st, alignment=2)
+            return Paragraph(str(v), st)
 
-    HEADER_BG = colors.HexColor("#1e40af")
-    ROW_EVEN = colors.HexColor("#f1f5f9")
-
-    def make_table(headers: List[str], rows: List[List[Any]], col_widths: List[float]) -> Table:
-        t = Table([headers] + rows, colWidths=[w * cm for w in col_widths])
+        body = [[para(h, head_style, i) for i, h in enumerate(headers)]]
+        body += [[para(v, cell_style, i) for i, v in enumerate(r)] for r in rows]
+        t = Table(body, colWidths=[W * f for f in fractions], repeatRows=1)
         t.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), HEADER_BG),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("FONTSIZE", (0, 0), (-1, -1), 8.5),
-            ("ALIGN", (0, 0), (-1, -1), "LEFT"),
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e40af")),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+            ("LINEBELOW", (0, 0), (-1, -1), 0.5, colors.HexColor(_GRID)),
+            ("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
             ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ("ROWBACKGROUND", (0, 1), (-1, -1), [ROW_EVEN, colors.white]),
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
             ("TOPPADDING", (0, 0), (-1, -1), 4),
             ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
             ("LEFTPADDING", (0, 0), (-1, -1), 6),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 6),
         ]))
         return t
 
-    elements: List[Any] = []
+    def section(title: str, *parts: Any) -> KeepTogether:
+        """Heading kept on the same page as what follows it."""
+        return KeepTogether([Paragraph(title, section_style), *parts])
+
+    def chart(builder: Any, *args: Any) -> List[Any]:
+        try:
+            return [builder(*args, W), Spacer(1, 8)]
+        except Exception as chart_err:  # noqa: BLE001 — the table still shows the figures
+            logger.warning(f"PDF chart render warning: {chart_err}")
+            return []
+
+    el: List[Any] = []
     gen_ts = get_myr_now().strftime("%d %B %Y, %H:%M MYT")
+    el.append(Paragraph("VANGUARD EDMS", title_style))
+    el.append(Paragraph(f"Executive Disaster Intelligence &amp; Response Analytics Report · {label}", subtitle_style))
+    el.append(Paragraph(f"Generated {gen_ts} · Classification: RESTRICTED · NADMA EOC Command", meta_style))
+    el.append(HRFlowable(width="100%", thickness=1.5, color=colors.HexColor("#1e40af"), spaceBefore=6, spaceAfter=12))
 
-    elements.append(Paragraph("VANGUARD EDMS", title_style))
-    elements.append(Paragraph(f"Executive Disaster Intelligence & Response Analytics Report — {year}", subtitle_style))
-    elements.append(Paragraph(f"Generated: {gen_ts} | Classification: RESTRICTED | NADMA EOC Command", styles["Normal"]))
-    elements.append(HRFlowable(width="100%", thickness=1.5, color=colors.HexColor("#1e40af"), spaceAfter=10))
-
-    # ── Executive KPI Summary Highlights ──
+    # KPI strip
     summary = data.get("summary") or {}
-    kpi_tot_inc = summary.get("total_incidents", sum(m.get("incidents", 0) for m in data["monthly_trends"]))
-    kpi_evac = summary.get("total_affected_reported", 0)
-    kpi_res_rate = _na(summary.get("resolution_rate"), "%")
-    kpi_resp_time = _na(summary.get("avg_response_time_min"), " min")
+    vs = summary.get("comparison_label") or summary.get("comparison_year") or "previous period"
 
-    kpi_data = [
-        [
-            Paragraph("<font size=7 color='#64748b'><b>TOTAL INCIDENTS</b></font><br/><font size=14 color='#0f172a'><b>" + str(kpi_tot_inc) + "</b></font><br/><font size=6.5 color='#2563eb'>Reported in " + year + "</font>", styles["Normal"]),
-            Paragraph("<font size=7 color='#64748b'><b>AFFECTED (REPORTED)</b></font><br/><font size=14 color='#0f172a'><b>" + f"{kpi_evac:,}" + "</b></font><br/><font size=6.5 color='#0891b2'>Officer-reported figures</font>", styles["Normal"]),
-            Paragraph("<font size=7 color='#64748b'><b>RESOLUTION RATE</b></font><br/><font size=14 color='#059669'><b>" + str(kpi_res_rate) + "</b></font><br/><font size=6.5 color='#10b981'>Of incidents reported this year</font>", styles["Normal"]),
-            Paragraph("<font size=7 color='#64748b'><b>AVG RESPONSE SPEED</b></font><br/><font size=14 color='#0f172a'><b>" + str(kpi_resp_time) + "</b></font><br/><font size=6.5 color='#d97706'>Incident to first team assigned</font>", styles["Normal"]),
-        ]
-    ]
-    t_kpi = Table(kpi_data, colWidths=[4.3 * cm, 4.3 * cm, 4.3 * cm, 4.3 * cm])
-    t_kpi.setStyle(TableStyle([
+    def kpi(title: str, value: str, sub: str, color: str) -> Paragraph:
+        return Paragraph(
+            f"<font size=7 color='{_MUTED}'><b>{title}</b></font><br/>"
+            f"<font size=15 color='{color}'><b>{value}</b></font><br/>"
+            f"<font size=7 color='{_MUTED}'>{sub}</font>", ParagraphStyle("K", parent=cell_style, leading=17))
+
+    trend = summary.get("incident_trend_pct")
+    kpis = Table([[
+        kpi("TOTAL INCIDENTS", f"{summary.get('total_incidents', 0):,}",
+            f"{'+' if (trend or 0) > 0 else ''}{trend}% vs {vs}" if trend is not None else f"No {vs} data", "#0f172a"),
+        kpi("AFFECTED (REPORTED)", f"{summary.get('total_affected_reported', 0):,}", "Officer-reported figures", "#0f172a"),
+        kpi("RESOLUTION RATE", _na(summary.get("resolution_rate"), "%"), "Of incidents in the period", "#059669"),
+        kpi("AVG RESPONSE", _na(summary.get("avg_response_time_min"), " min"), "Incident to first team assigned", "#0f172a"),
+    ]], colWidths=[W / 4] * 4)
+    kpis.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
-        ("BOX", (0, 0), (-1, -1), 1, colors.HexColor("#cbd5e1")),
-        ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#e2e8f0")),
-        ("TOPPADDING", (0, 0), (-1, -1), 6),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 6),
-        ("LEFTPADDING", (0, 0), (-1, -1), 8),
+        ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#cbd5e1")),
+        ("LINEAFTER", (0, 0), (-2, -1), 0.5, colors.HexColor(_GRID)),
+        ("TOPPADDING", (0, 0), (-1, -1), 8), ("BOTTOMPADDING", (0, 0), (-1, -1), 8),
+        ("LEFTPADDING", (0, 0), (-1, -1), 10),
     ]))
-    elements.append(t_kpi)
-    elements.append(Spacer(1, 10))
+    el.append(kpis)
 
-    # 1. Monthly Trends (Chart + Table)
-    elements.append(Paragraph("1. Monthly Incident Trends & Resolution Performance", section_style))
-    try:
-        elements.append(_build_monthly_trends_drawing(data["monthly_trends"]))
-        elements.append(Spacer(1, 4))
-    except Exception as chart_err:
-        logger.warning(f"Monthly chart render warning: {chart_err}")
-
+    # 1. Monthly trends
     monthly_rows = []
     for row in data["monthly_trends"]:
-        inc = row.get("incidents", 0)
-        res = row.get("resolved", 0)
-        rate = f"{round((res / inc) * 100, 1)}%" if inc > 0 else "N/A"
-        monthly_rows.append([row["month"], str(inc), str(res), rate])
-    elements.append(make_table(["Month", "Total Incidents", "Resolved", "Resolution Rate"], monthly_rows, [4.3, 4.3, 4.3, 4.3]))
+        inc, res = int(_num(row.get("incidents"))), int(_num(row.get("resolved")))
+        monthly_rows.append([row["month"], inc, res, f"{res / inc * 100:.1f}%" if inc else "–"])
+    el.append(section("1. Monthly Incident Trends &amp; Resolution",
+                      *chart(_build_monthly_trends_drawing, data["monthly_trends"]),
+                      make_table(["Month", "Incidents", "Resolved", "Resolution rate"], monthly_rows,
+                                 [0.31, 0.23, 0.23, 0.23], align_right=(1, 2, 3))))
 
-    # 2. Disaster Types (Pie Chart + Table)
-    elements.append(Spacer(1, 10))
-    elements.append(Paragraph("2. Disaster Type Distribution", section_style))
-    try:
-        elements.append(_build_disaster_pie_drawing(data["disaster_types"]))
-        elements.append(Spacer(1, 14))
-    except Exception as chart_err:
-        logger.warning(f"Disaster pie render warning: {chart_err}")
+    # 2. Disaster types (only types that occurred)
+    occurred = [r for r in data["disaster_types"] if _num(r.get("value")) > 0]
+    type_total = sum(_num(r.get("value")) for r in occurred)
+    parts: List[Any] = chart(_build_disaster_pie_drawing, data["disaster_types"])
+    if occurred:
+        parts.append(make_table(["Disaster type", "Incidents", "Share"],
+                                [[r.get("name", ""), int(_num(r.get("value"))), f"{_num(r.get('value')) / type_total * 100:.0f}%"]
+                                 for r in occurred], [0.54, 0.23, 0.23], align_right=(1, 2)))
+        none = [r.get("name", "") for r in data["disaster_types"] if _num(r.get("value")) <= 0]
+        if none:
+            parts += [Spacer(1, 3), Paragraph(f"No incidents of: {', '.join(none)}.", note_style)]
+    el.append(section("2. Disaster Type Distribution", *parts))
 
-    elements.append(make_table(["Disaster Type", "Incident Count"],
-        [[r.get("name", ""), str(r.get("value", 0))] for r in data["disaster_types"]], [9.0, 8.2]))
+    # 3. Agency response
+    el.append(section("3. Agency Response Times",
+                      *chart(_build_agency_response_drawing, data["agency_response"]),
+                      make_table(["Agency", "Average minutes to first team assigned", "Dispatches measured"],
+                                 [[r.get("agency", ""), _na(r.get("avg_mins"), " min"), r.get("samples", 0)]
+                                  for r in data["agency_response"]], [0.3, 0.45, 0.25], align_right=(1, 2))))
 
-    # Page Break for Clean Layout
-    elements.append(PageBreak())
+    # 4. Resources
+    res_rows = [[r.get("name", r.get("category", "")), f"{int(_num(r.get('value', r.get('used'))))}%"] for r in data["resource_util"]]
+    el.append(section("4. Emergency Supply Stock Utilisation",
+                      *chart(_build_resource_util_drawing, data["resource_util"]),
+                      make_table(["Supply category", "Share of stock allocated"], res_rows, [0.6, 0.4], align_right=(1,))))
 
-    # 3. Agency Response Performance (Bar Chart + Table)
-    elements.append(Paragraph("3. Agency Response Times & Dispatch Speed", section_style))
-    try:
-        elements.append(_build_agency_response_drawing(data["agency_response"]))
-        elements.append(Spacer(1, 4))
-    except Exception as chart_err:
-        logger.warning(f"Agency bar chart render warning: {chart_err}")
+    # 5. States (only those with incidents)
+    states = [r for r in data["state_heatmap"] if r.get("count")]
+    if states:
+        state_rows = [[
+            r.get("state", ""), r.get("count", 0), r.get("severity") or "–", _na(r.get("resolved_pct"), "%"),
+            _na(r.get("avg_resolution_hours"), " h"), f"{int(_num(r.get('affected_population'))):,}",
+            ", ".join(f"{dd['district']} ({dd['count']})" for dd in (r.get("districts") or [])) or "–",
+        ] for r in states]
+        quiet = len(data["state_heatmap"]) - len(states)
+        el.append(section(
+            "5. State Disaster Impact &amp; District Summary",
+            make_table(["State / territory", "Incidents", "Highest severity", "Resolved", "Avg time to resolve",
+                        "Affected (reported)", "Districts (incidents)"],
+                       state_rows, [0.15, 0.10, 0.12, 0.115, 0.12, 0.13, 0.265], align_right=(1, 3, 4, 5)),
+            Spacer(1, 3),
+            Paragraph(f"{quiet} other states and territories had no incidents in {label}." if quiet else "", note_style),
+        ))
+    else:
+        el.append(section("5. State Disaster Impact &amp; District Summary",
+                          Paragraph(f"No incidents in {label}.", cell_style)))
 
-    elements.append(make_table(["Agency", "Average Response Time (Minutes)"],
-        [[r.get("agency", ""), _na(r.get("avg_mins"), " min")] for r in data["agency_response"]], [9.0, 8.2]))
-
-    # 4. Resource Utilization (Visual Gauges + Table)
-    elements.append(Spacer(1, 10))
-    elements.append(Paragraph("4. Emergency Resource & Supply Stock Utilization", section_style))
-    try:
-        elements.append(_build_resource_util_drawing(data["resource_util"]))
-        elements.append(Spacer(1, 4))
-    except Exception as chart_err:
-        logger.warning(f"Resource gauge render warning: {chart_err}")
-
-    elements.append(make_table(["Supply Category", "Allocated Capacity (%)"],
-        [[r.get("name", r.get("category", "")), f"{r.get('value', r.get('used', 0))}%"] for r in data["resource_util"]], [10.0, 7.2]))
-
-    # 5. State & District Breakdown (13 States + Federal Territories)
-    elements.append(Spacer(1, 10))
-    elements.append(Paragraph("5. State Disaster Impact & District Performance Summary", section_style))
-    state_table_rows = []
-    for r in data["state_heatmap"]:
-        st_name = r.get("state", "")
-        cnt = str(r.get("count", 0))
-        sev = r.get("severity") or "-"
-        rate = _na(r.get("resolved_pct"), "%")
-        avg_res = _na(r.get("avg_resolution_hours"), " h")
-        pop = f"{r.get('affected_population', r.get('affectedPopulation', 0)):,}"
-        districts_list = r.get("districts", [])
-        dist_str = ", ".join(f"{d['district']} ({d['count']})" for d in districts_list[:3]) if districts_list else "-"
-        state_table_rows.append([st_name, cnt, sev, rate, avg_res, pop, dist_str])
-
-    elements.append(make_table(
-        ["State / Territory", "Incidents", "Severity", "Resolved", "Avg to resolve", "Affected (rep.)", "Key Districts"],
-        state_table_rows,
-        [3.8, 1.8, 2.0, 2.0, 2.0, 2.5, 3.1]
+    el.append(Spacer(1, 16))
+    el.append(HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#cbd5e1"), spaceAfter=6))
+    el.append(Paragraph(
+        "System-generated by Vanguard Emergency Operations &amp; Disaster Management System. "
+        "Figures reflect the live database at the time of export; missing values are shown as n/a, never estimated.",
+        note_style,
     ))
-
-    elements.append(Spacer(1, 15))
-    elements.append(HRFlowable(width="100%", thickness=0.5, color=colors.HexColor("#cbd5e1"), spaceAfter=6))
-    elements.append(Paragraph(
-        "This executive analytical report is system-generated by Vanguard Emergency Operations & Disaster Management System (Vanguard EDMS). Data reflects live Supabase database state at time of export.",
-        footer_style,
-    ))
-
-    doc.build(elements)
+    doc.build(el)
     buf.seek(0)
     return buf
 
@@ -794,7 +763,7 @@ def generate_state_summary_csv(year: str) -> Generator[str, None, None]:
         return val
 
     writer.writerow(["Vanguard EDMS — State Disaster Impact & Performance Summary"])
-    writer.writerow([f"Evaluation Year: {year}"])
+    writer.writerow([f"Period: {_label(year)}"])
     writer.writerow([f"Generated At: {get_myr_now().strftime('%Y-%m-%d %H:%M MYT')}"])
     writer.writerow([])
     writer.writerow(["State / Territory", "Total Incidents", "Highest Severity", "Resolved %", "Avg Hours to Resolve", "Affected Population (reported)", "District Breakdown"])
@@ -924,7 +893,7 @@ def generate_sitrep_pdf(incident_id: str) -> IO[bytes]:
     impact_data = [
         [Paragraph("Parameter", th_white), Paragraph("Nilai / Status Semasa", th_white), Paragraph("Catatan Agensi", th_white)],
         [Paragraph("Anggaran Mangsa Terjejas", body_style), Paragraph(f"{incident.get('affectedPopulation', 0):,} orang", body_bold), Paragraph("Kawasan Zon Merah & Pusat Pemindahan", body_style)],
-        [Paragraph("Jumlah Kematian / Kecederaan", body_style), Paragraph(f"{incident.get('casualtiesCount', 0)} kes", body_bold), Paragraph("Disahkan KKM / PDRM", body_style)],
+        [Paragraph("Jumlah Kematian", body_style), Paragraph(f"{incident.get('casualtiesCount', 0)} kes", body_bold), Paragraph("Disahkan KKM / PDRM", body_style)],
         [Paragraph("Kerosakan Infrastruktur", body_style), Paragraph(str(incident.get("infrastructureDamage", "None")), body_bold), Paragraph("Jalan perhubungan & utiliti awam", body_style)],
         [Paragraph("Indeks Kebolehcapaian", body_style), Paragraph(f"{incident.get('accessibilityScore', 50)}/100", body_bold), Paragraph("Laluan dipantau JKR & APM", body_style)],
         [Paragraph("Keadaan Cuaca Semasa", body_style), Paragraph(str(incident.get("weatherCondition", "Hujan Lebat")), body_bold), Paragraph("Radar MetMalaysia", body_style)],
@@ -1135,3 +1104,354 @@ def generate_sitrep_poster(incident_id: str) -> IO[bytes]:
     buf.seek(0)
     return buf
 
+
+
+# ─── National Situation Report (all active incidents) ─────────────────────────
+# Read-only: built from the database and live feeds when it is downloaded, and
+# never stored. JKM relief-centre figures are live ("as at" the report time), so
+# there is no "change since the last report".
+
+_ACTIVE_INCIDENT = ("Verified", "Responding")
+_OPEN_SOS = ("Pending", "Acknowledged", "Dispatched")
+_REPORT_SLOTS = (0, 8, 12, 16, 20)
+
+
+def _report_slot(now: Any) -> str:
+    """The latest NDCC-style reporting slot at or before ``now`` (0000, 0800, 1200, 1600, 2000)."""
+    return f"{max(h for h in _REPORT_SLOTS if h <= now.hour):02d}00"
+
+
+def _state_title(raw: Any) -> str:
+    words = [w.capitalize() if w.islower() else w for w in str(raw or "").split()]
+    return " ".join("W.P." if w.lower() in ("w.p.", "wp") else w for w in words) or "Tidak direkod"
+
+
+def national_sitrep_data() -> Dict[str, Any]:
+    """Everything the national SITREP shows. Each live feed is None when it could not be read."""
+    from app.services.base import require_supabase
+    from app.services.intelligence import met_hazards, official_warnings, relief_centres
+    from app.services.intelligence.official_warnings import _norm
+
+    supabase = require_supabase()
+    now = get_myr_now()
+
+    def rows(table: str, columns: str) -> List[Dict[str, Any]]:
+        return list(supabase.table(table).select(columns).execute().data or [])
+
+    incidents = rows(
+        "incidents",
+        "display_id, title, state, district, disaster_level, severity, status, affected_population, "
+        "casualties_count, occurred_at, disaster_types(name)",
+    )
+    active = [i for i in incidents if i.get("status") in _ACTIVE_INCIDENT]
+    unverified = sum(1 for i in incidents if i.get("status") == "Unverified")
+    missions = rows("missions", "status")
+    teams = [t for t in rows("rescue_teams", "agency, status, is_active, personnel_count") if t.get("is_active")]
+    sos = rows("assistance_requests", "status")
+    predictions = (
+        supabase.table("hazard_predictions")
+        .select("hazard_type, state, district, hazard_score, projected_within_hours")
+        .eq("is_current", True).eq("status", "active")
+        .order("hazard_score", desc=True).limit(10).execute().data or []
+    )
+
+    centres = relief_centres.centres()
+    try:
+        warnings = official_warnings.active_warnings(now)
+    except Exception as exc:  # noqa: BLE001 — shown as unavailable
+        logger.warning("national SITREP: MET warnings unavailable: %s", exc)
+        warnings = None
+    watch = met_hazards.watch()
+
+    # Per state: relief centres (JKM, live) beside deaths and affected people on active incidents.
+    states: Dict[str, Dict[str, Any]] = {}
+
+    def state_row(name: Any) -> Dict[str, Any]:
+        return states.setdefault(_norm(name), {
+            "state": _state_title(name), "districts": set(), "centres": 0, "families": 0, "victims": 0,
+            "deaths": 0, "affected": 0, "incidents": 0,
+        })
+
+    for c in centres or []:
+        s = state_row(c["state"])
+        s["districts"].add(_norm(c.get("admin_district") or c["district"]))
+        s["centres"] += 1
+        s["families"] += c["families"]
+        s["victims"] += c["victims"]
+    for i in active:
+        s = state_row(i.get("state"))
+        s["incidents"] += 1
+        s["deaths"] += int(i.get("casualties_count") or 0)
+        s["affected"] += int(i.get("affected_population") or 0)
+    state_rows = sorted(
+        ({**s, "districts": len(s["districts"])} for s in states.values()),
+        key=lambda s: (-s["victims"], -s["incidents"], s["state"]),
+    )
+
+    by_level: Dict[str, int] = {}
+    for i in active:
+        lvl = str(i.get("disaster_level") or "Belum ditetapkan")
+        by_level[lvl] = by_level.get(lvl, 0) + 1
+
+    agencies: Dict[str, Dict[str, int]] = {}
+    for t in teams:
+        a = agencies.setdefault(str(t.get("agency") or "-"), {"teams": 0, "deployed": 0, "personnel": 0})
+        a["teams"] += 1
+        a["personnel"] += int(t.get("personnel_count") or 0)
+        if t.get("status") in ("Deployed", "En Route"):
+            a["deployed"] += 1
+
+    met_rows = None
+    if warnings is not None:
+        met_rows = [
+            {"title": w["title"], "states": sorted({_state_title(s) for s, _d in w["areas"]}), "valid_to": w.get("valid_to")}
+            for w in warnings
+        ]
+
+    return {
+        "generated_at": now,
+        "slot": _report_slot(now),
+        "active_incidents": sorted(active, key=lambda i: (_norm(i.get("state")), str(i.get("district") or ""))),
+        "unverified_incidents": unverified,
+        "states_affected": len({_norm(i.get("state")) for i in active}),
+        "districts_affected": len({(_norm(i.get("state")), _norm(i.get("district"))) for i in active}),
+        "by_level": by_level,
+        "deaths": sum(int(i.get("casualties_count") or 0) for i in active),
+        "affected": sum(int(i.get("affected_population") or 0) for i in active),
+        "state_rows": state_rows,
+        "centres": None if centres is None else relief_centres.summarise(centres),
+        "centre_districts": None if centres is None else sorted(
+            relief_centres.by_district(centres), key=lambda r: (_norm(r["state"]), -r["victims"])),
+        "missions_active": sum(1 for m in missions if m.get("status") in ("Pending", "In Progress")),
+        "agencies": agencies,
+        "sos": {s: sum(1 for r in sos if r.get("status") == s) for s in _OPEN_SOS},
+        "predictions": predictions,
+        "met_warnings": met_rows,
+        "earthquakes": watch["earthquakes"],
+        "heatwave": watch["heatwave"],
+    }
+
+
+def generate_national_sitrep_pdf() -> IO[bytes]:
+    """National Situation Report: every verified or responding incident, relief
+    centres by state and district (JKM, live), warnings in force and the response."""
+    try:
+        from reportlab.lib import colors
+        from reportlab.lib.pagesizes import A4
+        from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+        from reportlab.lib.units import cm
+        from reportlab.platypus import HRFlowable, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+    except ImportError:
+        raise HTTPException(status_code=500, detail="reportlab not installed. Run: uv add reportlab")
+
+    try:
+        d = national_sitrep_data()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error(f"National SITREP data error: {exc}")
+        raise HTTPException(status_code=500, detail=f"Failed to gather the situation report: {exc}")
+
+    now = d["generated_at"]
+    ref = f"VANGUARD/SITREP/{now.strftime('%Y%m%d')}/{d['slot']}"
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=1.5 * cm, leftMargin=1.5 * cm,
+                            topMargin=1.6 * cm, bottomMargin=1.6 * cm, title=f"SITREP Nasional {d['slot']}")
+    styles = getSampleStyleSheet()
+    h_title = ParagraphStyle("NTitle", parent=styles["Heading1"], fontSize=13, leading=15,
+                             textColor=colors.HexColor("#0f2942"), spaceAfter=2)
+    h_sub = ParagraphStyle("NSub", parent=styles["Normal"], fontSize=9, fontName="Helvetica-Bold",
+                           textColor=colors.HexColor("#475569"), leading=11)
+    h_ref = ParagraphStyle("NRef", parent=styles["Normal"], fontSize=8, fontName="Helvetica-Bold",
+                           textColor=colors.HexColor("#dc2626"), alignment=2)
+    h2 = ParagraphStyle("NH2", parent=styles["Heading2"], fontSize=11, textColor=colors.HexColor("#1e3a8a"),
+                        spaceBefore=12, spaceAfter=5, keepWithNext=1)
+    body = ParagraphStyle("NBody", parent=styles["Normal"], fontSize=8.5, leading=11.5, textColor=colors.HexColor("#1e293b"))
+    note = ParagraphStyle("NNote", parent=body, fontSize=7.5, textColor=colors.HexColor("#64748b"))
+    cell = ParagraphStyle("NCell", parent=body, fontSize=8, leading=10)
+    th = ParagraphStyle("NTh", parent=cell, fontName="Helvetica-Bold", textColor=colors.white)
+
+    def table(headers: List[str], data: List[List[Any]], widths: List[float], total: bool = False) -> Any:
+        t = Table([[Paragraph(h, th) for h in headers]] + [[Paragraph(str(c), cell) for c in r] for r in data],
+                  colWidths=[w * cm for w in widths], repeatRows=1)
+        style: List[Any] = [
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1e3a8a")),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#f8fafc")]),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+        ]
+        if total:
+            style.append(("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#e2e8f0")))
+        t.setStyle(TableStyle(style))
+        return t
+
+    def n(v: Any) -> str:
+        return f"{int(v or 0):,}"
+
+    def unavailable(source: str) -> Any:
+        return Paragraph(f"<i>{source} tidak dapat dicapai semasa laporan ini dijana (tidak diketahui, bukan sifar).</i>", note)
+
+    el: List[Any] = []
+    head = Table([[
+        Paragraph("AGENSI PENGURUSAN BENCANA NEGARA (NADMA)<br/><font size=8 color='#475569'>"
+                  "JABATAN PERDANA MENTERI · MALAYSIA</font>", h_title),
+        Paragraph(f"<b>TERHAD / RESTRICTED</b><br/><font color='#64748b'>REF: {ref}</font><br/>"
+                  f"<font color='#64748b'>SETAKAT: {now.strftime('%d/%m/%Y %H:%M')} MYT</font>", h_ref),
+    ]], colWidths=[12.0 * cm, 6.0 * cm])
+    head.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
+    el += [head, HRFlowable(width="100%", thickness=2, color=colors.HexColor("#0f2942"), spaceAfter=8)]
+    el.append(Paragraph("<b>LAPORAN SITUASI BENCANA SELURUH NEGARA (SITREP)</b>", h_title))
+    el.append(Paragraph(f"National Disaster Situation Report · Slot {d['slot']} · {now.strftime('%A, %d %B %Y')}", h_sub))
+    el.append(Spacer(1, 8))
+
+    # 1. Summary
+    centres = d["centres"]
+    level_text = ", ".join(f"{k}: {v}" for k, v in sorted(d["by_level"].items())) or "Tiada"
+    kpis = [
+        ("Insiden aktif (disahkan)", n(len(d["active_incidents"])), "Negeri / daerah terjejas",
+         f"{d['states_affected']} / {d['districts_affected']}"),
+        ("Mangsa di PPS (JKM)", n(centres["victims"]) if centres else "n/a", "Keluarga di PPS (JKM)",
+         n(centres["families"]) if centres else "n/a"),
+        ("PPS dibuka", n(centres["open"]) if centres else "n/a", "Kematian (insiden aktif)", n(d["deaths"])),
+        ("Penduduk terjejas (dilaporkan)", n(d["affected"]), "Laporan belum disahkan", n(d["unverified_incidents"])),
+    ]
+    k = Table([[Paragraph(f"<b>{a}</b>", cell), Paragraph(b, cell), Paragraph(f"<b>{c}</b>", cell), Paragraph(e, cell)]
+               for a, b, c, e in kpis], colWidths=[5.0 * cm, 4.0 * cm, 5.0 * cm, 4.0 * cm])
+    k.setStyle(TableStyle([("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#f8fafc")),
+                           ("BOX", (0, 0), (-1, -1), 0.6, colors.HexColor("#cbd5e1")),
+                           ("INNERGRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#e2e8f0")),
+                           ("TOPPADDING", (0, 0), (-1, -1), 4), ("BOTTOMPADDING", (0, 0), (-1, -1), 4)]))
+    el += [Paragraph("1. Ringkasan Situasi (Summary)", h2), k, Spacer(1, 3),
+           Paragraph(f"Tahap bencana insiden aktif: {level_text}.", note)]
+
+    # 2. Relief centres by state (the layout NADMA uses for its state table)
+    el.append(Paragraph("2. Pusat Pemindahan Sementara (PPS) Mengikut Negeri", h2))
+    if centres is None:
+        el.append(unavailable("JKM InfoBencana"))
+    # Only states with a centre open; deaths elsewhere are in the summary and the incident list.
+    state_rows = [s for s in d["state_rows"] if s["centres"]]
+    if state_rows:
+        total_v = sum(s["victims"] for s in state_rows)
+        data: List[List[Any]] = []
+        for idx, s in enumerate(state_rows, 1):
+            share = f" ({s['victims'] / total_v * 100:.1f}%)" if total_v and s["victims"] else ""
+            data.append([idx, s["state"], n(s["districts"]), n(s["centres"]), n(s["families"]),
+                         n(s["victims"]) + share, n(s["deaths"])])
+        data.append(["", "<b>JUMLAH</b>", n(sum(s["districts"] for s in state_rows)), n(sum(s["centres"] for s in state_rows)),
+                     n(sum(s["families"] for s in state_rows)), n(total_v), n(sum(s["deaths"] for s in state_rows))])
+        el.append(table(["Bil.", "Negeri", "Daerah (PPS)", "PPS", "Keluarga", "Mangsa", "Kematian"],
+                        data, [1.0, 4.2, 2.3, 1.8, 2.4, 3.6, 2.7], total=True))
+        el.append(Spacer(1, 3))
+        el.append(Paragraph("Hanya negeri dengan PPS dibuka disenaraikan. Sumber: PPS, keluarga dan mangsa daripada JKM "
+                            "InfoBencana (langsung, setakat masa laporan). Kematian daripada insiden aktif dalam Vanguard; "
+                            "jumlah kematian seluruh negara ada dalam Ringkasan.", note))
+    elif centres is not None:
+        el.append(Paragraph(f"Tiada PPS dibuka setakat {now.strftime('%d/%m/%Y %H:%M')} MYT.", body))
+
+    if d["centre_districts"]:
+        el.append(Paragraph("2a. PPS Mengikut Daerah", h2))
+        el.append(table(["Negeri", "Daerah", "PPS", "Keluarga", "Mangsa", "Hampir penuh"],
+                        [[_state_title(r["state"]), r["district"], n(r["open"]), n(r["families"]), n(r["victims"]),
+                          n(r["nearly_full"])] for r in d["centre_districts"]],
+                        [3.6, 4.4, 1.8, 2.6, 2.6, 3.0]))
+
+    # 3. Active incidents
+    el.append(Paragraph("3. Insiden Aktif (Active Incidents)", h2))
+    inc = d["active_incidents"]
+    if inc:
+        def kind(i: Dict[str, Any]) -> str:
+            t = i.get("disaster_types")
+            return (t.get("name") if isinstance(t, dict) else None) or "-"
+
+        el.append(table(
+            ["ID", "Jenis", "Daerah, Negeri", "Tahap", "Status", "Terjejas", "Kematian"],
+            [[i.get("display_id") or "-", kind(i), f"{i.get('district') or '-'}, {_state_title(i.get('state'))}",
+              str(i.get("disaster_level") or "-"), i.get("status") or "-", n(i.get("affected_population")),
+              n(i.get("casualties_count"))] for i in inc],
+            [2.6, 2.3, 4.2, 2.9, 2.0, 2.0, 2.0]))
+    else:
+        el.append(Paragraph("Tiada insiden aktif yang disahkan.", body))
+
+    # 4. Warnings in force
+    el.append(Paragraph("4. Amaran Berkuat Kuasa (Warnings in Force)", h2))
+    if d["met_warnings"] is None:
+        el.append(unavailable("Amaran MET Malaysia"))
+    elif d["met_warnings"]:
+        el.append(table(["Amaran MET Malaysia", "Negeri", "Sah hingga"],
+                        [[w["title"], ", ".join(w["states"]) or "-", str(w.get("valid_to") or "-").replace("T", " ")[:16]]
+                         for w in d["met_warnings"]], [7.0, 7.4, 3.6]))
+    else:
+        el.append(Paragraph("Tiada amaran cuaca MET berkuat kuasa.", body))
+
+    if d["predictions"]:
+        def when(p: Dict[str, Any]) -> str:
+            h = p.get("projected_within_hours")
+            return "-" if h is None else ("Sekarang" if float(h) == 0 else f"~{h} jam")
+
+        el.append(Spacer(1, 4))
+        el.append(table(["Amaran awal Vanguard (ramalan)", "Daerah, Negeri", "Skor", "Jangkaan"],
+                        [[p.get("hazard_type") or "-", f"{p.get('district') or '-'}, {_state_title(p.get('state'))}",
+                          "-" if p.get("hazard_score") is None else p["hazard_score"], when(p)] for p in d["predictions"]],
+                        [5.0, 7.0, 2.0, 4.0]))
+        el.append(Paragraph("Amaran awal ialah ramalan Vanguard, bukan insiden yang disahkan.", note))
+
+    heat = d["heatwave"]
+    el.append(Spacer(1, 4))
+    if not heat.get("available"):
+        el.append(unavailable("Status cuaca panas"))
+    elif heat["districts"]:
+        el.append(table(["Cuaca panas (kriteria MET)", "Daerah, Negeri", "Suhu maks. tertinggi"],
+                        [[f"Tahap {r['level']}: {r['level_name']}", f"{r['district']}, {_state_title(r['state'])}",
+                          f"{r['peak_c']} °C"] for r in heat["districts"]], [6.0, 8.0, 4.0]))
+    else:
+        hottest = heat.get("hottest") or {}
+        tail = f"; tertinggi {hottest['peak_c']} °C di {hottest.get('district')}." if hottest.get("peak_c") else "."
+        el.append(Paragraph("Cuaca panas: tiada daerah mencapai tahap Waspada (35 °C, 3 hari berturut-turut)" + tail, body))
+    if heat.get("available"):
+        el.append(Paragraph("Status cuaca panas dikira daripada suhu maksimum ramalan Open-Meteo di pusat daerah "
+                            "menggunakan kriteria MET; ia bukan status rasmi MET.", note))
+
+    eq = d["earthquakes"]
+    el.append(Spacer(1, 4))
+    if not eq.get("available"):
+        el.append(unavailable("Suapan gempa bumi MET"))
+    else:
+        near = [q for q in eq["events"] if q["near_malaysia"] or q["threat"]]
+        if near:
+            el.append(table(["Gempa bumi (MET)", "Lokasi", "Jarak dari Malaysia", "Status"],
+                            [[f"M{q['magnitude']} · {str(q['time']).replace('T', ' ')[:16]}", q["location"] or "-",
+                              f"{n(q['distance_km'])} km {q['nearest_malaysian_town'] or ''}" if q["distance_km"] is not None else "-",
+                              q["status"] or "-"] for q in near], [4.2, 5.0, 5.8, 3.0]))
+        else:
+            el.append(Paragraph(f"Gempa bumi: {eq['count']} kejadian dalam {eq['days']} hari lepas, tiada dalam "
+                                f"{int(eq['near_km'])} km dari Malaysia dan tiada amaran tsunami (MET Malaysia).", body))
+
+    # 5. Response
+    el.append(Paragraph("5. Tindakan Respons (Response)", h2))
+    sos = d["sos"]
+    el.append(Paragraph(f"Misi aktif: <b>{n(d['missions_active'])}</b> · Permintaan SOS terbuka: belum diambil tindakan "
+                        f"<b>{n(sos['Pending'])}</b>, diakui <b>{n(sos['Acknowledged'])}</b>, pasukan dihantar "
+                        f"<b>{n(sos['Dispatched'])}</b>.", body))
+    if d["agencies"]:
+        el.append(Spacer(1, 4))
+        el.append(table(["Agensi", "Pasukan", "Dikerah / dalam perjalanan", "Anggota"],
+                        [[a, n(v["teams"]), n(v["deployed"]), n(v["personnel"])] for a, v in sorted(d["agencies"].items())],
+                        [4.5, 4.0, 5.5, 4.0]))
+
+    el.append(Spacer(1, 14))
+    sig = Table([[
+        Paragraph("<b>Disediakan Oleh:</b><br/>Pusat Kawalan Operasi Bencana (PKOB)<br/>"
+                  "Agensi Pengurusan Bencana Negara (NADMA)", body),
+        Paragraph("<b>Disahkan Oleh:</b><br/><br/><br/>_____________________________<br/>"
+                  "<font size='8' color='#64748b'>Nama &amp; Cop Rasmi</font>", body),
+    ]], colWidths=[10.0 * cm, 8.0 * cm])
+    sig.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "TOP")]))
+    el.append(sig)
+    el.append(Paragraph(f"Dijana oleh Vanguard pada {now.strftime('%d/%m/%Y %H:%M')} MYT daripada data langsung; "
+                        "laporan ini tidak disimpan.", note))
+
+    doc.build(el)
+    buf.seek(0)
+    return buf

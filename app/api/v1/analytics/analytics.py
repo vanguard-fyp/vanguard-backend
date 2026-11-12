@@ -137,6 +137,22 @@ def export_analytics_excel(year: str = "2026") -> StreamingResponse:
     )
 
 
+@router.get("/export/national-sitrep")
+def export_national_sitrep() -> StreamingResponse:
+    """National situation report (PDF) as at now: active incidents, JKM relief centres
+    by state and district (live), warnings in force and the response. Not stored."""
+    from app.services import export_service
+    from app.services.base import get_myr_now
+
+    content = export_service.generate_national_sitrep_pdf()
+    stamp = get_myr_now().strftime("%Y%m%d_%H%M")
+    return StreamingResponse(
+        content,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="SITREP_Nasional_{stamp}.pdf"'},
+    )
+
+
 @router.get("/export/pdf")
 def export_analytics_pdf(year: str = "2026") -> StreamingResponse:
     """

@@ -378,7 +378,7 @@ def build_scoring_inputs(
             "because no affected count was reported."
         )
 
-    # Urgency = the officially declared response tier (NADMA Directive 20 level).
+    # Urgency = the officially declared response tier (Arahan NADMA No. 1 level).
     # Without it the risk graph would substitute a default "Medium" for 20 % of the score.
     level = str(incident.get("disaster_level") or "")
     urgency = {"Level 3": "Critical", "Level 2": "High", "Level 1": "Medium"}.get(level[:7])

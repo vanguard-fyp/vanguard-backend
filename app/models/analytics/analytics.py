@@ -50,6 +50,9 @@ class StateHeatmapItem(BaseModel):
 class AnalyticsSummaryResponse(BaseModel):
     year: str
     comparison_year: str
+    # Display names for the periods, e.g. "2026" or "NEM 2025/26".
+    period_label: Optional[str] = None
+    comparison_label: Optional[str] = None
     total_incidents: int
     total_resolved: int
     resolution_rate: Optional[int] = None

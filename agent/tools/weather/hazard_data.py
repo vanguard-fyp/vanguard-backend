@@ -166,6 +166,37 @@ def get_hourly_conditions_batch(points: list[tuple[float, float]], hours: int = 
                     lambda body: _parse_conditions(body, hours))
 
 
+@dataclass
+class DailyMaxTemperature:
+    """Daily maximum air temperature (2 m, model) for recent and coming days, local dates."""
+
+    dates: list[str]
+    max_c: list[float | None]
+    retrieved_at: str
+    source_url: str = _FORECAST_URL
+
+
+def _parse_daily_max(body: dict[str, Any]) -> DailyMaxTemperature | None:
+    daily = body.get("daily") or {}
+    dates = [str(t) for t in daily.get("time") or []]
+    values = [_num(v) for v in daily.get("temperature_2m_max") or []]
+    if not dates or all(v is None for v in values):
+        return None
+    return DailyMaxTemperature(dates=dates, max_c=values, retrieved_at=datetime.now(UTC).isoformat())
+
+
+def get_daily_max_temperature_batch(
+    points: list[tuple[float, float]], past_days: int = 2, forecast_days: int = 3
+) -> list[DailyMaxTemperature | None] | None:
+    """Daily max temperature for many points, in input order (None = service down)."""
+    return _batched(
+        points, _FORECAST_URL,
+        lambda la, lo: {"latitude": la, "longitude": lo, "daily": "temperature_2m_max",
+                        "past_days": past_days, "forecast_days": forecast_days, "timezone": _TZ},
+        _parse_daily_max,
+    )
+
+
 def _local_hour_key() -> str:
     from datetime import timedelta, timezone
 
@@ -334,6 +365,8 @@ def get_pm25_series(lat: float, lng: float, days: int = 3) -> dict[str, Any] | N
 
 
 __all__ = [
+    "DailyMaxTemperature",
+    "get_daily_max_temperature_batch",
     "get_hourly_conditions_batch",
     "get_river_discharge_batch",
     "get_fire_hotspots_bbox",
