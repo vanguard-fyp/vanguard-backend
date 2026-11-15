@@ -1,0 +1,47 @@
+name: Terraform checks
+
+# Static checks only: formatting, validation and linting. Plans and applies
+# run from a developer machine (infra/tf.sh) with the remote S3 state.
+
+on:
+  pull_request:
+    paths: ["infra/terraform/**", ".github/workflows/terraform.yml"]
+  push:
+    branches: [main]
+    paths: ["infra/terraform/**", ".github/workflows/terraform.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        stack: [infra/terraform/bootstrap, infra/terraform/envs/prod]
+    defaults:
+      run:
+        working-directory: ${{ matrix.stack }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~1.16"
+
+      - name: Format
+        run: terraform fmt -check -recursive -diff ${{ github.workspace }}/infra/terraform
+
+      - name: Init (no backend)
+        run: terraform init -backend=false -input=false
+
+      - name: Validate
+        run: terraform validate
+
+      - uses: terraform-linters/setup-tflint@v4
+
+      - name: Lint
+        run: |
+          tflint --init
+          tflint --recursive --config "${{ github.workspace }}/infra/terraform/.tflint.hcl"

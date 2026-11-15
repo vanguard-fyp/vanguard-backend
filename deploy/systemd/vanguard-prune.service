@@ -1,0 +1,8 @@
+[Unit]
+Description=Vanguard: prune old Docker images and logs
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/vanguard/bin/prune.sh

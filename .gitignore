@@ -16,3 +16,21 @@ wheels/
 .claude/
 # Local climate summaries (derived from Open-Meteo; rebuilt on demand)
 .cache/
+
+# Any env file except the examples (e.g. .env.production)
+.env.*
+!.env.example*
+# CI deploy key (infra/server.sh ci-key)
+infra/ci_deploy_key
+infra/ci_deploy_key.pub
+# Terraform: local state, plugins, per-user settings (keep .terraform.lock.hcl)
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+infra/terraform/**/terraform.tfvars
+infra/terraform/**/backend.hcl
+cloud/push_worker/build/
+cloud/push_worker/dist/

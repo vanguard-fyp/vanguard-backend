@@ -1,0 +1,16 @@
+# Copy to terraform.tfvars (git-ignored). Secrets do NOT go here: infra/tf.sh
+# reads them from .env.production and passes them as write-only values.
+
+aws_profile       = "fyp-dev"
+region            = "ap-southeast-2"
+availability_zone = "ap-southeast-2a"
+
+# Your domain's API hostname (create the A record after the first apply).
+# Remove the line to use the free api.<ip>.sslip.io name.
+api_domain = "api.example.tech"
+
+admin_ssh_public_key_file     = "~/.ssh/id_ed25519.pub"
+firebase_service_account_file = "../../../../../keys/vanguard-145c8-firebase-adminsdk-fbsvc-03b4a3414b.json"
+
+monthly_budget_usd  = 40
+budget_alert_emails = ["you@example.com"]

@@ -4,15 +4,19 @@ from dotenv import load_dotenv
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# Explicitly load .env.development or .env using python-dotenv
-if os.path.exists(".env.development"):
-    load_dotenv(".env.development")
-load_dotenv(".env")
+# Load .env.<ENV> (e.g. .env.development locally), then .env. ENV comes from the
+# real environment and defaults to development, so production never reads the
+# local development file. In containers the variables are injected directly and
+# neither file exists.
+_ENV_NAME = os.getenv("ENV", "development").strip().lower()
+ENV_FILES = tuple(f for f in (f".env.{_ENV_NAME}", ".env") if os.path.exists(f))
+for _env_file in ENV_FILES:
+    load_dotenv(_env_file)
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=(".env.development", ".env"),
+        env_file=ENV_FILES,
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -50,18 +54,17 @@ class Settings(BaseSettings):
     ALLOW_MANUAL_PREDICTION_SCAN: bool = True
 
     # Citizen push notifications. The API only queues jobs in push_jobs; the
-    # worker in cloud/push_worker (Cloud Run / Cloud Functions) sends them.
+    # worker in cloud/push_worker (AWS Lambda fed by SQS) sends them.
     #   off    — queue only (jobs wait as "queued" until a worker sweeps them)
     #   http   — POST {"job_id"} to PUSH_DISPATCH_URL (worker's HTTP trigger)
-    #   pubsub — publish {"job_id"} to PUSH_PUBSUB_TOPIC (worker's Pub/Sub trigger)
+    #   sqs    — send {"job_id"} to PUSH_SQS_QUEUE_URL (the worker Lambda's queue)
     PUSH_DISPATCH_MODE: str = "off"
     PUSH_DISPATCH_URL: str = ""
     # Shared secret sent as X-Push-Secret (http mode); the worker checks it.
     PUSH_DISPATCH_SECRET: str = ""
-    # http mode on GCP: also send a Google ID token so the worker can require IAM auth.
-    PUSH_DISPATCH_USE_ID_TOKEN: bool = False
-    # Full topic name: projects/<project-id>/topics/<topic>
-    PUSH_PUBSUB_TOPIC: str = ""
+    # https://sqs.<region>.amazonaws.com/<account-id>/vanguard-prod-push. boto3 reads
+    # AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY (a send-only IAM user) itself.
+    PUSH_SQS_QUEUE_URL: str = ""
     PUSH_DISPATCH_TIMEOUT_SECONDS: int = 30
 
     # Flood sensor nodes sign their uploads with this; must match secrets.h in

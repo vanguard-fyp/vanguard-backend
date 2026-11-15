@@ -3,21 +3,20 @@
 The backend decides *what* to send and *where* (an announcement's targets, a
 prediction's district) and writes one row to ``push_jobs``. It never loads
 device tokens or calls FCM: that fan-out runs in ``cloud/push_worker``
-(Cloud Run / Cloud Functions), so it scales with the number of citizens
-without loading the API.
+(AWS Lambda, fed by an SQS queue), so it scales with the number of
+citizens without loading the API.
 
 How a job reaches the worker (``PUSH_DISPATCH_MODE``):
 
 * ``off``    — queue only. Jobs stay ``queued``; the worker's sweep picks them up.
 * ``http``   — POST ``{"job_id"}`` to ``PUSH_DISPATCH_URL``.
-* ``pubsub`` — publish ``{"job_id"}`` to ``PUSH_PUBSUB_TOPIC``.
+* ``sqs``    — send ``{"job_id"}`` to ``PUSH_SQS_QUEUE_URL`` (the worker Lambda reads it).
 
 Queuing a push never blocks or fails the action that caused it.
 """
 
 from __future__ import annotations
 
-import base64
 import json
 import threading
 from datetime import UTC, datetime, timedelta, timezone
@@ -41,14 +40,14 @@ _OBSERVED_NOTE = "Automatic alert from JPS gauge readings, advisory only — not
 
 def dispatch_mode() -> str:
     mode = (settings.PUSH_DISPATCH_MODE or "off").strip().lower()
-    return mode if mode in ("off", "http", "pubsub") else "off"
+    return mode if mode in ("off", "http", "sqs") else "off"
 
 
 def status() -> dict[str, Any]:
     """Dispatch configuration for the console (no secrets)."""
     mode = dispatch_mode()
     configured = {"off": True, "http": bool(settings.PUSH_DISPATCH_URL),
-                  "pubsub": bool(settings.PUSH_PUBSUB_TOPIC)}[mode]
+                  "sqs": bool(settings.PUSH_SQS_QUEUE_URL)}[mode]
     return {"mode": mode, "configured": configured,
             "sends_now": mode != "off" and configured,
             "note": None if mode != "off" else "Jobs are queued until the push worker is deployed."}
@@ -149,12 +148,6 @@ def dispatch_async(job_id: Any) -> None:
         threading.Thread(target=dispatch, args=(str(job_id),), name="push-dispatch", daemon=True).start()
 
 
-def _google_request() -> Any:
-    from google.auth.transport.requests import Request
-
-    return Request()
-
-
 def _post_http(job_id: str) -> None:
     import httpx
 
@@ -164,10 +157,6 @@ def _post_http(job_id: str) -> None:
     headers = {"Content-Type": "application/json"}
     if settings.PUSH_DISPATCH_SECRET:
         headers["X-Push-Secret"] = settings.PUSH_DISPATCH_SECRET
-    if settings.PUSH_DISPATCH_USE_ID_TOKEN:
-        from google.oauth2 import id_token
-
-        headers["Authorization"] = f"Bearer {id_token.fetch_id_token(_google_request(), url)}"
     try:
         httpx.post(url, json={"job_id": job_id}, headers=headers,
                    timeout=settings.PUSH_DISPATCH_TIMEOUT_SECONDS).raise_for_status()
@@ -176,22 +165,31 @@ def _post_http(job_id: str) -> None:
         logger.info("push worker still sending job %s", job_id)
 
 
-def _publish_pubsub(job_id: str) -> None:
-    import google.auth
-    import httpx
+_sqs_client: Any = None
 
-    topic = settings.PUSH_PUBSUB_TOPIC
-    if not topic:
-        raise RuntimeError("PUSH_PUBSUB_TOPIC is not set")
-    creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/pubsub"])
-    creds.refresh(_google_request())
-    message = base64.b64encode(json.dumps({"job_id": job_id}).encode()).decode()
-    httpx.post(
-        f"https://pubsub.googleapis.com/v1/{topic}:publish",
-        json={"messages": [{"data": message}]},
-        headers={"Authorization": f"Bearer {creds.token}"},
-        timeout=settings.PUSH_DISPATCH_TIMEOUT_SECONDS,
-    ).raise_for_status()
+
+def _sqs() -> Any:
+    """One boto3 SQS client per process. Credentials come from the standard
+    AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY variables; the region is read
+    from the queue URL (https://sqs.<region>.amazonaws.com/<account>/<name>)."""
+    global _sqs_client
+    if _sqs_client is None:
+        import boto3
+        from botocore.config import Config
+
+        url = settings.PUSH_SQS_QUEUE_URL
+        region = url.split("://", 1)[-1].split(".")[1] if url.count(".") >= 2 else None
+        timeout = settings.PUSH_DISPATCH_TIMEOUT_SECONDS
+        _sqs_client = boto3.client("sqs", region_name=region, config=Config(
+            connect_timeout=timeout, read_timeout=timeout, retries={"max_attempts": 3}))
+    return _sqs_client
+
+
+def _send_sqs(job_id: str) -> None:
+    url = settings.PUSH_SQS_QUEUE_URL
+    if not url:
+        raise RuntimeError("PUSH_SQS_QUEUE_URL is not set")
+    _sqs().send_message(QueueUrl=url, MessageBody=json.dumps({"job_id": job_id}))
 
 
 def dispatch(job_id: str) -> dict[str, Any]:
@@ -209,7 +207,7 @@ def dispatch(job_id: str) -> dict[str, Any]:
         return {"job_id": job_id, "status": rows[0].get("status") if rows else "missing", "dispatched": False}
     error: str | None = None
     try:
-        _post_http(job_id) if mode == "http" else _publish_pubsub(job_id)
+        _post_http(job_id) if mode == "http" else _send_sqs(job_id)
     except Exception as exc:  # noqa: BLE001
         error = _clip(exc, 300)
         logger.warning("push dispatch failed for %s: %s", job_id, error)

@@ -4,11 +4,14 @@ from dotenv import load_dotenv
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# Explicitly load .env.development or .env using python-dotenv,
-# mirroring the existing app/core/config.py pattern.
-if os.path.exists(".env.development"):
-    load_dotenv(".env.development")
-load_dotenv(".env")
+# Load .env.<ENV> (e.g. .env.development locally), then .env. ENV comes from the
+# real environment and defaults to development, so production never reads the
+# local development file. In containers the variables are injected directly and
+# neither file exists.
+_ENV_NAME = os.getenv("ENV", "development").strip().lower()
+ENV_FILES = tuple(f for f in (f".env.{_ENV_NAME}", ".env") if os.path.exists(f))
+for _env_file in ENV_FILES:
+    load_dotenv(_env_file)
 
 
 class AgentSettings(BaseSettings):
@@ -21,7 +24,7 @@ class AgentSettings(BaseSettings):
     """
 
     model_config = SettingsConfigDict(
-        env_file=(".env.development", ".env"),
+        env_file=ENV_FILES,
         env_file_encoding="utf-8",
         extra="ignore",
     )

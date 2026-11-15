@@ -6,63 +6,36 @@ This worker loads the matching device tokens, sends through FCM in batches of
 500, retires dead tokens and writes the counts back to the job.
 
 ```
-API (FastAPI) ──queue──▶ push_jobs ◀──read/write── push worker ──▶ FCM ──▶ phones
-      └──── job_id (http or Pub/Sub) ─────────────────▲
+API (FastAPI) ──queue──▶ push_jobs ◀──read/write── push worker (AWS Lambda) ──▶ FCM ──▶ phones
+      └── {"job_id"} ──▶ SQS vanguard-prod-push─────────────▲
+                         EventBridge every 5 min ── {"sweep": true}
 ```
 
-It has its own `requirements.txt`. Do not install it into the backend `.venv`.
+| File | Purpose |
+|---|---|
+| `main.py` | The worker: `process(job_id)`, `sweep()`, and `push_http` for local runs |
+| `lambda_function.py` | Lambda entry point (`lambda_function.handler`): SQS batches and the sweep |
+| `requirements.txt` | Local run (adds `functions-framework`) |
+| `requirements-lambda.txt` | What goes into the Lambda zip |
+| `build_lambda.py` | Builds `dist/push-worker.zip` (Linux wheels, works from Windows) |
+
+It has its own requirements. Do not install them into the backend `.venv`.
 
 ## 0. Set up Firebase Cloud Messaging (FCM)
 
-**Do I need a Firebase project, or just GCP?** FCM is a Firebase product, so
-Firebase must be turned on. But a Firebase project *is* a Google Cloud
-project with Firebase added, so you do not need a second project. Use one
-project for everything: Firebase (FCM, the app config) and GCP (the worker,
-Pub/Sub, the VM). There is no way to get the Android app config
-(`google-services.json`) without the Firebase console.
+FCM is free on Firebase's Spark plan, so no billing is needed. Firebase still runs on a Google Cloud project, but the worker runs on AWS.
 
-The Firebase Spark (free) plan is enough for FCM, and FCM itself has no
-charge. Billing is needed only later, for Cloud Run functions (your GCP
-credits cover it).
+1. **Create the project** at <https://console.firebase.google.com>.
+2. **Add the Android app.** Package name `com.example.vanguard_mobile` (from `vanguard_mobile/android/app/build.gradle.kts`). Download `google-services.json` into `vanguard_mobile/android/app/`.
+3. **Turn on the Google Services Gradle plugin.** This is already done in `settings.gradle.kts` and `app/build.gradle.kts`.
+4. **Check the FCM API is on.** Project settings → *Cloud Messaging* → "Firebase Cloud Messaging API (V1)" should be *Enabled*.
+5. **Get the service-account key.** Project settings → *Service accounts* → *Generate new private key*. Save it **outside the repo**, e.g. `FYP - Source Code/keys/`. The worker needs it both locally and on Lambda; Terraform stores it in SSM (`firebase_service_account_file` in `terraform.tfvars`).
+6. **Run the app on a real phone** and allow notifications (Android 13+) and location.
+7. **Send a test (optional).** Firebase console → *Messaging* → *Send test message* to a token from `device_tokens.token`.
 
-1. **Create the project.** If you already made the GCP project, go to
-   <https://console.firebase.google.com> → *Create a project* → pick that
-   existing Google Cloud project. Otherwise create a new one; it is a GCP
-   project too, and you can link billing to it next month.
-2. **Add the Android app.** Project overview → *Add app* → Android.
-   - Package name: `com.example.vanguard_mobile` (from
-     `vanguard_mobile/android/app/build.gradle.kts`). If you want to rename
-     the package, do it before this step: Firebase is tied to the name.
-   - Download `google-services.json` and put it in `vanguard_mobile/android/app/`.
-3. **Turn on the Google Services Gradle plugin** (only after step 2, or
-   the Android build fails without the JSON):
-   - `vanguard_mobile/android/settings.gradle.kts`, inside `plugins { }`:
-     `id("com.google.gms.google-services") version "4.4.2" apply false`
-   - `vanguard_mobile/android/app/build.gradle.kts`, inside `plugins { }`:
-     `id("com.google.gms.google-services")`
-4. **Check the FCM API is on.** Project settings → *Cloud Messaging* →
-   "Firebase Cloud Messaging API (V1)" should be *Enabled* (the legacy API
-   is not used).
-5. **Get a key for local testing only.** Project settings → *Service accounts* →
-   *Generate new private key*. Save it outside the repo (for example
-   `C:\keys\vanguard-firebase-adminsdk.json`); key files are git-ignored.
-   On GCP you will not need it: delete it after deploying.
-6. **Run the app on a real phone or a Play Store emulator image.** On first
-   launch it asks for notification permission (Android 13+). Allow location
-   too: the app then sends its position with the token, and the backend
-   stores the district so area alerts reach it.
-7. **Send a test from the Firebase console (optional).** *Messaging* →
-   *New campaign* → *Notifications* → *Send test message*. Paste the device
-   token from `device_tokens.token` in Supabase. This checks the phone side
-   before the worker is involved.
+iOS later: an Apple developer account, an APNs key (.p8) under Cloud Messaging, and `GoogleService-Info.plist`.
 
-iOS later: an Apple developer account, an APNs auth key (.p8) uploaded under
-Project settings → Cloud Messaging, and `GoogleService-Info.plist` in the
-iOS app.
-
-## 1. Run it on your PC (before GCP)
-
-You need the service-account key from step 0.5.
+## 1. Run it on your PC
 
 ```bash
 cd vanguard-backend/cloud/push_worker
@@ -76,7 +49,7 @@ PowerShell, in the same folder:
 $env:SUPABASE_URL = "https://<project>.supabase.co"
 $env:SUPABASE_SERVICE_ROLE_KEY = "<service role key>"
 $env:PUSH_WORKER_SECRET = "<any long random string>"
-$env:GOOGLE_APPLICATION_CREDENTIALS = "C:\keys\vanguard-firebase-adminsdk.json"
+$env:GOOGLE_APPLICATION_CREDENTIALS = "C:\path\to\firebase-adminsdk.json"
 .venv\Scripts\functions-framework --target push_http --port 8090
 ```
 
@@ -88,97 +61,40 @@ PUSH_DISPATCH_URL=http://localhost:8090
 PUSH_DISPATCH_SECRET=<same string as PUSH_WORKER_SECRET>
 ```
 
-Test it end to end: on the web console, publish a broadcast to your phone's
-district with *Send push notification* ticked; the phone should ring within
-seconds. Or call `POST /api/v1/notifications/push-jobs` (an officer token), then
-`GET /api/v1/notifications/push-jobs` to see `recipients` / `success_count`.
-Send everything still queued: `POST http://localhost:8090` with body `{"sweep": true}`.
+To test end to end, publish a broadcast with *Send push notification* ticked. To send everything still queued, `POST http://localhost:8090` with `{"sweep": true}`.
 
-## 2. Deploy on GCP (Cloud Run functions, Pub/Sub trigger)
+## 2. Deploy on AWS (Lambda + SQS)
 
-Use the same GCP project as Firebase. Then the function's service account can
-send FCM without any key file. Region `asia-southeast1` (Singapore) is the
-closest to Malaysia. Run these from `vanguard-backend/cloud/push_worker`.
+Terraform manages the worker (`infra/terraform/modules/vanguard/worker.tf`). From `vanguard-backend/`:
 
 ```bash
-gcloud config set project <project-id>
-gcloud services enable cloudfunctions.googleapis.com run.googleapis.com cloudbuild.googleapis.com \
-  artifactregistry.googleapis.com pubsub.googleapis.com eventarc.googleapis.com \
-  secretmanager.googleapis.com cloudscheduler.googleapis.com fcm.googleapis.com
-
-# Identity the worker runs as
-gcloud iam service-accounts create push-worker
-gcloud projects add-iam-policy-binding <project-id> \
-  --member=serviceAccount:push-worker@<project-id>.iam.gserviceaccount.com \
-  --role=roles/firebasecloudmessaging.admin
-
-# Supabase key as a secret
-printf "%s" "<service role key>" | gcloud secrets create supabase-service-role --data-file=-
-gcloud secrets add-iam-policy-binding supabase-service-role \
-  --member=serviceAccount:push-worker@<project-id>.iam.gserviceaccount.com \
-  --role=roles/secretmanager.secretAccessor
-
-gcloud pubsub topics create vanguard-push
-
-gcloud functions deploy vanguard-push --gen2 --runtime=python312 --region=asia-southeast1 \
-  --source=. --entry-point=push_pubsub --trigger-topic=vanguard-push \
-  --service-account=push-worker@<project-id>.iam.gserviceaccount.com \
-  --set-env-vars=SUPABASE_URL=https://<project>.supabase.co \
-  --set-secrets=SUPABASE_SERVICE_ROLE_KEY=supabase-service-role:latest \
-  --memory=512Mi --timeout=300s --max-instances=10
+bash infra/tf.sh apply   # rebuilds dist/push-worker.zip; Lambda updates only if the code changed
 ```
 
-Backend `.env` (on the VM):
+How it's wired (names are for `prod`):
 
-```
-PUSH_DISPATCH_MODE=pubsub
-PUSH_PUBSUB_TOPIC=projects/<project-id>/topics/vanguard-push
-```
+- **SQS `vanguard-prod-push`.** The backend (`PUSH_DISPATCH_MODE=sqs`) sends `{"job_id"}` to it. Visibility timeout is 15 min. After 3 failed receives a message moves to `vanguard-prod-push-dlq`, which keeps it for 14 days.
+- **Lambda `vanguard-prod-push`** (python3.12, 512 MB, 300 s): batch size 1, at most 2 running at once. A record that raises is retried on its own (`ReportBatchItemFailures`). Jobs are claimed before sending, so a retry never sends twice.
+- **EventBridge rule `vanguard-prod-push-sweep`.** Every 5 minutes it invokes the Lambda with `{"sweep": true}` to send anything left pending.
+- **Secrets.** Read at cold start from SSM: `/vanguard/prod/supabase-service-role` and `/vanguard/prod/firebase-service-account`. Terraform writes them as write-only values, so they never appear in state. The Lambda role may only read those two parameters, use that one queue and write its own logs.
+- **Cost.** SQS, Lambda and EventBridge stay inside the AWS free tier at this volume. Logs are kept 14 days.
 
-The VM's service account needs `roles/pubsub.publisher` on the topic:
+Useful commands:
 
 ```bash
-gcloud pubsub topics add-iam-policy-binding vanguard-push \
-  --member=serviceAccount:<vm-service-account> --role=roles/pubsub.publisher
+aws logs tail /aws/lambda/vanguard-prod-push --follow
+aws lambda invoke --function-name vanguard-prod-push --cli-binary-format raw-in-base64-out   --payload '{"sweep": true}' /dev/stdout
+bash infra/server.sh status          # queue depth and dead-letter count
 ```
-
-### Optional: sweep for jobs left behind
-
-Deploy the HTTP entry point too, and call it every 5 minutes. This sends jobs
-that were queued while dispatch was `off` or failed to reach Pub/Sub.
-
-```bash
-gcloud functions deploy vanguard-push-sweep --gen2 --runtime=python312 --region=asia-southeast1 \
-  --source=. --entry-point=push_http --trigger-http --no-allow-unauthenticated \
-  --service-account=push-worker@<project-id>.iam.gserviceaccount.com \
-  --set-env-vars=SUPABASE_URL=https://<project>.supabase.co \
-  --set-secrets=SUPABASE_SERVICE_ROLE_KEY=supabase-service-role:latest
-
-gcloud functions add-invoker-policy-binding vanguard-push-sweep --region=asia-southeast1 \
-  --member=serviceAccount:push-worker@<project-id>.iam.gserviceaccount.com
-
-gcloud scheduler jobs create http vanguard-push-sweep --location=asia-southeast1 \
-  --schedule="*/5 * * * *" --http-method=POST \
-  --uri="$(gcloud functions describe vanguard-push-sweep --gen2 --region=asia-southeast1 --format='value(serviceConfig.uri)')" \
-  --headers=Content-Type=application/json --message-body='{"sweep": true}' \
-  --oidc-service-account-email=push-worker@<project-id>.iam.gserviceaccount.com
-```
-
-(To use HTTP instead of Pub/Sub from the backend: `PUSH_DISPATCH_MODE=http`,
-`PUSH_DISPATCH_URL=<function URL>`, `PUSH_DISPATCH_USE_ID_TOKEN=true`, and give
-the VM's service account `roles/run.invoker` on that function.)
 
 ## Job status
 
 | status | meaning |
 |---|---|
 | `queued` | waiting for the worker (dispatch `off`, or not sent yet) |
-| `dispatched` / `dispatch_failed` | handed to the worker / could not reach it (retry from the API) |
+| `dispatched` / `dispatch_failed` | handed to the queue / could not reach it (the sweep retries) |
 | `sending` | the worker claimed it |
 | `sent` / `partial` / `failed` | all / some / none delivered (`last_error` shows why) |
 | `no_recipients` | no active device in that area |
 | `expired` | not sent: past `expires_at` |
 | `cancelled` | an officer cancelled it before sending |
-
-The worker claims a job before sending, so calling it twice does not send twice.
-A `failed` job that is retried is sent again to the whole area.

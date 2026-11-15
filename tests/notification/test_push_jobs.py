@@ -152,6 +152,35 @@ def test_http_dispatch_posts_job_id_and_records_attempt(fake_db, monkeypatch):
     assert row["status"] == "dispatched" and row["dispatch_attempts"] == 1
 
 
+def test_sqs_dispatch_sends_job_id_to_the_queue(fake_db, monkeypatch):
+    fake_db.tables["push_jobs"] = []
+    monkeypatch.setattr(settings, "PUSH_DISPATCH_MODE", "off")
+    job = push_service.enqueue(kind="manual", title="Test push", body="Hello", dedupe_key="t-sqs",
+                               target={"type": "All"})
+    sent = []
+
+    class FakeSqs:
+        def send_message(self, **kw):
+            sent.append(kw)
+            return {"MessageId": "m-1"}
+
+    queue = "https://sqs.ap-southeast-1.amazonaws.com/123456789012/vanguard-push"
+    monkeypatch.setattr(push_service, "_sqs", lambda: FakeSqs())
+    monkeypatch.setattr(settings, "PUSH_DISPATCH_MODE", "sqs")
+    monkeypatch.setattr(settings, "PUSH_SQS_QUEUE_URL", queue)
+    assert push_service.status()["sends_now"] is True
+    out = push_service.dispatch(job["id"])
+    assert out["dispatched"] is True
+    assert sent == [{"QueueUrl": queue, "MessageBody": f'{{"job_id": "{job["id"]}"}}'}]
+    assert fake_db.tables["push_jobs"][0]["status"] == "dispatched"
+
+
+def test_sqs_mode_without_queue_url_is_not_configured(monkeypatch):
+    monkeypatch.setattr(settings, "PUSH_DISPATCH_MODE", "sqs")
+    monkeypatch.setattr(settings, "PUSH_SQS_QUEUE_URL", "")
+    assert push_service.status() == {"mode": "sqs", "configured": False, "sends_now": False, "note": None}
+
+
 def test_failed_dispatch_is_recorded_and_retryable(fake_db, monkeypatch):
     fake_db.tables["push_jobs"] = []
     job = push_service.enqueue(kind="manual", title="Test push", body="Hello", dedupe_key="t2",

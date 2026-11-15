@@ -1,27 +1,27 @@
 """Vanguard push worker: sends queued ``push_jobs`` to citizens' phones via FCM.
 
-Runs outside the API (Cloud Run functions, gen2) so the fan-out scales with
-the number of citizens. The API decides what to send and where; this worker
-only resolves the target to device tokens, sends, and records the result.
+Runs outside the API so the fan-out scales with the number of citizens. The
+API decides what to send and where; this worker only resolves the target to
+device tokens, sends, and records the result.
 
 Entry points:
 
-* ``push_http``   — HTTP trigger. ``{"job_id": "..."}`` sends one job;
-  ``{"sweep": true}`` sends every pending job (run it from Cloud Scheduler so
-  nothing queued is left behind, e.g. jobs queued while dispatch was off).
-* ``push_pubsub`` — Pub/Sub trigger; message data ``{"job_id": "..."}``.
+* Production: AWS Lambda, ``lambda_function.handler`` (SQS messages
+  ``{"job_id": "..."}`` and a scheduled ``{"sweep": true}``).
+* Local: ``push_http`` under the Functions Framework. ``{"job_id": "..."}``
+  sends one job; ``{"sweep": true}`` sends every pending job.
 
 Environment:
 
-* ``SUPABASE_URL``, ``SUPABASE_SERVICE_ROLE_KEY`` (store the key in Secret Manager)
+* ``SUPABASE_URL``, ``SUPABASE_SERVICE_ROLE_KEY``
+* ``FIREBASE_SERVICE_ACCOUNT_JSON`` — the Firebase service-account key as JSON
+  text (Lambda loads it from SSM). Locally ``GOOGLE_APPLICATION_CREDENTIALS``
+  (a path to the same key file) works too.
 * ``PUSH_WORKER_SECRET`` — optional; when set, HTTP calls must send it as ``X-Push-Secret``
-* ``GOOGLE_APPLICATION_CREDENTIALS`` — only outside GCP (a Firebase service-account
-  JSON). On GCP the function's own service account is used.
 """
 
 from __future__ import annotations
 
-import base64
 import hmac
 import json
 import math
@@ -31,9 +31,13 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import firebase_admin
-import functions_framework
 from firebase_admin import messaging
 from supabase import create_client
+
+try:  # only needed to run push_http locally; not installed on Lambda
+    import functions_framework
+except ImportError:  # pragma: no cover
+    functions_framework = None
 
 JOBS, TOKENS = "push_jobs", "device_tokens"
 PENDING = ["queued", "dispatched", "dispatch_failed"]
@@ -55,7 +59,14 @@ def _supabase() -> Any:
 
 
 def _firebase() -> None:
-    if not firebase_admin._apps:
+    if firebase_admin._apps:
+        return
+    raw = os.environ.get("FIREBASE_SERVICE_ACCOUNT_JSON", "").strip()
+    if raw:
+        from firebase_admin import credentials
+
+        firebase_admin.initialize_app(credentials.Certificate(json.loads(raw)))
+    else:  # GOOGLE_APPLICATION_CREDENTIALS / Google default credentials
         firebase_admin.initialize_app()
 
 
@@ -193,7 +204,11 @@ def _authorised(headers: Any) -> bool:
     return not secret or hmac.compare_digest(headers.get("X-Push-Secret", ""), secret)
 
 
-@functions_framework.http
+def _http_trigger(fn: Any) -> Any:
+    return functions_framework.http(fn) if functions_framework else fn
+
+
+@_http_trigger
 def push_http(request: Any) -> Any:
     if not _authorised(request.headers):
         return {"error": "forbidden"}, 403
@@ -204,8 +219,3 @@ def push_http(request: Any) -> Any:
         return {"error": "job_id or sweep is required"}, 400
     return process(str(body["job_id"]))
 
-
-@functions_framework.cloud_event
-def push_pubsub(cloud_event: Any) -> None:
-    data = json.loads(base64.b64decode(cloud_event.data["message"]["data"]))
-    process(str(data["job_id"]))

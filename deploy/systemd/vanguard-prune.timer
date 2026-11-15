@@ -1,0 +1,10 @@
+[Unit]
+Description=Vanguard: daily disk prune (04:00 Malaysia time)
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 Asia/Kuala_Lumpur
+Persistent=true
+RandomizedDelaySec=10m
+
+[Install]
+WantedBy=timers.target

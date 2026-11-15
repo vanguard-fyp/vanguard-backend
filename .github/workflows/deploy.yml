@@ -1,0 +1,89 @@
+name: Deploy backend (production)
+
+# Builds the backend and Caddy images on the runner, streams them over SSH to
+# the Lightsail server and starts them there. No registry is involved. The
+# deploy key can only run /opt/vanguard/bin/ci-deploy.sh on the server.
+#
+# Repository settings needed (see doc/deployment.md):
+#   secrets:   DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS
+#   variables: SERVER_IP, API_HOST
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "tests/**"
+      - "evaluation/**"
+      - "supabase/**"
+      - "cloud/**"
+      - "infra/**"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.sha }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: vanguard-backend:${{ env.TAG }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build Caddy image
+        uses: docker/build-push-action@v6
+        with:
+          context: deploy
+          file: deploy/Dockerfile.caddy
+          load: true
+          tags: vanguard-caddy:${{ env.TAG }}
+          cache-from: type=gha,scope=caddy
+          cache-to: type=gha,mode=max,scope=caddy
+
+      - name: Package images and deploy files
+        run: |
+          mkdir -p out
+          docker save "vanguard-backend:$TAG" "vanguard-caddy:$TAG" | gzip -1 > out/images.tar.gz
+          echo "$TAG" > out/TAG
+          cp -r deploy out/deploy
+          du -h out/images.tar.gz
+
+      - name: Ship to the server and deploy
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          SERVER_IP: ${{ vars.SERVER_IP }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          tar -C out -cf - TAG images.tar.gz deploy \
+            | ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o ServerAliveInterval=30 \
+                "deploy@$SERVER_IP"
+
+      - name: Smoke test
+        run: |
+          for i in $(seq 1 12); do
+            if curl -fsS "https://${{ vars.API_HOST }}/health"; then exit 0; fi
+            sleep 5
+          done
+          echo "Health check failed"; exit 1

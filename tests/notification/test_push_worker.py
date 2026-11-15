@@ -156,3 +156,29 @@ def test_sweep_and_http_auth(worker, monkeypatch):
     assert worker.mod.push_http(Req({}, {"sweep": True}))[1] == 403
     out = worker.mod.push_http(Req({"X-Push-Secret": "s3cret"}, {"sweep": True}))
     assert [p["status"] for p in out["processed"]] == ["sent"]
+
+
+def test_lambda_handler_sqs_batch_and_sweep(worker, monkeypatch):
+    """lambda_function: one bad SQS record is retried alone; sweep sends pending jobs."""
+    monkeypatch.setitem(sys.modules, "main", worker.mod)
+    for var in ("SSM_SUPABASE_SERVICE_ROLE_KEY", "SSM_FIREBASE_SERVICE_ACCOUNT"):
+        monkeypatch.delenv(var, raising=False)
+    spec = importlib.util.spec_from_file_location("vanguard_push_lambda", WORKER.parent / "lambda_function.py")
+    handler_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(handler_mod)
+
+    _tokens(worker.db, 2)
+    good = _job(worker.db)
+    event = {"Records": [
+        {"messageId": "m-good", "body": f'{{"job_id": "{good["id"]}"}}'},
+        {"messageId": "m-bad", "body": "not json"},
+    ]}
+    assert handler_mod.handler(event) == {"batchItemFailures": [{"itemIdentifier": "m-bad"}]}
+    assert good["status"] == "sent" and len(worker.sent) == 1
+
+    later = _job(worker.db)
+    assert [p["job_id"] for p in handler_mod.handler({"sweep": True})["processed"]] == [later["id"]]
+    # Redelivered message for a finished job: claimed already, nothing is re-sent.
+    assert handler_mod.handler({"Records": [{"messageId": "m-again", "body": f'{{"job_id": "{good["id"]}"}}'}]}) \
+        == {"batchItemFailures": []}
+    assert len(worker.sent) == 2

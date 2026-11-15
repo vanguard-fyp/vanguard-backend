@@ -1,0 +1,7 @@
+# Copy to backend.hcl (git-ignored) and set the bucket printed by the bootstrap stack.
+bucket       = "vanguard-tfstate-<account-id>"
+key          = "prod/terraform.tfstate"
+region       = "ap-southeast-2"
+profile      = "fyp-dev"
+encrypt      = true
+use_lockfile = true # S3-native state locking (no DynamoDB table needed)

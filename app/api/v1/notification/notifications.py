@@ -75,7 +75,7 @@ class ManualPushRequest(BaseModel):
 def push_status(
     current_user: Dict[str, Any] = Depends(require_permission("BROADCAST_ALERTS")),
 ) -> Dict[str, Any]:
-    """How queued pushes reach the worker (off / http / pubsub). No secrets."""
+    """How queued pushes reach the worker (off / http / sqs). No secrets."""
     return push_service.status()
 
 

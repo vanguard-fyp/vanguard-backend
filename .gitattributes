@@ -1,0 +1,7 @@
+# Scripts and configs that run on Linux (VM / containers): keep LF endings.
+*.sh text eol=lf
+Dockerfile* text eol=lf
+Caddyfile text eol=lf
+*.yml text eol=lf
+*.service text eol=lf
+*.timer text eol=lf

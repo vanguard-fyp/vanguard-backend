@@ -1,0 +1,51 @@
+# Production stack on the Lightsail server: /opt/vanguard/docker-compose.yml
+# Variables come from /opt/vanguard/compose.env (written by deploy.sh):
+#   BACKEND_TAG, CADDY_TAG, API_HOST
+# Images are loaded by ci-deploy.sh (no registry), so compose never pulls.
+name: vanguard
+
+services:
+  backend:
+    image: vanguard-backend:${BACKEND_TAG}
+    pull_policy: never
+    restart: unless-stopped
+    env_file: .env.production
+    environment:
+      ENV: production
+      TZ: Asia/Kuala_Lumpur
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - backend-cache:/app/.cache
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    mem_limit: 2800m                # prediction scan peaks ~1.2 GB
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  caddy:
+    image: vanguard-caddy:${CADDY_TAG}
+    pull_policy: never
+    restart: unless-stopped
+    depends_on: [backend]
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      API_HOST: ${API_HOST}
+    volumes:
+      - caddy-data:/data             # certificates; keep across deploys
+      - caddy-config:/config
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+volumes:
+  backend-cache:
+  caddy-data:
+  caddy-config:
