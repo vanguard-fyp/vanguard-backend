@@ -82,7 +82,7 @@ cmd_status() {
   printf 'Health: '; curl -fsS --max-time 10 "https://$(out api_host)/health" && echo || echo "not reachable"
   echo "Queue:  $(aws sqs get-queue-attributes --queue-url "$q" --attribute-names ApproximateNumberOfMessages --query Attributes.ApproximateNumberOfMessages --output text) waiting"
   echo "DLQ:    $(aws sqs get-queue-attributes --queue-url "$dlq" --attribute-names ApproximateNumberOfMessages --query Attributes.ApproximateNumberOfMessages --output text) failed"
-  echo "Worker logs: aws logs tail $(out worker_log_group) --follow  (function $fn)"
+  echo "Worker logs: MSYS_NO_PATHCONV=1 aws logs tail $(out worker_log_group) --follow  (function $fn)"
 }
 
 case "${1:-}" in

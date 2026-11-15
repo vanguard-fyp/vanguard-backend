@@ -82,7 +82,7 @@ How it's wired (names are for `prod`):
 Useful commands:
 
 ```bash
-aws logs tail /aws/lambda/vanguard-prod-push --follow
+MSYS_NO_PATHCONV=1 aws logs tail /aws/lambda/vanguard-prod-push --follow
 aws lambda invoke --function-name vanguard-prod-push --cli-binary-format raw-in-base64-out   --payload '{"sweep": true}' /dev/stdout
 bash infra/server.sh status          # queue depth and dead-letter count
 ```
