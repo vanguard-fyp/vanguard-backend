@@ -648,12 +648,51 @@ def create_resource_request(
         _log_requisition(supabase, row, "Resource Requested",
                          f"Requisition {row.get('display_id')} submitted: {row.get('quantity_requested')} units "
                          f"({row.get('urgency')} urgency).", actor)
-        return _enrich_resource_requests(supabase, [row])[0]
+        enriched = _enrich_resource_requests(supabase, [row])[0]
+        _alert_request(enriched, "submitted", actor)
+        return enriched
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Supabase resource request create error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+def _alert_request(req: Dict[str, Any], event: str, actor: Optional[Dict[str, Any]], reason: Optional[str] = None) -> None:
+    """New requests go to the approvers; every later step goes back to whoever asked."""
+    from app.services.notification import officer_alerts
+
+    ref = req.get("display_id") or "Request"
+    what = f"{int(req.get('quantity_requested') or 0):,} {req.get('unit') or 'units'} of {req.get('item_requested') or 'supplies'}"
+    actor_id = (actor or {}).get("id")
+    if event == "submitted":
+        officer_alerts.notify_officers(
+            "APPROVE_RESOURCES",
+            title=f"{ref} waiting for approval",
+            message=f"{req.get('agency') or 'An agency'} asks for {what} ({req.get('urgency') or 'Medium'} urgency).",
+            type_=officer_alerts.level_type(req.get("urgency")),
+            category="Resource",
+            link=officer_alerts.LINK_RESOURCES,
+            exclude_user_id=actor_id,
+        )
+        return
+    text = {
+        "approved": ("approved", "success", f"{what} approved and reserved; it moves to delivery next."),
+        "rejected": ("rejected", "warning", f"{what} was rejected" + (f": {reason}" if reason else ".")),
+        "dispatched": ("on the way", "info", f"{what} left {req.get('warehouse_name') or 'the depot'}."),
+        "delivered": ("delivered", "success", f"{what} delivered."),
+    }.get(event)
+    if not text:
+        return
+    officer_alerts.notify_user(
+        req.get("requested_by_user_id"),
+        title=f"{ref} {text[0]}",
+        message=text[2],
+        type_=text[1],
+        category="Resource",
+        link=officer_alerts.LINK_RESOURCES,
+        exclude_user_id=actor_id,
+    )
 
 
 def approve_resource_request(
@@ -749,7 +788,9 @@ def approve_resource_request(
 
         clear_cache()
         row = cast(Dict[str, Any], res.data[0])
-        return _enrich_resource_requests(supabase, [row])[0]
+        enriched = _enrich_resource_requests(supabase, [row])[0]
+        _alert_request(enriched, "approved", actor or {"id": approver_user_id})
+        return enriched
     except HTTPException:
         raise
     except Exception as e:
@@ -792,7 +833,9 @@ def reject_resource_request(
             + (f": {rejection_reason}" if rejection_reason else "."),
             actor or {"id": approver_user_id, "name": approver_name},
         )
-        return _enrich_resource_requests(supabase, [row])[0]
+        enriched = _enrich_resource_requests(supabase, [row])[0]
+        _alert_request(enriched, "rejected", actor or {"id": approver_user_id}, rejection_reason)
+        return enriched
     except HTTPException:
         raise
     except Exception as e:
@@ -879,7 +922,9 @@ def advance_resource_request(
             + ("left the depot." if new_status == "Dispatched" else "delivered to the incident."),
             actor,
         )
-        return _enrich_resource_requests(supabase, [cast(Dict[str, Any], res.data[0])])[0]
+        enriched = _enrich_resource_requests(supabase, [cast(Dict[str, Any], res.data[0])])[0]
+        _alert_request(enriched, new_status.lower(), actor)
+        return enriched
     except HTTPException:
         raise
     except Exception as e:

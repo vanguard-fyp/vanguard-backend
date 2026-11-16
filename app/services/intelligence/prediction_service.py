@@ -385,12 +385,37 @@ def _write_candidate(supabase: Any, cand: dict[str, Any], *, with_advisory: bool
         if prev and current() is None:  # nobody else wrote a newer version: keep the old one
             supabase.table(TABLE).update({"is_current": True}).eq("id", prev["id"]).execute()
         return "failed"
+    _alert_officers_of_prediction((inserted.data or [row])[0], prev)
     # Outside the insert's error handling: a push problem must not undo the write.
     try:
         _notify_citizens((inserted.data or [row])[0])
     except Exception as exc:  # noqa: BLE001
         logger.warning("citizen push not queued for %s: %s", key, exc)
     return "written"
+
+
+#: Hazard score from which officers are told about an early warning.
+OFFICER_ALERT_SCORE = 80
+
+
+def _alert_officers_of_prediction(prediction: dict[str, Any], prev: dict[str, Any] | None) -> None:
+    """Tell incident officers when a warning first reaches high risk (not on every rescan)."""
+    from app.services.notification import officer_alerts
+
+    score = prediction.get("hazard_score") or 0
+    before = (prev or {}).get("hazard_score") or 0
+    if score < OFFICER_ALERT_SCORE or before >= OFFICER_ALERT_SCORE:
+        return
+    hours = prediction.get("projected_within_hours")
+    when = "now" if hours == 0 else f"within about {hours} h" if hours is not None else "timing unknown"
+    officer_alerts.notify_officers(
+        "MANAGE_INCIDENTS",
+        title=f"Early warning: {prediction.get('hazard_type') or 'Hazard'} in {prediction.get('district') or prediction.get('state') or 'a district'}",
+        message=f"Hazard score {score}/100, expected {when}. Forecast only; not an incident yet.",
+        type_="high",
+        category="Advisory",
+        link=officer_alerts.LINK_INTELLIGENCE,
+    )
 
 
 def _notify_citizens(prediction: dict[str, Any]) -> None:

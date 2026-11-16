@@ -181,7 +181,9 @@ def create_assistance_request(
         res = supabase.table("assistance_requests").insert(data).execute()
         if not res.data:
             raise HTTPException(status_code=500, detail="Failed to create assistance request")
-        return cast(Dict[str, Any], {**data, **res.data[0]})
+        created = cast(Dict[str, Any], {**data, **res.data[0]})
+        _alert_new_sos(created)
+        return created
     except HTTPException:
         raise
     except Exception as e:
@@ -195,6 +197,21 @@ def create_assistance_request(
                 return existing
         logger.error(f"Supabase assistance create error: {e}")
         raise HTTPException(status_code=503, detail="SOS requests are temporarily unavailable")
+
+
+def _alert_new_sos(sos: Dict[str, Any]) -> None:
+    """Tell the officers who dispatch squads that a citizen asked for help."""
+    from app.services.notification import officer_alerts
+
+    people = sos.get("people_affected") or 1
+    officer_alerts.notify_officers(
+        "DISPATCH_SQUADS",
+        title=f"{sos.get('display_id') or 'New SOS'}: {sos.get('request_type') or 'Rescue'} request",
+        message=f"{people} {'person' if people == 1 else 'people'} at {sos.get('location') or 'a shared location'} need help. Acknowledge it in Rescue Operations.",
+        type_=officer_alerts.level_type(sos.get("priority") or "High"),
+        category="Mission",
+        link=officer_alerts.LINK_RESCUE,
+    )
 
 
 def _has_team_on_scene(supabase: Any, incident_id: str) -> bool:

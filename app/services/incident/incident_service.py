@@ -771,12 +771,31 @@ def create_incident(
             actor_role=user_role,
             actor_agency=user_agency,
         )
+        _alert_new_incident(created, data, type_name, is_officer, user_id)
         return get_incident_by_id(created_id)
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Supabase incident create error: {e}")
         raise HTTPException(status_code=500, detail=str(e))
+
+
+def _alert_new_incident(created: Dict[str, Any], data: Dict[str, Any], type_name: Optional[str], by_officer: bool, actor_id: Any) -> None:
+    """Tell the incident officers a report came in (and whether it still needs verifying)."""
+    from app.services.notification import officer_alerts
+
+    ref = created.get("display_id") or data.get("display_id") or "New incident"
+    where = data.get("location") or data.get("district") or "an unknown location"
+    officer_alerts.notify_officers(
+        "MANAGE_INCIDENTS",
+        title=f"{ref}: {created.get('title') or data.get('title') or (type_name or 'Incident') + ' reported'}",
+        message=(f"{type_name or 'Incident'} at {where}, {data.get('severity') or 'severity not set'}. "
+                 + ("Logged by an officer." if by_officer else f"Reported via {data.get('source') or 'the public'}; needs verification.")),
+        type_=officer_alerts.level_type(data.get("severity")),
+        category="Incident",
+        link=f"{officer_alerts.LINK_INCIDENTS}/{created.get('id') or ''}".rstrip("/"),
+        exclude_user_id=actor_id,
+    )
 
 
 def resolve_incident(
