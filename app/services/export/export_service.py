@@ -5,7 +5,9 @@ Generates CSV and PDF executive reports from live Supabase data.
 - PDF: reportlab for structured, styled report generation
 """
 import csv
+from datetime import datetime
 import io
+import re
 from typing import IO, Any, Dict, Generator, List
 
 from fastapi import HTTPException
@@ -19,7 +21,7 @@ except ImportError:
 
 from app.services.analytics import analytics_service
 from app.core.logger import logger
-from app.services.base import get_myr_now
+from app.services.base import MYR_TIMEZONE, get_myr_now
 
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -783,6 +785,111 @@ def generate_state_summary_csv(year: str) -> Generator[str, None, None]:
 
 # ─── Official Situational Report PDF (NADMA) ──────────────────────────────────
 
+def _fmt_myr(value: Any) -> str:
+    """A stored timestamp as Malaysia time, e.g. '09/11/2026 17:30 MYT'.
+
+    Accepts an ISO string or datetime. A value without a zone is taken as
+    already in Malaysia time. Anything unreadable is shown as given.
+    """
+    if not value:
+        return "-"
+    if isinstance(value, datetime):
+        dt = value
+    else:
+        try:
+            dt = datetime.fromisoformat(str(value).strip().replace("Z", "+00:00"))
+        except ValueError:
+            return str(value)
+    dt = dt.replace(tzinfo=MYR_TIMEZONE) if dt.tzinfo is None else dt.astimezone(MYR_TIMEZONE)
+    return dt.strftime("%d/%m/%Y %H:%M MYT")
+
+
+def _join_place(*pieces: Any) -> str:
+    """Address pieces as one line without repeats.
+
+    The stored location is often already a full address, so adding the
+    district and state again repeated them. A part is dropped when it was
+    already said (ignoring case and any postcode, so "Teluk Intan" after
+    "36000 Teluk Intan" goes). A bare postcode is also dropped when an earlier
+    part holds it ("36000 Teluk Intan"), and a later part holding it replaces
+    the bare postcode. Names are only matched whole, so "Perak" stays next to
+    "Hilir Perak".
+    """
+    def holds(whole: str, code: str) -> bool:
+        return code.isdigit() and re.search(rf"(^|\D){code}(\D|$)", whole) is not None
+
+    def name(part: str) -> str:
+        return " ".join(re.sub(r"\d+", " ", part).split()).lower()
+
+    kept: List[str] = []
+    for piece in pieces:
+        for raw in str(piece or "").split(","):
+            part = raw.strip()
+            if not part or any((name(part) and name(k) == name(part)) or holds(k, part) for k in kept):
+                continue
+            bare = next((i for i, k in enumerate(kept) if holds(part, k)), None)
+            if bare is None:
+                kept.append(part)
+            else:
+                kept[bare] = part
+    return ", ".join(kept)
+
+
+# The SITREP is in Malay; stored values are English codes, so they are shown
+# in Malay here. Anything not listed is shown as stored.
+_MS_VALUES: Dict[str, str] = {
+    # severity
+    "critical": "Kritikal", "high": "Tinggi", "medium": "Sederhana", "low": "Rendah",
+    # disaster level (Arahan NADMA No. 1)
+    "level 1: district": "Tahap 1: Daerah", "level 2: state": "Tahap 2: Negeri",
+    "level 3: federal": "Tahap 3: Persekutuan",
+    # report source
+    "citizen report": "Laporan Awam", "sensor alert": "Amaran Sensor",
+    "early warning": "Amaran Awal", "emergency alert": "Amaran Kecemasan",
+    "unverified report": "Laporan Belum Disahkan", "officer report": "Laporan Pegawai",
+    "ndcc telemetry": "Telemetri NDCC",
+    # infrastructure damage
+    "severe": "Teruk", "moderate": "Sederhana", "minor": "Kecil", "none": "Tiada",
+    # team status
+    "available": "Sedia", "deployed": "Dikerah", "en route": "Dalam Perjalanan",
+    "off duty": "Tidak Bertugas",
+}
+
+
+def _ms(value: Any) -> str:
+    """A stored English value in Malay, for the SITREP."""
+    text = str(value if value is not None else "").strip()
+    return _MS_VALUES.get(text.lower(), text) or "-"
+
+
+def _md_to_pdf(text: Any) -> str:
+    """AI or feed text with Markdown, as ReportLab paragraph markup.
+
+    Escapes &, < and >, turns **bold** and *italic* into tags, # headings
+    into bold lines, "- " / "* " bullets into "•" lines, and line breaks
+    into <br/>, so no raw ** shows in the PDF.
+    """
+    src = str(text or "").replace("\r\n", "\n").strip()
+    if not src:
+        return ""
+    src = src.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    lines = []
+    for line in src.split("\n"):
+        stripped = line.strip()
+        heading = re.match(r"^#{1,6}\s+(.*)$", stripped)
+        if heading:
+            stripped = f"**{heading.group(1)}**"
+        bullet = re.match(r"^[-*•]\s+(.*)$", stripped)
+        if bullet:
+            stripped = f"• {bullet.group(1)}"
+        lines.append(stripped)
+    out = "<br/>".join(lines)
+    out = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", out)
+    out = re.sub(r"__(.+?)__", r"<b>\1</b>", out)
+    out = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<i>\1</i>", out)
+    return out.replace("**", "")
+
+
 def generate_sitrep_pdf(incident_id: str) -> IO[bytes]:
     """
     Generate an official Malaysian NADMA Situational Report (SITREP) PDF for a specific incident.
@@ -852,27 +959,31 @@ def generate_sitrep_pdf(incident_id: str) -> IO[bytes]:
     elements.append(HRFlowable(width="100%", thickness=2, color=colors.HexColor("#0f2942"), spaceAfter=10))
 
     # 2. Subject & Key Incident Telemetry
-    elements.append(Paragraph(f"<b>LAPORAN SITUASI BENCANA (SITREP): {incident.get('title', '').upper()}</b>", header_title_style))
-    loc_str = f"LOKASI: {incident.get('location', '').upper()}, {incident.get('district', '').upper()}, {incident.get('state', '').upper()}"
+    # Upper-case before escaping, so "&amp;" doesn't become "&AMP;".
+    title = re.sub(r"\*\*|__|`|^#+\s*", "", str(incident.get("title") or "")).upper()
+    title = title.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    elements.append(Paragraph(f"<b>LAPORAN SITUASI BENCANA (SITREP): {title}</b>", header_title_style))
+    place = _join_place(incident.get("location"), incident.get("district"), incident.get("state")) or "-"
+    loc_str = f"LOKASI: {place.upper()}"
     elements.append(Paragraph(loc_str, header_sub_style))
     elements.append(Spacer(1, 8))
 
     meta_table_data = [
         [
             Paragraph("<b>Tahap Bencana</b>", body_bold),
-            Paragraph(str(incident.get("disasterLevel", "Level 2: State")), body_style),
+            Paragraph(_ms(incident.get("disasterLevel", "Level 2: State")), body_style),
             Paragraph("<b>Tahap Keparahan</b>", body_bold),
-            Paragraph(str(incident.get("severity", "High")), body_style),
+            Paragraph(_ms(incident.get("severity", "High")), body_style),
         ],
         [
             Paragraph("<b>Masa Kejadian</b>", body_bold),
-            Paragraph(str(incident.get("occurredAt") or incident.get("occurred_at") or incident.get("timestamp", "")), body_style),
+            Paragraph(_fmt_myr(incident.get("occurredAt") or incident.get("occurred_at") or incident.get("timestamp")), body_style),
             Paragraph("<b>Indeks Keutamaan AI</b>", body_bold),
             Paragraph(f"{incident.get('aiPriorityScore', 50)}/100", body_style),
         ],
         [
             Paragraph("<b>Sumber Laporan</b>", body_bold),
-            Paragraph(str(incident.get("source", "NDCC Telemetry")), body_style),
+            Paragraph(_ms(incident.get("source", "NDCC Telemetry")), body_style),
             Paragraph("<b>Pegawai Pengesah</b>", body_bold),
             Paragraph(str(incident.get("verifiedBy") or "Pusat Kawalan Operasi NADMA"), body_style),
         ],
@@ -894,7 +1005,7 @@ def generate_sitrep_pdf(incident_id: str) -> IO[bytes]:
         [Paragraph("Parameter", th_white), Paragraph("Nilai / Status Semasa", th_white), Paragraph("Catatan Agensi", th_white)],
         [Paragraph("Anggaran Mangsa Terjejas", body_style), Paragraph(f"{incident.get('affectedPopulation', 0):,} orang", body_bold), Paragraph("Kawasan Zon Merah & Pusat Pemindahan", body_style)],
         [Paragraph("Jumlah Kematian", body_style), Paragraph(f"{incident.get('casualtiesCount', 0)} kes", body_bold), Paragraph("Disahkan KKM / PDRM", body_style)],
-        [Paragraph("Kerosakan Infrastruktur", body_style), Paragraph(str(incident.get("infrastructureDamage", "None")), body_bold), Paragraph("Jalan perhubungan & utiliti awam", body_style)],
+        [Paragraph("Kerosakan Infrastruktur", body_style), Paragraph(_ms(incident.get("infrastructureDamage", "None")), body_bold), Paragraph("Jalan perhubungan & utiliti awam", body_style)],
         [Paragraph("Indeks Kebolehcapaian", body_style), Paragraph(f"{incident.get('accessibilityScore', 50)}/100", body_bold), Paragraph("Laluan dipantau JKR & APM", body_style)],
         [Paragraph("Keadaan Cuaca Semasa", body_style), Paragraph(str(incident.get("weatherCondition", "Hujan Lebat")), body_bold), Paragraph("Radar MetMalaysia", body_style)],
     ]
@@ -912,7 +1023,7 @@ def generate_sitrep_pdf(incident_id: str) -> IO[bytes]:
 
     # 4. Situation Narrative
     elements.append(Paragraph("2. Perihalan Terperinci Situasi Lapangan", section_h2))
-    elements.append(Paragraph(incident.get("description", "Tiada maklumat tambahan."), body_style))
+    elements.append(Paragraph(_md_to_pdf(incident.get("description")) or "Tiada maklumat tambahan.", body_style))
 
     # 5. Assigned Response Units & Missions
     elements.append(Paragraph("3. Status Kerahan Pasukan Penyelamat (SAR)", section_h2))
@@ -922,9 +1033,9 @@ def generate_sitrep_pdf(incident_id: str) -> IO[bytes]:
             team_data.append([
                 Paragraph(t.get("name", ""), body_style),
                 Paragraph(t.get("agency", ""), body_style),
-                Paragraph(f"{t.get('personnel_count', 0)} pax", body_style),
+                Paragraph(f"{t.get('personnel_count', 0)} orang", body_style),
                 Paragraph(t.get("commander", ""), body_style),
-                Paragraph(t.get("status", ""), body_bold),
+                Paragraph(_ms(t.get("status")), body_bold),
             ])
         team_t = Table(team_data, colWidths=[5.5 * cm, 3.0 * cm, 2.5 * cm, 4.0 * cm, 3.0 * cm])
         team_t.setStyle(TableStyle([

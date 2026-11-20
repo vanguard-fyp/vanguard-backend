@@ -300,8 +300,6 @@ def run_scan(*, with_advisory: bool = True) -> dict[str, Any]:
 
         _last_scan.update(sources=sources, source_notes=format_notes(), scanned_at=get_myr_now_iso())
         written = unchanged = expired = 0
-        # A prediction no longer produced by a source that DID answer is expired
-        # (kept for audit). Sources that were down keep their rows untouched.
         live = {c["prediction_key"] for c in candidates}
         for prefix, ok in _expiry_prefixes(sources).items():
             if not ok:
