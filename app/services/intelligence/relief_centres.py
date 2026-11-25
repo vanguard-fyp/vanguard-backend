@@ -111,6 +111,35 @@ def _place(found: list[dict[str, Any]]) -> None:
             logger.warning("JKM district not matched to an administrative area: %s, %s", c["district"], c["state"])
 
 
+_refreshing = False
+
+
+def centres_nowait() -> list[dict[str, Any]] | None:
+    """Like centres(), but never waits on the JKM site (it can take ~20 s).
+
+    Returns the last good list, even past its cache time, and refreshes it in
+    the background when due. None (unknown) until the first fetch lands."""
+    global _refreshing
+    now = time.monotonic()
+    with _lock:
+        data: list[dict[str, Any]] | None = _cache["data"]
+        due = not _cache["at"] or now - _cache["at"] >= _cache["ttl"]
+        start = due and not _refreshing
+        if start:
+            _refreshing = True
+    if start:
+        def run() -> None:
+            global _refreshing
+            try:
+                centres()
+            finally:
+                with _lock:
+                    _refreshing = False
+
+        threading.Thread(target=run, name="jkm-relief-refresh", daemon=True).start()
+    return data
+
+
 def centres() -> list[dict[str, Any]] | None:
     """Every open centre, or None when the feed could not be read ("unknown")."""
     now = time.monotonic()

@@ -97,3 +97,43 @@ def test_a_place_that_cannot_be_located_is_left_as_published(monkeypatch):
     found = [dict(CENTRES[0])]
     rc._place(found)
     assert "admin_district" not in found[0]  # never moved into another state
+
+
+def test_briefing_never_waits_on_the_jkm_site(monkeypatch):
+    """centres_nowait returns at once: unknown before the first fetch, then the
+    last good list (even past its cache time) while a refresh runs behind it."""
+    import threading
+    import time as _time
+
+    rc.clear_cache()
+    gate = threading.Event()
+    fetched = threading.Event()
+
+    def slow_fetch():
+        gate.wait(5)
+        fetched.set()
+        return [dict(c) for c in CENTRES]
+
+    monkeypatch.setattr(rc, "_fetch", slow_fetch)
+    monkeypatch.setattr(rc, "_place", lambda found: None)
+
+    start = _time.monotonic()
+    assert rc.centres_nowait() is None  # nothing cached yet: unknown, no wait
+    assert _time.monotonic() - start < 1
+    gate.set()
+    assert fetched.wait(5)
+    for _ in range(50):  # let the background thread store the result
+        if rc.centres_nowait():
+            break
+        _time.sleep(0.02)
+    assert len(rc.centres_nowait() or []) == len(CENTRES)
+
+    # Past its cache time the old list is still served instantly.
+    with rc._lock:
+        rc._cache["at"] -= rc.CACHE_SECONDS + 1
+    gate.clear()
+    start = _time.monotonic()
+    assert len(rc.centres_nowait() or []) == len(CENTRES)
+    assert _time.monotonic() - start < 1
+    gate.set()
+    rc.clear_cache()

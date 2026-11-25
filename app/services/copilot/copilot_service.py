@@ -90,7 +90,7 @@ def _compute_tasks() -> List[Dict[str, Any]]:
     def incidents() -> List[Dict[str, Any]]:
         return (
             supabase.table("incidents")
-            .select("id, display_id, title, status, severity, district, administrative_district, state, affected_population")
+            .select("id, display_id, title, status, severity, district, state, affected_population")
             .neq("status", "Resolved")
             .neq("status", "Rejected")
             .execute()
@@ -124,9 +124,16 @@ def _compute_tasks() -> List[Dict[str, Any]]:
         ).data or []
 
     def predictions() -> List[Dict[str, Any]]:
-        from app.services.intelligence.prediction_service import list_current
+        from app.services.intelligence.prediction_service import TABLE
 
-        return list_current(limit=20)
+        return (
+            supabase.table(TABLE)
+            .select("id, prediction_key, hazard_type, district, state, hazard_score, projected_within_hours")
+            .eq("is_current", True).eq("status", "active")
+            .order("hazard_score", desc=True).order("generated_at", desc=True)
+            .limit(2)
+            .execute()
+        ).data or []
 
     def wider_events() -> List[Dict[str, Any]]:
         from app.services.intelligence.events import list_events
@@ -156,7 +163,7 @@ def _compute_tasks() -> List[Dict[str, Any]]:
         _safe("predictions", predictions, []),
         _safe("wider events", wider_events, []),
         _safe("evidence checks", false_alarms, []),
-        _safe("JKM relief centres", relief_centres.centres, None),
+        _safe("JKM relief centres", relief_centres.centres_nowait, None),
     )
     active_incidents: List[Dict[str, Any]] = incident_rows or []
 
