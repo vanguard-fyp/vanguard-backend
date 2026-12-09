@@ -34,3 +34,6 @@ infra/terraform/**/terraform.tfvars
 infra/terraform/**/backend.hcl
 cloud/push_worker/build/
 cloud/push_worker/dist/
+
+# Hide admin creation file
+supabase/create-admin.py
