@@ -1,163 +1,116 @@
-# Vanguard Disaster Management System — Backend API
+# Vanguard Backend
 
-Enterprise-grade, high-performance RESTful API powering the **Vanguard Emergency & Disaster Management Command System**. Built with FastAPI, Pydantic V2, and Supabase.
+API and AI layer for **Vanguard**, an AI-assisted disaster management system for Malaysia. It serves the officer web console, the citizen app and the flood sensors, runs the early-warning scan, and hosts the LangGraph agents.
 
----
+![Python](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![LangGraph](https://img.shields.io/badge/LangGraph-1C3C3C?logo=langchain&logoColor=white)
+![Supabase](https://img.shields.io/badge/Supabase-3FCF8E?logo=supabase&logoColor=white)
+![AWS](https://img.shields.io/badge/AWS-232F3E?logo=amazonwebservices&logoColor=white)
+![Terraform](https://img.shields.io/badge/Terraform-844FBA?logo=terraform&logoColor=white)
 
-## 🌟 Key Features
+**Links:** [Organisation](https://github.com/vanguard-fyp) · [Web console](https://github.com/vanguard-fyp/vanguard-frontend) · [Mobile app](https://github.com/vanguard-fyp/vanguard-mobile) · [Flood sensor](https://github.com/vanguard-fyp/vanguard-iot) · [Infrastructure](infra/README.md) · [Push worker](cloud/push_worker/README.md)
 
-- **Modular Enterprise Architecture**: Organized into clean layers (`app/core`, `app/models`, `app/api/v1`, `app/services`).
-- **Domain-Separated Pydantic Models**: Strict input validation and serialization contracts across all entities (`Incident`, `Mission`, `RescueTeam`, `ResourceItem`, `ResourceRequest`, `Announcement`, `User`).
-- **High Concurrency & Non-Blocking I/O**: Multi-threaded execution for external Supabase database calls.
-- **Thread-Safe In-Memory TTL Cache**: Sub-millisecond response times for heavy analytics and rolling metrics with instant write-invalidation.
-- **Role-Based Authentication (RBAC)**: Secure JWT access tokens with multi-agency permission scopes (NADMA, SMART, BOMBA, APM, PDRM, ATM).
-- **Interactive Documentation**: Auto-generated interactive API docs via Swagger UI and ReDoc.
+## Features
 
----
+| Area | What it covers |
+|---|---|
+| Incidents | Reports, verification, duplicate checks, AI assessment (exposure, priority, rescue team ranking), SITREP PDF |
+| Early warnings | Timed scan of every district: flood, flash flood, landslide, storm, forest fire, drought and haze from forecasts, plus GDACS alerts and JPS gauges. Stored apart from incidents until an officer promotes one |
+| Rescue | Teams, missions, citizen SOS (acknowledge, dispatch, link or close with a reason) |
+| Resources | Warehouses, stock, requests through approval, dispatch and delivery |
+| Communication | Broadcasts to citizens, with push delivery counts |
+| Analytics | Trends by year or monsoon season, executive PDF and Excel, national SITREP |
+| Copilot | Officer questions, daily tasks and drafts, each action approved by a person |
+| IoT | Signed sensor uploads and SOS relayed by a sensor |
 
-## 🏗️ Architecture & Directory Structure
+**How AI is used:** scores and figures come from code and data; the LLM only writes explanations and drafts, which are checked against the evidence. Flood warnings use each district's own rainfall history (ERA5, 1995–2024) and are back-tested against NADMA flood records. The LLM chain is Gemini, then Groq or OpenRouter; if all fail, rule-based text is used and labelled.
 
-```
-vanguard-backend/
-├── app/
-│   ├── main.py                         # Application factory, lifespan, CORS, middleware
-│   │
-│   ├── core/                           # Core utilities & singletons
-│   │   ├── config.py                   # Pydantic BaseSettings (.env loader)
-│   │   ├── database.py                 # Supabase client singleton & connection manager
-│   │   ├── security.py                 # JWT token creation/decoding & auth dependencies
-│   │   ├── cache.py                    # Thread-safe in-memory TTL caching decorator
-│   │   └── logger.py                   # Structured JSON application logger
-│   │
-│   ├── models/                         # Domain Pydantic schemas (Validation & Response DTOs)
-│   │   ├── common.py                   # Shared Enums/Literals (SeverityLevel, DisasterType, etc.)
-│   │   ├── auth.py                     # LoginRequest, TokenResponse
-│   │   ├── incident.py                 # IncidentBase/Create/Update/Response schemas
-│   │   ├── mission.py                  # RescueTeam & Mission schemas
-│   │   ├── resource.py                 # ResourceItem & ResourceRequest schemas
-│   │   ├── announcement.py             # Public broadcast alert schemas
-│   │   ├── analytics.py                # KPI sparklines, heatmaps, distribution schemas
-│   │   ├── user.py                     # User management schemas
-│   │   └── __init__.py                 # Unified model re-exports
-│   │
-│   ├── api/                            # API Layer
-│   │   ├── router.py                   # API router aggregation
-│   │   └── v1/                         # Versioned route endpoints
-│   │       ├── auth.py                 # /api/v1/auth
-│   │       ├── incidents.py            # /api/v1/incidents
-│   │       ├── missions.py             # /api/v1/missions
-│   │       ├── resources.py            # /api/v1/resources
-│   │       ├── announcements.py        # /api/v1/announcements
-│   │       ├── analytics.py            # /api/v1/analytics
-│   │       └── users.py                # /api/v1/users
-│   │
-│   └── services/                       # Business logic & Supabase database layer
-│       ├── base.py                     # DB connection assertion
-│       ├── incident_service.py
-│       ├── mission_service.py
-│       ├── resource_service.py
-│       ├── announcement_service.py
-│       ├── analytics_service.py
-│       ├── user_service.py
-│       └── auth_service.py
-│
-├── main.py                             # Root entrypoint
-├── pyproject.toml                      # Project metadata & dependencies
-└── .env.development                    # Local development configuration
-```
+## Getting started
 
----
+### Prerequisites
 
-## 🚀 Quick Start
+- Python 3.14 and [uv](https://docs.astral.sh/uv/)
+- A [Supabase](https://supabase.com/) project
+- Optional: a [Gemini API key](https://aistudio.google.com/apikey) for AI text
 
-### 1. Prerequisites
-- Python 3.11+
-- [uv](https://docs.astral.sh/uv/) (recommended) or standard Python `venv`
+### 1. Configure
 
-### 2. Environment Setup
-Create a `.env.development` or `.env` file in the root directory:
-
-```ini
-PROJECT_NAME="Vanguard Disaster Management API"
-ENV="development"
-PORT=8000
-HOST="0.0.0.0"
-LOG_LEVEL="INFO"
-
-# JWT Security
-SECRET_KEY="vanguard-eoc-super-secret-key-change-in-production-2026"
-ACCESS_TOKEN_EXPIRE_MINUTES=1440
-
-# CORS Allowed Origins
-CORS_ORIGINS="http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000"
-
-# Supabase Credentials
-SUPABASE_URL="https://your-project.supabase.co"
-SUPABASE_KEY="your-anon-or-service-role-key"
-SUPABASE_SERVICE_ROLE_KEY="your-service-role-key"
-```
-
-### 3. Installation & Run
-
-Using `uv`:
 ```bash
-# Install dependencies
-uv sync
+cp .env.example.development .env.development
+```
 
-# Run development server
+| Variable | For | Required |
+|---|---|---|
+| `SECRET_KEY` | Signing tokens | Yes |
+| `SUPABASE_URL`, `SUPABASE_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Database | Yes |
+| `CORS_ORIGINS` | Web console origin, e.g. `http://localhost:5173` | Yes |
+| `GEMINI_API_KEY` | AI text | Recommended |
+| `FALLBACK_LLM_API_KEY`, `GROQ_API_KEY` | AI fallback | Optional |
+| `GOOGLE_PLACES_API_KEY`, `GEOAPIFY_API_KEY` | Nearby places (Overpass is the free fallback) | Optional |
+| `FIRMS_MAP_KEY` | Satellite fire detections | Optional |
+| `IOT_UPLOAD_KEY` | Sensor uploads; must match the firmware | IoT only |
+| `PUSH_DISPATCH_MODE` and related | Phone notifications | Optional |
+
+Without an LLM key everything still runs: AI text falls back to rules or reports that it's unavailable.
+
+### 2. Set up the database
+
+In the Supabase SQL editor, for a new project:
+
+1. Run `supabase/refine-schema.sql`.
+2. Load the districts: `uv run python supabase/sync_administrative_areas.py`
+3. Run `supabase/refine-seed.sql` for sample data.
+4. Create officer accounts: edit the list in `supabase/create-admin.py`, then `uv run python supabase/create-admin.py`
+5. For voice calls, deploy the Edge Functions in `supabase/functions/`.
+
+For an existing database, run only the new files in `supabase/migrations/`, oldest first.
+
+### 3. Run
+
+```bash
+uv sync
 uv run python main.py
 ```
 
-Or using standard `venv`:
+| URL | What |
+|---|---|
+| http://localhost:8000/docs | Interactive API docs (Swagger) |
+| http://localhost:8000/redoc | API reference (ReDoc) |
+| http://localhost:8000/health | Health check |
+
+All routes are under `/api/v1`.
+
+## Testing
+
 ```bash
-# Create and activate virtual environment
-python -m venv .venv
-# On Windows:
-.venv\Scripts\activate
-# On Linux/macOS:
-source .venv/bin/activate
-
-# Install dependencies
-pip install -e .
-
-# Start development server with reload
-python main.py
+uv run pytest -q --deselect tests/intelligence/test_prediction_scan.py
 ```
 
-The server will start at `http://localhost:8000`.
+`test_prediction_scan.py` calls live weather services, so it's left out of routine runs. Set `RUN_LOCAL_INTEGRATION=1` (local stack) or `PG_TEST_ADMIN_DSN` (dispatch SQL tests) to run those groups.
 
----
+## Project structure
 
-## 📖 API Documentation
+```
+app/
+  api/v1/        routes, one folder per area
+  services/      business logic (intelligence/ = early-warning scan, climatology, assessment)
+  models/        Pydantic schemas
+  core/          settings, security, database client, cache, logging
+agent/           LangGraph agents, nodes, tools, prompts, guardrails, LLM factory
+supabase/        schema, seed, migrations, Edge Functions
+cloud/           push notification worker (AWS Lambda)
+infra/           Terraform for AWS
+deploy/          production Docker Compose and Caddy
+evaluation/      flood back-test against NADMA records
+tests/
+```
 
-Once the server is running, navigate to:
-- **Swagger UI Interactive Explorer**: [http://localhost:8000/docs](http://localhost:8000/docs)
-- **ReDoc Technical Specification**: [http://localhost:8000/redoc](http://localhost:8000/redoc)
-- **Service Healthcheck**: [http://localhost:8000/health](http://localhost:8000/health)
+## Deployment
 
----
-
-## 📡 Core API Endpoints
-
-| Category | Method | Endpoint | Description |
-|---|---|---|---|
-| **Auth** | `POST` | `/api/v1/auth/login` | Authenticate officer with email |
-| | `POST` | `/api/v1/auth/demo-token` | Generate demo JWT for simulation role |
-| | `GET` | `/api/v1/auth/me` | Retrieve current authenticated user profile |
-| **Incidents** | `GET` | `/api/v1/incidents` | List disaster incidents with filters |
-| | `POST` | `/api/v1/incidents` | Create new disaster incident report |
-| | `GET` | `/api/v1/incidents/{id}` | Get incident details & timeline |
-| | `PATCH` | `/api/v1/incidents/{id}` | Update incident details/severity/status |
-| | `GET` | `/api/v1/incidents/pois` | List GIS Points of Interest (Shelters, Hospitals) |
-| **Operations**| `GET` | `/api/v1/missions` | List tactical disaster rescue missions |
-| | `POST` | `/api/v1/missions` | Dispatch rescue mission |
-| | `GET` | `/api/v1/missions/teams`| List SAR & emergency relief squads |
-| **Resources** | `GET` | `/api/v1/resources/inventory` | List warehouse stock levels |
-| | `GET` | `/api/v1/resources/requests` | List emergency aid requisitions |
-| | `POST`| `/api/v1/resources/requests/{id}/approve` | Approve aid requisition |
-| **Alerts** | `GET` | `/api/v1/announcements`| List public safety alerts |
-| | `POST`| `/api/v1/announcements`| Broadcast emergency public advisory |
-| **Analytics** | `GET` | `/api/v1/analytics/kpi-trends` | Real-time rolling KPI metrics |
-| | `GET` | `/api/v1/analytics/activity-feed` | Chronological EOC activity feed |
-| | `GET` | `/api/v1/analytics/network-graph` | Command network topology graph |
-| | `GET` | `/api/v1/analytics/state-heatmap` | State disaster distribution heatmap |
+| Part | How |
+|---|---|
+| API | Docker behind Caddy (TLS) on AWS Lightsail. A push to `main` runs [deploy.yml](.github/workflows/deploy.yml): build, ship, smoke-test `/health` |
+| Infrastructure | Terraform: Lightsail, SQS, Lambda, EventBridge, SSM, budget alert. See [infra/README.md](infra/README.md) |
+| Push notifications | SQS → Lambda worker → Firebase. See [cloud/push_worker/README.md](cloud/push_worker/README.md) |
+| Database | Supabase (Postgres, Auth, Storage, Edge Functions) |
